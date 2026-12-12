@@ -687,3 +687,46 @@ test('Explorer discovers external cube and dimension-table creation from Rust', 
   assert.match(xml, /ExternalDataSourceCubeDimensionTableRef\.Remote\.Sales\.Markets/);
   assert.match(xml, /<NameInDataSource>market_label<\/NameInDataSource>/);
 });
+
+test('Explorer gets scoped OLAP type choices; Rust rejects foreign tables and incompatible primitive types', {skip:!executable}, async t => {
+  const root = await fixture(t), source = await createTreeProject(root);
+  const connection = new Connection('test', () => {}, () => {});
+  deferCleanup(t, () => connection.dispose());
+  await connection.connect({executable,path:root,locale:'ru-RU',name:'external-olap-types'});
+  assert.equal(connection.state.kind,'ready');
+  const tree = new MetadataTree(connection,connection.state.session,() => {},() => {});
+  deferCleanup(t, () => tree.dispose());
+  const project = tree.projects[0], pg='external-data-source:Remote';
+  const cube=pg+'/external-data-cube:Sales', other=pg+'/external-data-cube:Returns';
+  const cfg='http://v8.1c.ru/8.1/data/enterprise/current-config';
+  const xs='http://www.w3.org/2001/XMLSchema';
+  const ref = name => ({namespace:cfg,name:'ExternalDataSourceCubeDimensionTableRef.Remote.'+name+'.Markets'});
+  const create = async (kind,name,parent,types=[]) => {
+    const request = {operation:'create',kind,name,parent,template:null,propertyValues:{},propertyReferences:{},propertyTypes:types.length?{Type:types}:{}};
+    const plan = objectPlan(await tree.request(project,'metadata/previewObject',{request}));
+    return tree.request(project,'metadata/applyObject',{prepared:plan.prepared});
+  };
+  await create('ExternalDataSource','Remote',null);
+  await create('ExternalDataCube','Sales',pg);
+  await create('ExternalDataCube','Returns',pg);
+  await create('ExternalDimensionTable','Markets',cube);
+  await create('ExternalDimensionTable','Markets',other);
+  const schema=objectSchema(await tree.request(project,'metadata/objectSchema',{parent:cube,kind:'Dimension'}),cube,'Dimension');
+  assert.deepEqual(schema.requiredProperties.dimension,['Type']);
+  assert.deepEqual(schema.initialFields[0].options.map(x=>x.key),[ref('Sales')]);
+  await assert.rejects(create('Dimension','Missing',cube));
+  await assert.rejects(create('Dimension','Foreign',cube,[ref('Returns')]));
+  await create('Dimension','Market',cube,[ref('Sales')]);
+  await assert.rejects(create('Resource','Invalid',cube,[{namespace:xs,name:'boolean'}]));
+  await create('Resource','Amount',cube,[{namespace:xs,name:'decimal'}]);
+  await create('ExternalDataField','Active',cube+'/external-dimension-table:Markets',[{namespace:xs,name:'boolean'}]);
+  const objectId=cube+'/dimension:Market';
+  const editing=editingSchema(await tree.request(project,'metadata/propertyEditing',{objectId}));
+  const field=editing.fields.find(item=>item.path[0].key.name==='Type');
+  assert.deepEqual(field.schema.keys,[ref('Sales')]);
+  await assert.rejects(tree.request(project,'metadata/updateProperty',{objectId,snapshot:editing.snapshot,path:field.path,change:{kind:'types',keys:[ref('Returns')]}}));
+  const xml=await readFile(join(source.source,'ExternalDataSources','Remote','Cubes','Sales.xml'),'utf8');
+  assert.match(xml,/ExternalDataSourceCubeDimensionTableRef\.Remote\.Sales\.Markets/);
+  const measure=editingSchema(await tree.request(project,'metadata/propertyEditing',{objectId:cube+'/resource:Amount'}));
+  assert.deepEqual(measure.fields.find(item=>item.path[0].key.name==='Type').schema.keys,[{namespace:xs,name:'decimal'}]);
+});

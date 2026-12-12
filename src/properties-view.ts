@@ -345,11 +345,14 @@ class PropertyTab implements vscode.Disposable {
           picked: keys.some(key => isPropertyKey(item.key) && key.name === item.key.name && key.namespace === item.key.namespace),
         }));
         const settings = { title: message(vscode.env.language, "propertyChangeType"), matchOnDescription: true };
-        const selected = field.schema.kind === "types" ? await vscode.window.showQuickPick(items, { ...settings, canPickMany: true })
+        const single = ["cubeDimension", "cubeMeasure"].includes(field.schema.domain ?? "");
+        const selected = field.schema.kind === "types" && !single
+          ? await vscode.window.showQuickPick(items, { ...settings, canPickMany: true })
           : await vscode.window.showQuickPick(items, settings);
         if (!selected || revision !== this.revision || this.disposed) return;
-        const change = Array.isArray(selected) ? { kind: "types", keys: selected.map(item => item.item.key) } as PropertyChange
-          : { kind: "dataType", key: selected.item.key } as PropertyChange;
+        const change = field.schema.kind === "types"
+          ? { kind: "types", keys: (Array.isArray(selected) ? selected : [selected]).map(item => item.item.key) } as PropertyChange
+          : { kind: "dataType", key: (Array.isArray(selected) ? selected[0] : selected)?.item.key } as PropertyChange;
         this.editor.drafts[id] = change;
         this.editor.draftTitles[id] = Array.isArray(selected) ? selected.map(item => item.label).join(", ") : selected.label;
         await this.writeEdit(id, change);
