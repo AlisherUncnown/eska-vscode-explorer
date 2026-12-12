@@ -832,3 +832,71 @@ test('Explorer chooses the external table binding from the ESKA creation variant
   await tree.request(project,'metadata/undoProperty',{objectId,snapshot:editingSchema(updated.editing).snapshot,direction:'undo'});
   assert.equal(await readFile(file,'utf8'),initial);
 });
+
+test('Explorer edits presentation, version and ordered search bindings within an external table', {skip:!executable}, async t => {
+  const root=await fixture(t), source=await createTreeProject(root);
+  const connection=new Connection('test',()=>{},()=>{});
+  deferCleanup(t,()=>connection.dispose());
+  await connection.connect({executable,path:root,locale:'ru-RU',name:'external-bindings'});
+  assert.equal(connection.state.kind,'ready');
+  const tree=new MetadataTree(connection,connection.state.session,()=>{},()=>{});
+  deferCleanup(t,()=>tree.dispose());
+  const project=tree.projects[0], parent='external-data-source:Remote';
+  const create = async (kind,name,parent,propertyValues={}) => {
+    const request={operation:'create',kind,name,parent,template:null,propertyValues,propertyReferences:{},propertyTypes:{}};
+    const plan=objectPlan(await tree.request(project,'metadata/previewObject',{request}));
+    return (await tree.request(project,'metadata/applyObject',{prepared:plan.prepared})).objectId;
+  };
+  await create('ExternalDataSource','Remote',null);
+  const objectId=await create('ExternalDataTable','Orders',parent,{NameInDataSource:'orders'});
+  const foreign=await create('ExternalDataTable','Other',parent,{NameInDataSource:'other'});
+  const expression=await create('ExternalDataTable','Calculated',parent,{TableType:'Expression',ExpressionInDataSource:'public.calculate()'});
+  const calculated=editingSchema(await tree.request(project,'metadata/propertyEditing',{objectId:expression}));
+  assert.equal(calculated.fields.some(item=>['PresentationField','DataVersionField','InputByString'].includes(item.path[0].key.name)),false);
+  assert.equal(calculated.fields.find(item=>item.path[0].key.name==='ReadOnly').value,'true');
+  for (const [owner,name] of [[objectId,'Title'],[objectId,'Token'],[foreign,'Title']]) {
+    await create('ExternalDataField',name,owner,{NameInDataSource:name.toLowerCase()});
+  }
+  const file=join(source.source,'ExternalDataSources','Remote','Tables','Orders.xml');
+  const foreignFile=join(source.source,'ExternalDataSources','Remote','Tables','Other.xml');
+  const untouched=await readFile(foreignFile);
+  const read=async()=>await readFile(file,'utf8');
+  const schema=async()=>editingSchema(await tree.request(project,'metadata/propertyEditing',{objectId}));
+  const slot=(schema,key)=>schema.fields.find(item=>item.path[0].key.name===key);
+  const title='ExternalDataSource.Remote.Table.Orders.Field.Title';
+  const token='ExternalDataSource.Remote.Table.Orders.Field.Token';
+  const alien='ExternalDataSource.Remote.Table.Other.Field.Title';
+  const single=value=>({kind:'text',value});
+  const edit=(key,observed,change)=>tree.request(project,'metadata/updateProperty',{objectId,snapshot:observed.snapshot,path:slot(observed,key).path,change});
+  const data=await schema();
+  for(const key of ['PresentationField','DataVersionField','InputByString']) {
+    const choices=await tree.request(project,'metadata/propertyReferenceChoices',{objectId,path:slot(data,key).path});
+    assert.deepEqual(choices.choices.map(item=>item.value),[title,token]);
+    const bad=key==='InputByString'?{kind:'references',values:[alien]}:single(alien);
+    await assert.rejects(edit(key,data,bad));
+  }
+  const baseline=await read();
+  await edit('PresentationField',data,single(title));
+  await edit('InputByString',await schema(),{kind:'references',values:[token,title]});
+  const before=await read();
+  const version=await edit('DataVersionField',await schema(),single(token));
+  const bound=await read();
+  assert.equal(bound.replace('<DataVersionField>'+token+'</DataVersionField>',''),before);
+  const cleared=await edit('DataVersionField',editingSchema(version.editing),single(''));
+  assert.equal(slot(editingSchema(cleared.editing),'DataVersionField').value,'');
+  const afterClear=await read();
+  assert.equal(afterClear.replace('<DataVersionField></DataVersionField>',''),before);
+  await tree.request(project,'metadata/undoProperty',{objectId,snapshot:editingSchema(cleared.editing).snapshot,direction:'undo'});
+  assert.equal(await read(),bound);
+  assert.deepEqual(slot(await schema(),'InputByString').schema.values,[token,title]);
+  assert.match(bound,/<PresentationField>ExternalDataSource\.Remote\.Table\.Orders\.Field\.Title<\/PresentationField>/);
+  assert.match(baseline,/<ReadOnly>false<\/ReadOnly>/);
+  const guarded=await schema();
+  await edit('ReadOnly',guarded,single('true'));
+  const readOnly=await schema();
+  assert.equal(slot(readOnly,'DataVersionField'),undefined);
+  assert.ok(slot(readOnly,'PresentationField'));
+  await tree.request(project,'metadata/undoProperty',{objectId,snapshot:readOnly.snapshot,direction:'undo'});
+  assert.equal(await read(),bound);
+  assert.deepEqual(await readFile(foreignFile),untouched);
+});
