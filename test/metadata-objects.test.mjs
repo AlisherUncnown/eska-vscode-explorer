@@ -567,3 +567,33 @@ test('Explorer and real Rust backend add an own catalog without changing the ado
   assert.match(await readFile(join(source.source,'Catalogs','Own_Справочник.xml'),'utf8'), /<Name>Own_Справочник<\/Name>/);
   assert.equal(await readFile(protectedObject,'utf8'),adopted);
 });
+
+test('Explorer uses backend account kinds and boolean controls for predefined accounts', {skip:!executable}, async t => {
+  const root = await fixture(t), source = await createTreeProject(root);
+  const connection = new Connection('test', () => {}, () => {});
+  deferCleanup(t, () => connection.dispose());
+  await connection.connect({executable,path:root,locale:'ru-RU',name:'predefined-account'});
+  assert.equal(connection.state.kind,'ready');
+  const tree = new MetadataTree(connection,connection.state.session,() => {},() => {});
+  deferCleanup(t, () => tree.dispose());
+  const project = tree.projects[0], parent = 'chart-of-accounts:Ledger';
+  const spec = {operation:'create',kind:'ChartOfAccounts',name:'Ledger',parent:null,template:null,propertyValues:{},propertyReferences:{},propertyTypes:{}};
+  const chart = objectPlan(await tree.request(project,'metadata/previewObject',{request:spec}));
+  await tree.request(project,'metadata/applyObject',{prepared:chart.prepared});
+
+  const entry = { project, node: { id: {kind:'collection',owner:parent,collection:{kind:'metadata',metadataKind:'predefined-item'}}, parent:{kind:'object',objectId:parent},label:{kind:'name',text:'Предопределённые'} } };
+  const desk = harness(root,{ tree, entry, operation:'create', inputs:['Основной','Счёт','001'],
+    pick(items) {return items.find(item=>item.value==='Active'||item.value==='true')??items[0];} });
+  deferCleanup(t, () => desk.ui.dispose());
+  const node = await desk.run();
+  assert.equal(node?.objectId,parent+'/predefined-item:Основной');
+  assert.deepEqual(desk.requests[0].propertyValues,{Description:'Счёт',Code:'001',AccountType:'Active',OffBalance:'true'});
+  const objectId = node.objectId;
+  const editing = editingSchema(await tree.request(project,'metadata/propertyEditing',{objectId}));
+  const field = editing.fields.find(item=>item.path[0].key.name==='OffBalance');
+  assert.equal(field.schema.kind,'boolean');
+  await tree.request(project,'metadata/updateProperty',{objectId,snapshot:editing.snapshot,path:field.path,change:{kind:'text',value:'false'}});
+  const xml = await readFile(join(source.source,'ChartsOfAccounts','Ledger','Ext','Predefined.xml'),'utf8');
+  assert.match(xml, /xsi:type="ChartOfAccountsPredefinedItems"/);
+  assert.match(xml, /<AccountType>Active<\/AccountType><OffBalance>false<\/OffBalance>/);
+});
