@@ -900,3 +900,60 @@ test('Explorer edits presentation, version and ordered search bindings within an
   assert.equal(await read(),bound);
   assert.deepEqual(await readFile(foreignFile),untouched);
 });
+
+test('Explorer edits relational column types without accepting foreign or nonobject table references', {skip:!executable}, async t => {
+  const root=await fixture(t), source=await createTreeProject(root);
+  const connection=new Connection('test',()=>{},()=>{});
+  deferCleanup(t,()=>connection.dispose());
+  await connection.connect({executable,path:root,locale:'ru-RU',name:'external-column-types'});
+  assert.equal(connection.state.kind,'ready');
+  const tree=new MetadataTree(connection,connection.state.session,()=>{},()=>{});
+  deferCleanup(t,()=>tree.dispose());
+  const project=tree.projects[0], parent='external-data-source:Remote';
+  const create = async (kind,name,parent,propertyValues={},keys=[]) => {
+    const request={operation:'create',kind,name,parent,template:null,propertyValues,propertyReferences:{},propertyTypes:keys.length?{Type:keys}:{}};
+    const plan=objectPlan(await tree.request(project,'metadata/previewObject',{request}));
+    return (await tree.request(project,'metadata/applyObject',{prepared:plan.prepared})).objectId;
+  };
+  await create('ExternalDataSource','Remote',null);
+  const foreign=await create('ExternalDataSource','Foreign',null);
+  const table=await create('ExternalDataTable','Orders',parent,{NameInDataSource:'orders'});
+  await create('ExternalDataTable','Customers',parent,{NameInDataSource:'customers'});
+  await create('ExternalDataTable','Customers',foreign,{NameInDataSource:'customers'});
+  await create('ExternalDataTable','Calculated',parent,{TableType:'Expression',ExpressionInDataSource:'public.calculate()'});
+  const xs='http://www.w3.org/2001/XMLSchema', core='http://v8.1c.ru/8.1/data/core';
+  const cfg='http://v8.1c.ru/8.1/data/enterprise/current-config';
+  const scalar=(name,namespace=xs)=>({namespace,name});
+  const ref=(source,table)=>scalar('ExternalDataSourceTableRef.'+source+'.'+table,cfg);
+  await assert.rejects(create('ExternalDataField','Invalid',table,{NameInDataSource:'other_id'},[ref('Foreign','Customers')]));
+  const objectId=await create('ExternalDataField','Parent',table,{NameInDataSource:'parent_id'},[ref('Remote','Orders')]);
+  const binary=await create('ExternalDataField','Data',table,{NameInDataSource:'payload'},[scalar('base64Binary')]);
+  const fieldFor=(schema,key)=>schema.fields.find(item=>item.path[0].key.name===key&&item.path.length===1);
+  const schema=async id=>editingSchema(await tree.request(project,'metadata/propertyEditing',{objectId:id??objectId}));
+  const current=await schema();
+  const field=fieldFor(current,'Type');
+  assert.equal(field.schema.domain,'externalTableColumn');
+  assert.deepEqual(field.schema.keys,[ref('Remote','Orders')]);
+  const choices=(await tree.request(project,'metadata/propertyTypeChoices',{objectId,path:field.path})).choices;
+  assert.deepEqual(choices.filter(item=>item.metadataKind).map(item=>item.key),[ref('Remote','Customers'),ref('Remote','Orders')]);
+  assert.ok(choices.some(item=>item.key.name==='UUID' && item.key.namespace===core));
+  assert.ok(choices.some(item=>item.key.name==='base64Binary' && item.key.namespace===xs));
+  const file=join(source.source,'ExternalDataSources','Remote','Tables','Orders.xml');
+  const before=await readFile(file,'utf8');
+  assert.match(before,/<v8:BinaryDataQualifiers>[\s\S]*?<v8:Length>0<\/v8:Length>[\s\S]*?<v8:AllowedLength>Variable<\/v8:AllowedLength>/);
+  assert.deepEqual(fieldFor(await schema(binary),'Type').schema.keys,[scalar('base64Binary')]);
+  const retype=(observed,keys)=>tree.request(project,'metadata/updateProperty',{objectId,snapshot:observed.snapshot,path:field.path,change:{kind:'types',keys}});
+  for(const incompatible of [[ref('Foreign','Customers')],[ref('Remote','Calculated')],[ref('Remote','Absent')],[ref('Remote','Customers'),scalar('string')],[scalar('UUID',core),scalar('decimal')],[scalar('base64Binary'),scalar('string')],[scalar('CatalogRef.Missing',cfg)],[]]) {
+    await assert.rejects(retype(current,incompatible));
+  }
+  assert.equal(await readFile(file,'utf8'),before);
+  await retype(current,[ref('Remote','Customers')]);
+  let observed=await schema();
+  assert.deepEqual(fieldFor(observed,'Type').schema.keys,[ref('Remote','Customers')]);
+  const refBytes=await readFile(file,'utf8');
+  const updated=await retype(observed,[scalar('boolean'),scalar('dateTime')]);
+  assert.deepEqual(fieldFor(editingSchema(updated.editing),'Type').schema.keys,[scalar('boolean'),scalar('dateTime')]);
+  await tree.request(project,'metadata/undoProperty',{objectId,snapshot:editingSchema(updated.editing).snapshot,direction:'undo'});
+  assert.equal(await readFile(file,'utf8'),refBytes);
+  assert.equal(refBytes.split('<Name>Data</Name>')[1],before.split('<Name>Data</Name>')[1]);
+});
