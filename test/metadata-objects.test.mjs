@@ -1214,3 +1214,40 @@ test('Explorer real backend blocks a referenced predefined entry and removes onl
   assert.equal(await readFile(path,'utf8'),original.replace(unused,''));
   assert.equal(await readFile(module,'utf8'),code);
 });
+
+test('Explorer reviews calculation links, renames consistently, and undoes exact bytes', {skip:!executable}, async t => {
+  const root=await fixture(t), {source}=await createTreeProject(root);
+  const configuration=join(source,'Configuration.xml');
+  await writeFile(configuration,(await readFile(configuration,'utf8')).replace('</ChildObjects>',
+    '<ChartOfCalculationTypes>Начисления</ChartOfCalculationTypes></ChildObjects>'));
+  const directory=join(source,'ChartsOfCalculationTypes','Начисления','Ext');
+  await mkdir(directory,{recursive:true});
+  await writeFile(join(source,'ChartsOfCalculationTypes','Начисления.xml'),metadataDescriptor('ChartOfCalculationTypes','Начисления'));
+  await rm(join(source,'Catalogs','Товары','Ext','ManagerModule.bin'));
+  const path=join(directory,'Predefined.xml'), old='Оклад', newName='ОкладНовый';
+  const ref = `<CalculationType>ChartOfCalculationTypes.Начисления.${old}</CalculationType>`;
+  const original=`\uFEFF<PredefinedData xmlns="http://v8.1c.ru/8.3/xcf/predef" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="CalculationTypePredefinedItems" version="2.20">\r\n<Item id="aaaaaaaa-1000-4000-8000-000000000001"><Name>${old}</Name></Item><Item id="aaaaaaaa-1000-4000-8000-000000000002"><Name>Премия</Name><Base>${ref}</Base><Leading>${ref}</Leading></Item>\r\n</PredefinedData>`;
+  await writeFile(path,original);
+  const connection=new Connection('test',()=>{},()=>{});
+  deferCleanup(t,()=>connection.dispose());
+  await connection.connect({executable,path:root,locale:'ru-RU',name:'calculation-links'});
+  assert.equal(connection.state.kind,'ready');
+  const tree=new MetadataTree(connection,connection.state.session,()=>{},()=>{});
+  deferCleanup(t,()=>tree.dispose());
+  const project=tree.projects[0], parent='chart-of-calculation-types:Начисления', objectId=`${parent}/predefined-item:${old}`;
+  const entry={project,node:{id:{kind:'object',objectId},metadataKind:'predefined-item',label:{kind:'name',text:old}}};
+  const review=harness(root,{tree,entry,operation:'delete'});
+  deferCleanup(t,()=>review.ui.dispose());
+  await review.run();
+  assert.equal(review.reviews[0]?.accept,null,review.messages.join('\n'));
+  assert.ok(review.reviews[0].detail.includes('Причины блокировки: 2'));
+  assert.equal(await readFile(path,'utf8'),original);
+  const preview=await tree.request(project,'metadata/renamePreview',{objectId,newName});
+  assert.equal(preview.applyAvailable,true);
+  assert.equal(preview.plan.files[0].replacements.length,3);
+  const applied=await tree.request(project,'metadata/renameApply',{objectId,newName,snapshot:preview.plan.snapshot,reviewedUncertain:false});
+  assert.equal(await readFile(path,'utf8'),original.replaceAll(old,newName));
+  const next=`${parent}/predefined-item:${newName}`;
+  await tree.request(project,'metadata/undoProperty',{objectId:next,snapshot:editingSchema(applied.editing).snapshot,direction:'undo'});
+  assert.equal(await readFile(path,'utf8'),original);
+});
