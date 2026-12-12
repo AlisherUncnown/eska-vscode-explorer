@@ -13,6 +13,7 @@ import { ExplorerError } from '../out/protocol.js';
 import { revealHit, revealNode } from '../out/search.js';
 import { createTreeProject } from './fixture.mjs';
 import { editingSchema } from '../out/property-editing.js';
+import { propertyChoices } from '../out/properties.js';
 import { deferCleanup } from './cleanup.mjs';
 
 const hash = text => createHash('sha256').update(text).digest('hex');
@@ -541,6 +542,43 @@ test('Explorer wizard and real Rust backend create and edit a predefined record'
   const result = await tree.request(project,'metadata/updateProperty',{objectId,snapshot:editing.snapshot,path:field.path,change:{kind:'text',value:'Склад & магазин'}});
   assert.equal(editingSchema(result.editing).fields.find(item => item.path[0].key.name === 'Description').value,'Склад & магазин');
   assert.match(await readFile(join(source.source,'Catalogs','Товары','Ext','Predefined.xml'),'utf8'), /<Description>Склад &amp; магазин<\/Description>/);
+});
+
+test('Explorer receives predefined rename preview, new identity and exact undo from ESKA', {skip:!executable}, async t => {
+  const root = await fixture(t);
+  const source = await createTreeProject(root);
+  const path = join(source.source,'Catalogs','Товары','Ext','Predefined.xml');
+  await mkdir(join(path,'..'),{recursive:true});
+  const original = "\uFEFF<PredefinedData xmlns='http://v8.1c.ru/8.3/xcf/predef' version='2.20'>\r\n<Item id='11111111-1111-4111-8111-111111111111'><Name>Основной</Name><Description>Основной</Description><IsFolder>false</IsFolder></Item>\r\n</PredefinedData>";
+  await writeFile(path,original);
+  const connection = new Connection('test', () => {}, () => {});
+  deferCleanup(t, () => connection.dispose());
+  await connection.connect({executable,path:root,locale:'ru-RU',name:'predefined-rename'});
+  assert.equal(connection.state.kind,'ready');
+  const tree = new MetadataTree(connection,connection.state.session,() => {},() => {});
+  deferCleanup(t, () => tree.dispose());
+  const project = tree.projects[0], objectId = 'catalog:Товары/predefined-item:Основной', newName = 'Главный';
+  const nextId = 'catalog:Товары/predefined-item:Главный';
+  const inspected = await tree.request(project,'metadata/propertyEditing',{objectId});
+  assert.equal(editingSchema(inspected).renameAvailable,true);
+  const properties = await tree.request(project,'metadata/properties',{objectId});
+  assert.equal(propertyChoices(properties,'ru-RU').find(row => row.key.name === 'Name')?.value.text,'Основной');
+  const blocked = await tree.request(project,'metadata/renamePreview',{objectId,newName});
+  assert.equal(blocked.applyAvailable,false);
+  assert.ok(blocked.plan.issues.some(issue => issue.reason === 'opaque_code_or_form'));
+  await rm(join(path,'..','ManagerModule.bin'));
+  const {plan,applyAvailable} = await tree.request(project,'metadata/renamePreview',{objectId,newName});
+  assert.equal(applyAvailable,true);
+  assert.deepEqual(plan.moves,[]);
+  assert.equal(plan.uuid,'11111111-1111-4111-8111-111111111111');
+  assert.equal(await readFile(path,'utf8'),original);
+  const result = await tree.request(project,'metadata/renameApply',{objectId,newName,snapshot:plan.snapshot,reviewedUncertain:true});
+  assert.deepEqual(result.renamed,{from:objectId,to:nextId,descendantFrom:objectId+'/',descendantTo:nextId+'/'});
+  assert.equal(editingSchema(result.editing).undoRename,true);
+  assert.equal(await readFile(path,'utf8'),original.replace('<Name>Основной</Name>','<Name>Главный</Name>'));
+  const undone = await tree.request(project,'metadata/undoProperty',{objectId:nextId,snapshot:editingSchema(result.editing).snapshot,direction:'undo'});
+  assert.equal(editingSchema(undone.editing).redoRename,true);
+  assert.equal(await readFile(path,'utf8'),original);
 });
 
 test('Explorer and real Rust backend add an own catalog without changing the adopted one', {skip:!executable}, async t => {
