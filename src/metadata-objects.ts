@@ -84,8 +84,17 @@ export class MetadataObjects implements vscode.Disposable {
       }
       await verifyObjectSources(this.api, entry.project.info.sourcePath, plan, this.readOnly, prompt.check); prompt.check();
       const title = message(language, operation === "create" ? "objectCreate" : operation === "copy" ? "objectCopy" : "objectDelete");
-      const accept = message(language, operation === "delete" ? plan.references.length ? "objectDeleteWithReferences" : "objectDeleteApply" : "creationApply");
-      if (operation !== "create" && !await this.review.show(title, objectReview(plan, language), accept, message(language, "propertyCancel"))) return;
+      const predefined = operation === "delete" && entry.node.metadataKind === "predefined-item";
+      const blocked = predefined && plan.references.length > 0;
+      const accept = blocked ? null : message(language, operation === "delete" ? plan.references.length ? "objectDeleteWithReferences" : "objectDeleteApply" : "creationApply");
+      const detail = predefined ? [
+        message(language, "objectPredefinedSourceNotice"),
+        ...(blocked ? [message(language, "objectPredefinedDeleteBlocked")] : []),
+        "",
+        objectReview(plan, language, blocked),
+      ].join("\n") : objectReview(plan, language);
+      if (operation !== "create" && !await this.review.show(title, detail, accept, message(language, "propertyCancel"))) return;
+      if (blocked) return;
       prompt.check();
       if (request.operation === "delete" && plan.references.length) {
         request = { ...request, force: true };
@@ -277,7 +286,8 @@ export class MetadataObjects implements vscode.Disposable {
       case "creation_collision": return "creationCollision";
       case "creation_invalid_name": return "creationInvalidName";
       case "object_unsupported": return "objectUnsupported";
-      case "object_invalid": return error.details?.field === "role" ? "objectModuleUnavailable" : "propertyInvalid";
+      case "object_invalid": if (error.details?.reason === "predefined_has_children") return "objectPredefinedDeleteHasChildren";
+        return error.details?.field === "role" ? "objectModuleUnavailable" : "propertyInvalid";
       case "object_property_conflict": return "propertyInvalid";
       case "object_references": return "objectReferencesNotice";
       case "object_committed_refresh_required": return "creationCommitted";

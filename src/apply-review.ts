@@ -7,7 +7,7 @@ export class ApplyReview {
 
   constructor(private readonly api: typeof vscode) {}
 
-  show(title: string, detail: string, accept: string, cancel: string): Promise<boolean> {
+  show(title: string, detail: string, accept: string | null, cancel: string): Promise<boolean> {
     const panel = this.api.window.createWebviewPanel("eska.applyReview", title, this.api.ViewColumn.Active,
       { enableScripts: true, localResourceRoots: [], enableFindWidget: true });
     const nonce = randomUUID();
@@ -30,7 +30,7 @@ export class ApplyReview {
       const accept=document.getElementById('accept'), cancel=document.getElementById('cancel'), changes=document.getElementById('changes');
       window.addEventListener('message',event=>{const value=event.data;if(value?.type!=='review')return;
         document.getElementById('title').textContent=value.title;changes.textContent=value.detail;changes.setAttribute('aria-label',value.title);
-        accept.textContent=value.accept;cancel.textContent=value.cancel;accept.disabled=false;changes.focus();});
+        accept.textContent=value.accept;accept.hidden=value.accept===null;accept.disabled=value.accept===null;cancel.textContent=value.cancel;changes.focus();});
       accept.addEventListener('click',()=>{accept.disabled=true;api.postMessage({type:'accept'});});
       cancel.addEventListener('click',()=>api.postMessage({type:'cancel'}));
       window.addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();api.postMessage({type:'cancel'});}});
@@ -50,7 +50,7 @@ export class ApplyReview {
       const received = panel.webview.onDidReceiveMessage((value: unknown) => {
         if (!value || typeof value !== "object" || !("type" in value)) return;
         if (value.type === "ready") void panel.webview.postMessage({ type: "review", title, detail, accept, cancel });
-        else if (value.type === "accept") finish(true);
+        else if (value.type === "accept" && accept !== null) finish(true);
         else if (value.type === "cancel") finish(false);
       });
       this.pending.add(abort);

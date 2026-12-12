@@ -87,6 +87,7 @@ function harness(root, options = {}) {
         let receive, closed; let disposed=false;
         const panel={webview:{html:'', async postMessage(value){reviews.push(value); if(options.dirty==='review')dirty=true;
           if(options.changed)await writeFile(join(root,'owner.xml'),'changed'); if(options.stale===true){current=undefined;ui.stale();return;}
+          if(value.accept===null) { receive({type:'accept'}); receive({type:'cancel'}); return; }
           receive({type:options.cancel?'cancel':'accept'});},onDidReceiveMessage(callback){receive=callback;queueMicrotask(()=>receive({type:'ready'}));return{dispose(){}};}},
           onDidDispose(callback){closed=callback;return{dispose(){}};},dispose(){if(disposed)return;disposed=true;closed?.();}};
         return panel;
@@ -97,7 +98,7 @@ function harness(root, options = {}) {
       async showErrorMessage(value,...items){assert.equal(inProgress,false);messages.push(value);return options.retry?items[0]:undefined;},
     } };
   const project=options.entry?.project??{info:{root:{kind:'object',objectId:'root'},type:'configuration',sourcePath:wire(root)}};
-  const entry=options.entry??{project,node:{id:{kind:'object',objectId:options.operation==='create'?'root':'original'},metadataKind:options.schema?.kindOptions[0]?.key??'catalog',parent:{kind:'collection',owner:'root',collection:{kind:'metadata',metadataKind:options.schema?.kindOptions[0]?.key??'catalog'}},label:{kind:'name',text:'Original'}}};
+  const entry=options.entry??{project,node:{id:{kind:'object',objectId:options.operation==='create'?'root':'original'},metadataKind:options.metadataKind??options.schema?.kindOptions[0]?.key??'catalog',parent:{kind:'collection',owner:'root',collection:{kind:'metadata',metadataKind:options.schema?.kindOptions[0]?.key??'catalog'}},label:{kind:'name',text:'Original'}}};
   const tree={ async children(owner){if(options.tree)return options.tree.children(owner);return options.template&&owner.node.id.objectId===(options.entry?.node.id.objectId??'root')?[{project,node:{id:{kind:'object',objectId:options.template},metadataKind:options.schema.kindOptions[0].key,label:{kind:'name',text:'Original'}}}]:[];}, async request(_project,method,params){calls.push(method);assert.equal(inProgress,method==='metadata/previewObject'||method==='metadata/applyObject');
     if(options.tree){if(method==='metadata/previewObject')requests.push(structuredClone(params.request));return options.tree.request(_project,method,params);}
     if(method==='metadata/objectSchema'){schemaCalls.push(structuredClone(params));return {...options.schema??schema,...params.kind?{selectedKind:params.kind,initialFields:options.initialFields??[]}:{} };}
@@ -126,6 +127,24 @@ test('deletion force follows explicit reference review and a second checked prev
   const root=await fixture(t),value=harness(root,{operation:'delete',referenced:true});deferCleanup(t,()=>value.ui.dispose());
   await value.run();assert.equal(value.requests.length,2);assert.equal(value.requests[0].force,false);assert.equal(value.requests[1].force,true);
   assert.ok(value.reviews[0].detail.includes('module.bsl'));assert.equal(value.calls.filter(call=>call==='metadata/applyObject').length,1);
+});
+test('predefined deletion with a dependency offers no apply or force, even on a forged accept',async t=>{
+  const root=await fixture(t),value=harness(root,{operation:'delete',metadataKind:'predefined-item',referenced:true});
+  deferCleanup(t,()=>value.ui.dispose());
+  await value.run();
+  assert.equal(value.reviews[0].accept,null);
+  assert.match(value.reviews[0].detail,/Удаление заблокировано/);
+  assert.match(value.reviews[0].detail,/module\.bsl/);
+  assert.deepEqual(value.requests.map(request=>request.force),[false]);
+  assert.ok(!value.calls.includes('metadata/applyObject'));
+});
+test('predefined deletion without dependencies shows the source-only warning',async t=>{
+  const root=await fixture(t),value=harness(root,{operation:'delete',metadataKind:'predefined-item'});
+  deferCleanup(t,()=>value.ui.dispose());
+  await value.run();
+  assert.match(value.reviews[0].detail,/информационной базе 1С и других расширениях не проверены/);
+  assert.deepEqual(value.requests.map(request=>request.force),[false]);
+  assert.equal(value.calls.filter(call=>call==='metadata/applyObject').length,1);
 });
 test('validation failure keeps the entered name for correction',async t=>{
   const root=await fixture(t),value=harness(root,{retry:true,inputs:['Duplicate','Corrected']});deferCleanup(t,()=>value.ui.dispose());
@@ -1156,4 +1175,42 @@ test('Explorer moves a predefined item through the real backend and Undo restore
   const undone=await tree.request(project,'metadata/undoProperty',{objectId:next,snapshot:editingSchema(applied.editing).snapshot,direction:'undo'});
   assert.equal(undone.renamed.to,objectId);
   assert.equal(await readFile(predefined,'utf8'),original);
+});
+
+test('Explorer real backend blocks a referenced predefined entry and removes only an unused one', {skip:!executable}, async t => {
+  const root = await fixture(t), {source} = await createTreeProject(root);
+  const path = join(source,'Catalogs','Товары','Ext','Predefined.xml');
+  await mkdir(join(path,'..'),{recursive:true});
+  await mkdir(join(source,'Ext'),{recursive:true});
+  const unused = "<Item id='aaaaaaaa-1000-4000-8000-000000000002'><Name>Свободный</Name><IsFolder>false</IsFolder></Item>";
+  const original = `\uFEFF<PredefinedData xmlns="http://v8.1c.ru/8.3/xcf/predef" version="2.20">\r\n<Item id='aaaaaaaa-1000-4000-8000-000000000001'><Name>Занятый</Name><IsFolder>false</IsFolder></Item>${unused}\r\n</PredefinedData>`;
+  await writeFile(path,original);
+  const module = join(source,'Ext','ManagedApplicationModule.bsl'), code = 'Procedure Run()\r\n    A = Catalogs.Товары.Занятый;\r\nEndProcedure\r\n';
+  await writeFile(module,code);
+  const connection = new Connection('test', () => {}, () => {});
+  deferCleanup(t, () => connection.dispose());
+  await connection.connect({executable,path:root,locale:'ru-RU',name:'predefined-delete'});
+  assert.equal(connection.state.kind,'ready');
+  const tree = new MetadataTree(connection,connection.state.session,() => {},() => {});
+  deferCleanup(t, () => tree.dispose());
+  const project = tree.projects[0], owner = 'catalog:Товары';
+  const review = name => harness(root,{ tree, operation:'delete', entry:{ project, node:{
+    id:{kind:'object',objectId:`${owner}/predefined-item:${name}`}, metadataKind:'predefined-item',
+    label:{kind:'name',text:name},
+  } }});
+  const linked = review('Занятый');
+  deferCleanup(t, () => linked.ui.dispose());
+  await linked.run();
+  assert.equal(linked.reviews[0]?.accept,null,linked.messages.join('\n'));
+  assert.ok(linked.reviews[0].detail.includes('ManagedApplicationModule.bsl'));
+  assert.ok(!linked.calls.includes('metadata/applyObject'));
+  assert.equal(await readFile(path,'utf8'),original);
+  assert.ok(linked.reviews[0].detail.includes('ManagerModule.bin'));
+  await rm(join(source,'Catalogs','Товары','Ext','ManagerModule.bin'));
+  const free = review('Свободный');
+  deferCleanup(t, () => free.ui.dispose());
+  await free.run();
+  assert.equal(free.calls.filter(method=>method==='metadata/applyObject').length,1,JSON.stringify({messages:free.messages,reviews:free.reviews,calls:free.calls}));
+  assert.equal(await readFile(path,'utf8'),original.replace(unused,''));
+  assert.equal(await readFile(module,'utf8'),code);
 });
