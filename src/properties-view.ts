@@ -7,7 +7,7 @@ import { pickPropertyValue } from "./property-value-picker.js";
 import * as vscode from "vscode";
 import { message } from "./messages.js";
 import { ExplorerError, isRecord } from "./protocol.js";
-import { objectSynonym, propertyChoices, type PropertyChoice } from "./properties.js";
+import { objectSynonym, propertyChoices, type PropertyChoice, type PropertyKey } from "./properties.js";
 import { presentedItems, referenceTargets } from "./property-presentation.js";
 import { revealHit } from "./search.js";
 import { metadataIcons } from "./icons.js";
@@ -353,6 +353,20 @@ class PropertyTab implements vscode.Disposable {
         const change = field.schema.kind === "types"
           ? { kind: "types", keys: (Array.isArray(selected) ? selected : [selected]).map(item => item.item.key) } as PropertyChange
           : { kind: "dataType", key: (Array.isArray(selected) ? selected[0] : selected)?.item.key } as PropertyChange;
+        if (field.schema.domain === "predefinedCharacteristic" && change.kind === "types") {
+          if (!change.keys.length) { this.editorNotice("characteristicTypeRequired"); return; }
+          const same = (left: PropertyKey, right: PropertyKey): boolean => left.name === right.name && left.namespace === right.namespace;
+          const previous = field.schema.keys ?? [];
+          const removed = previous.filter(key => !change.keys.some(next => same(next, key)));
+          if (removed.length) {
+            const language = this.language();
+            const title = (key: PropertyKey): string => items.find(({item}) => isPropertyKey(item.key) && same(item.key, key))?.label ?? key.name;
+            const apply = message(language, "propertyApply");
+            const approved = await vscode.window.showWarningMessage(message(language, "characteristicTypeReviewTitle", this.heading().title),
+              { modal: true, detail: message(language, "characteristicTypeReviewDetail", removed.map(title).join(", "), change.keys.map(title).join(", ")) }, apply);
+            if (approved !== apply || revision !== this.revision || this.disposed) return;
+          }
+        }
         this.editor.drafts[id] = change;
         this.editor.draftTitles[id] = Array.isArray(selected) ? selected.map(item => item.label).join(", ") : selected.label;
         await this.writeEdit(id, change);
@@ -518,8 +532,8 @@ class PropertyTab implements vscode.Disposable {
       return;
     }
     const linked = direction ? (direction === "undo" ? schema.undoLinked : schema.redoLinked) : field?.linked;
-    const dimensionList = field?.schema.domain === "PredefinedAccountDimensions";
-    if ((linked || dimensionList) && this.dirtyProject()) { this.editorNotice("propertyLinkedDirty"); return; }
+    const scoped = field?.schema.domain === "PredefinedAccountDimensions" || field?.schema.domain === "predefinedCharacteristic";
+    if ((linked || scoped) && this.dirtyProject()) { this.editorNotice("propertyLinkedDirty"); return; }
     const path = resolve(nativePath(this.entry.project.info.sourcePath), nativePath(schema.source));
     if (vscode.workspace.textDocuments.some(document => document.isDirty && document.uri.scheme === "file"
       && relative(path, resolve(document.uri.fsPath)) === "")) {
@@ -530,7 +544,7 @@ class PropertyTab implements vscode.Disposable {
     try {
       const result = await this.tree.request(this.entry.project, direction ? "metadata/undoProperty" : "metadata/updateProperty", {
         objectId: this.entry.node.id.objectId, snapshot: schema.snapshot,
-        ...((linked || dimensionList) ? { contextSnapshot: schema.contextSnapshot } : {}),
+        ...((linked || scoped) ? { contextSnapshot: schema.contextSnapshot } : {}),
         ...(direction ? { direction } : { path: field?.path, change }),
       });
       if (this.disposed || this.tree !== this.currentTree()) return;

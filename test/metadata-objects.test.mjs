@@ -1094,3 +1094,36 @@ test('Explorer edits only valid subkonto from the selected characteristic plan a
   await tree.request(project,'metadata/undoProperty',{objectId,snapshot:current.snapshot,direction:'undo'});
   assert.equal(await readFile(file,'utf8'),original);
 });
+
+test('Explorer and real Rust backend narrow types of a predefined characteristic and undo from exact snapshots', {skip:!executable}, async t => {
+  const root = await fixture(t), {source} = await createTreeProject(root);
+  const file = join(source,'Configuration.xml'), chart = join(source,'ChartsOfCharacteristicTypes');
+  await writeFile(file,(await readFile(file,'utf8')).replace('</ChildObjects>', '<ChartOfCharacteristicTypes>Свойства</ChartOfCharacteristicTypes></ChildObjects>'));
+  await mkdir(join(chart,'Свойства','Ext'),{recursive:true});
+  const predef = 'http://v8.1c.ru/8.3/xcf/predef', xmltypes = 'http://www.w3.org/2001/XMLSchema', core = 'http://v8.1c.ru/8.1/data/core';
+  const type = `<Type xmlns:v8="${core}" xmlns:xs="${xmltypes}"><v8:Type>xs:string</v8:Type><v8:Type>xs:boolean</v8:Type><v8:StringQualifiers><v8:Length>60</v8:Length><v8:AllowedLength>Variable</v8:AllowedLength></v8:StringQualifiers></Type>`;
+  await writeFile(join(chart,'Свойства.xml'),metadataDescriptor('ChartOfCharacteristicTypes','Свойства','',type));
+  const path = join(chart,'Свойства','Ext','Predefined.xml');
+  const original = `\uFEFF<PredefinedData xmlns="${predef}" version="2.20">\r\n<Item id="aaaaaaaa-1000-4000-8000-000000000008"><Name>Значение</Name>${type}<IsFolder>false</IsFolder></Item>\r\n</PredefinedData>`;
+  await writeFile(path,original);
+  const connection = new Connection('test', () => {}, () => {});
+  deferCleanup(t, () => connection.dispose());
+  await connection.connect({executable,path:root,locale:'ru-RU',name:'characteristic-types'});
+  assert.equal(connection.state.kind,'ready');
+  const tree = new MetadataTree(connection,connection.state.session,() => {},() => {});
+  deferCleanup(t, () => tree.dispose());
+  const project = tree.projects[0], objectId = 'chart-of-characteristic-types:Свойства/predefined-item:Значение';
+  const editing = editingSchema(await tree.request(project,'metadata/propertyEditing',{objectId}));
+  const field = editing.fields.find(item=>item.schema.domain==='predefinedCharacteristic');
+  const {choices} = await tree.request(project,'metadata/propertyTypeChoices',{objectId,path:field.path});
+  assert.deepEqual(choices.map(choice=>choice.key.name),['string','boolean']);
+  const request = {objectId,snapshot:editing.snapshot,contextSnapshot:editing.contextSnapshot,path:field.path,change:{kind:'types',keys:[choices[1].key]}};
+  const proposed = await tree.request(project,'metadata/previewProperty',request);
+  assert.deepEqual(proposed.impact.removed.map(item=>item.name),['string']);
+  assert.equal(proposed.impact.existingValuesChecked,false);
+  assert.equal(await readFile(path,'utf8'),original);
+  const written = await tree.request(project,'metadata/updateProperty',request);
+  assert.equal(await readFile(path,'utf8'),original.replace('<v8:Type>xs:string</v8:Type>','').replace(/<v8:StringQualifiers>.*?<\/v8:StringQualifiers>/,''));
+  await tree.request(project,'metadata/undoProperty',{objectId,snapshot:editingSchema(written.editing).snapshot,direction:'undo'});
+  assert.equal(await readFile(path,'utf8'),original);
+});

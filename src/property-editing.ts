@@ -86,7 +86,7 @@ export function editingSchema(value: unknown): EditingSchema {
       || (field.linked === true && typeof value.contextSnapshot !== "string")
       || typeof field.value !== "string" || !Array.isArray(field.captions)
       || !isRecord(field.schema) || !["text", "boolean", "integer", "unsignedInteger", "decimal", "enum", "dataType", "reference", "value", "types", "references"].includes(String(field.schema.kind))
-      || (field.schema.kind === "types" && (!["value", "reference", "eventSource", "cubeDimension", "cubeMeasure", "dimensionField", "functionReturn", "externalTableColumn"].includes(String(field.schema.domain))
+      || (field.schema.kind === "types" && (!["value", "reference", "eventSource", "cubeDimension", "cubeMeasure", "dimensionField", "functionReturn", "externalTableColumn", "predefinedCharacteristic"].includes(String(field.schema.domain))
         || !Array.isArray(field.schema.keys) || !field.schema.keys.every(isPropertyKey)))
       || (field.schema.kind === "references" && (typeof field.schema.domain !== "string" || !Array.isArray(field.schema.values)
         || !field.schema.values.every(value => typeof value === "string")))

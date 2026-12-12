@@ -625,3 +625,49 @@ test('subkonto review shows named order, cancel writes nothing and apply carries
   write.resolve({...response(),editing:{...schema,snapshot:'b'.repeat(64)}});
   await accepted.pending;
 });
+
+test('characteristic type review blocks empty selections, names dropped types and sends the observed chart token', async t => {
+  const f = fixture(t), schema = {...editable(''),contextSnapshot:'c'.repeat(64)};
+  const string={namespace:'http://www.w3.org/2001/XMLSchema',name:'string'};
+  const number={namespace:'http://www.w3.org/2001/XMLSchema',name:'decimal'};
+  schema.fields[0].schema = {kind:'types',domain:'predefinedCharacteristic',keys:[string,number]};
+  const tab = await openEditable(f,schema);
+  const choices = [{key:string,caption:{'ru-RU':'Строка'}},{key:number,caption:{'ru-RU':'Число'}}];
+  let selected = [], confirmed = false, reviews=0;
+  f.vscode.window.showQuickPick = async (items, options) => {
+    assert.equal(options.canPickMany,true);
+    return selected.map(index => items[index]);
+  };
+  f.vscode.window.showWarningMessage = async (title, options, apply) => {
+    reviews++;
+    assert.match(title,/набор типов/i);
+    assert.match(options.detail,/Исключаются: Строка\nОстанутся: Число/);
+    assert.match(options.detail,/Существующие значения не проверялись/);
+    return confirmed ? apply : undefined;
+  };
+  const pick = async () => {
+    const index = f.requests.length;
+    const pending = tab.receive({type:'pickType',revision:tab.state.revision,field:0});
+    f.requests[index].resolve({choices});
+    await settle();
+    return {pending,index};
+  };
+  const empty = await pick();
+  await empty.pending;
+  assert.equal(f.requests.length,empty.index+1);
+  assert.equal(reviews,0);
+  assert.match(tab.state.notice,/хотя бы один тип/);
+  selected=[1];
+  const cancelled = await pick();
+  await cancelled.pending;
+  assert.equal(f.requests.length,cancelled.index+1);
+  assert.equal(reviews,1);
+  confirmed=true;
+  const accepted = await pick();
+  const write=f.requests[accepted.index+1];
+  assert.equal(write.method,'metadata/updateProperty');
+  assert.equal(write.params.contextSnapshot,schema.contextSnapshot);
+  assert.deepEqual(JSON.parse(JSON.stringify(write.params.change)),{kind:'types',keys:[number]});
+  write.resolve({...response(),editing:{...schema,snapshot:'b'.repeat(64)}});
+  await accepted.pending;
+});
