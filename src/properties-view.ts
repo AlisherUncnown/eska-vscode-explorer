@@ -372,8 +372,15 @@ class PropertyTab implements vscode.Disposable {
         const selected = field.schema.kind === "references" ? await vscode.window.showQuickPick(items, { ...settings, canPickMany: true })
           : await vscode.window.showQuickPick(items, settings);
         if (!selected || revision !== this.revision || this.disposed) return;
-        const change: PropertyChange = Array.isArray(selected) ? { kind: "references", values: selected.map(item => item.value) }
-          : { kind: "text", value: selected.value };
+        // Keep the relative order of existing references when a picker only changes membership.
+        let change: PropertyChange;
+        if (Array.isArray(selected)) {
+          const picked = new Set(selected.map(item => item.value));
+          const retained = values.filter(value => picked.delete(value));
+          change = { kind: "references", values: [...retained, ...picked] };
+        } else {
+          change = { kind: "text", value: selected.value };
+        }
         this.editor.drafts[id] = change;
         this.editor.draftTitles[id] = Array.isArray(selected) ? selected.map(item => item.label).join(", ") : selected.label;
         await this.writeEdit(id, change);

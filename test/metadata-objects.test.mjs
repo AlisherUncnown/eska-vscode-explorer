@@ -597,3 +597,53 @@ test('Explorer uses backend account kinds and boolean controls for predefined ac
   assert.match(xml, /xsi:type="ChartOfAccountsPredefinedItems"/);
   assert.match(xml, /<AccountType>Active<\/AccountType><OffBalance>false<\/OffBalance>/);
 });
+
+test('Explorer creates an external table and inline field and edits them through Rust RPC', {skip:!executable}, async t => {
+  const root = await fixture(t), source = await createTreeProject(root);
+  const connection = new Connection('test', () => {}, () => {});
+  deferCleanup(t, () => connection.dispose());
+  await connection.connect({executable,path:root,locale:'ru-RU',name:'external-data'});
+  assert.equal(connection.state.kind,'ready');
+  const tree = new MetadataTree(connection,connection.state.session,() => {},() => {});
+  deferCleanup(t, () => tree.dispose());
+  const project = tree.projects[0], parent = 'external-data-source:Remote';
+  const spec = {operation:'create',kind:'ExternalDataSource',name:'Remote',parent:null,template:null,propertyValues:{},propertyReferences:{},propertyTypes:{}};
+  const sourcePlan = objectPlan(await tree.request(project,'metadata/previewObject',{request:spec}));
+  await tree.request(project,'metadata/applyObject',{prepared:sourcePlan.prepared});
+
+  const create = async (owner, kind, name, physicalName) => {
+    const entry = { project, node: { id: {kind:'collection',owner,collection:{kind:'metadata',metadataKind:kind}}, parent:{kind:'object',objectId:owner},label:{kind:'name',text:kind} } };
+    const desk = harness(root,{ tree, entry, operation:'create', inputs:[name,physicalName] });
+    deferCleanup(t, () => desk.ui.dispose());
+    const node = await desk.run();
+    assert.equal(node?.objectId, owner + '/' + kind + ':' + name);
+    return node.objectId;
+  };
+  const table = await create(parent,'external-data-table','Orders','public.orders');
+  const field = await create(table,'external-data-field','Title','display_name');
+  const editing = editingSchema(await tree.request(project,'metadata/propertyEditing',{objectId:field}));
+  const physical = editing.fields.find(item=>item.path[0].key.name==='NameInDataSource');
+  const nullable = editing.fields.find(item=>item.path[0].key.name==='AllowNull');
+  assert.equal(physical.value,'display_name');
+  assert.equal(nullable.schema.kind,'boolean');
+  const result = await tree.request(project,'metadata/updateProperty',{objectId:field,snapshot:editing.snapshot,path:nullable.path,change:{kind:'text',value:'true'}});
+  assert.equal(editingSchema(result.editing).fields.find(item=>item.path[0].key.name==='AllowNull').value,'true');
+  const otherTable = await create(parent,'external-data-table','Other','public.other');
+  await create(otherTable,'external-data-field','Title','other_title');
+  const tableEditing = editingSchema(await tree.request(project,'metadata/propertyEditing',{objectId:table}));
+  const keys = tableEditing.fields.find(item=>item.path[0].key.name==='KeyFields');
+  assert.equal(keys.schema.kind,'references');
+  const fieldRef = 'ExternalDataSource.Remote.Table.Orders.Field.Title';
+  const choices = await tree.request(project,'metadata/propertyReferenceChoices',{objectId:table,path:keys.path});
+  assert.deepEqual(choices.choices.map(item=>item.value),[fieldRef]);
+  const keyEdit = values => tree.request(project,'metadata/updateProperty',{
+    objectId:table,snapshot:tableEditing.snapshot,path:keys.path,change:{kind:'references',values},
+  });
+  await assert.rejects(keyEdit(['ExternalDataSource.Remote.Table.Other.Field.Title']));
+  const keyed = await keyEdit([fieldRef]);
+  assert.deepEqual(editingSchema(keyed.editing).fields.find(item=>item.path[0].key.name==='KeyFields').schema.values,[fieldRef]);
+  const xml = await readFile(join(source.source,'ExternalDataSources','Remote','Tables','Orders.xml'),'utf8');
+  assert.match(xml, /<xr:Field>ExternalDataSource\.Remote\.Table\.Orders\.Field\.Title<\/xr:Field>/);
+  assert.match(xml, /ExternalDataSourceTableManager\.Remote\.Orders/);
+  assert.match(xml, /<NameInDataSource>display_name<\/NameInDataSource>\s*<ReadOnly>false<\/ReadOnly>\s*<AllowNull>true<\/AllowNull>/);
+});

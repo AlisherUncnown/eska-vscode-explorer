@@ -17,6 +17,8 @@ export const metadataIcons: Readonly<Record<string, string>> = {
   "document": "document",
   "enum": "enum",
   "external-data-source": "external-data-source",
+  "external-data-table": "external-data-table",
+  "external-data-field": "external-data-field",
   "information-register": "information-register",
   "language": "language",
   "role": "role",

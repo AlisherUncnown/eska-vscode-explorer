@@ -28,6 +28,8 @@ const labels: Readonly<Record<string, readonly [string, string]>> = {
   "event-subscription": ["Подписка на событие", "Event subscription"],
   "exchange-plan": ["План обмена", "Exchange plan"],
   "external-data-source": ["Внешний источник данных", "External data source"],
+  "external-data-table": ["Таблица внешнего источника", "External data table"],
+  "external-data-field": ["Поле таблицы", "External data field"],
   "filter-criterion": ["Критерий отбора", "Filter criterion"],
   "functional-option": ["Функциональная опция", "Functional option"],
   "functional-option-parameter": ["Параметр функциональных опций", "Functional options parameter"],
