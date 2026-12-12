@@ -587,3 +587,41 @@ test("standard attribute tabs retain project identity and cannot unlock or open 
   assert.equal(f.requests.length, 1);
   assert.deepEqual(f.opened, []);
 });
+
+test('subkonto review shows named order, cancel writes nothing and apply carries dependency token', async t => {
+  const f = fixture(t), schema = {...editable(''),contextSnapshot:'c'.repeat(64)};
+  const material = 'ChartOfCharacteristicTypes.Analytics.Material', warehouse = 'ChartOfCharacteristicTypes.Analytics.Warehouse';
+  schema.fields[0].schema = {kind:'references',domain:'PredefinedAccountDimensions',values:[material,warehouse]};
+  const tab = await openEditable(f,schema);
+  f.vscode.window.showQuickPick = async (items, options) => {
+    assert.equal(options.canPickMany,true);
+    assert.ok(items.every(item => item.picked));
+    return [items[0]];
+  };
+  let confirmed = false;
+  f.vscode.window.showWarningMessage = async (title, options, apply) => {
+    assert.match(title,/субконто/i);
+    assert.match(options.detail,/1\. Материал\n2\. Склад/);
+    assert.match(options.detail,/После изменения:\n1\. Материал\n\nПроводки не проверялись/);
+    assert.equal(options.modal,true);
+    return confirmed ? apply : undefined;
+  };
+  const pick = async () => {
+    const index = f.requests.length;
+    const pending = tab.receive({type:'pickReference',revision:tab.state.revision,field:0});
+    f.requests[index].resolve({choices:[{value:material,caption:{'ru-RU':'Материал'}},{value:warehouse,caption:{'ru-RU':'Склад'}}]});
+    await settle();
+    return {pending,index};
+  };
+  const cancelled = await pick();
+  await cancelled.pending;
+  assert.equal(f.requests.length,cancelled.index+1);
+  confirmed = true;
+  const accepted = await pick();
+  const write = f.requests[accepted.index+1];
+  assert.equal(write.method,'metadata/updateProperty');
+  assert.equal(write.params.contextSnapshot,schema.contextSnapshot);
+  assert.deepEqual(JSON.parse(JSON.stringify(write.params.change)),{kind:'references',values:[material]});
+  write.resolve({...response(),editing:{...schema,snapshot:'b'.repeat(64)}});
+  await accepted.pending;
+});

@@ -384,6 +384,19 @@ class PropertyTab implements vscode.Disposable {
         } else {
           change = { kind: "text", value: selected.value };
         }
+        if (field.schema.domain === "PredefinedAccountDimensions" && change.kind === "references") {
+          const previous = field.schema.values ?? [];
+          if (JSON.stringify(previous) === JSON.stringify(change.values)) return;
+          const language = this.language();
+          const name = this.heading().title;
+          const sequence = (list: readonly string[]): string => list.map((value, index) =>
+            `${index + 1}. ${options.find(item => item.value === value)?.label ?? value}`).join("\n")
+            || message(language, "propertyUnset");
+          const apply = message(language, "propertyApply");
+          const approved = await vscode.window.showWarningMessage(message(language, "subkontoReviewTitle", name),
+            { modal: true, detail: message(language, "subkontoReviewDetail", sequence(previous), sequence(change.values)) }, apply);
+          if (approved !== apply || revision !== this.revision || this.disposed) return;
+        }
         this.editor.drafts[id] = change;
         this.editor.draftTitles[id] = Array.isArray(selected) ? selected.map(item => item.label).join(", ") : selected.label;
         await this.writeEdit(id, change);
@@ -505,7 +518,8 @@ class PropertyTab implements vscode.Disposable {
       return;
     }
     const linked = direction ? (direction === "undo" ? schema.undoLinked : schema.redoLinked) : field?.linked;
-    if (linked && this.dirtyProject()) { this.editorNotice("propertyLinkedDirty"); return; }
+    const dimensionList = field?.schema.domain === "PredefinedAccountDimensions";
+    if ((linked || dimensionList) && this.dirtyProject()) { this.editorNotice("propertyLinkedDirty"); return; }
     const path = resolve(nativePath(this.entry.project.info.sourcePath), nativePath(schema.source));
     if (vscode.workspace.textDocuments.some(document => document.isDirty && document.uri.scheme === "file"
       && relative(path, resolve(document.uri.fsPath)) === "")) {
@@ -516,7 +530,7 @@ class PropertyTab implements vscode.Disposable {
     try {
       const result = await this.tree.request(this.entry.project, direction ? "metadata/undoProperty" : "metadata/updateProperty", {
         objectId: this.entry.node.id.objectId, snapshot: schema.snapshot,
-        ...(linked ? { contextSnapshot: schema.contextSnapshot } : {}),
+        ...((linked || dimensionList) ? { contextSnapshot: schema.contextSnapshot } : {}),
         ...(direction ? { direction } : { path: field?.path, change }),
       });
       if (this.disposed || this.tree !== this.currentTree()) return;
