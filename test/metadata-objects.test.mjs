@@ -1127,3 +1127,33 @@ test('Explorer and real Rust backend narrow types of a predefined characteristic
   await tree.request(project,'metadata/undoProperty',{objectId,snapshot:editingSchema(written.editing).snapshot,direction:'undo'});
   assert.equal(await readFile(path,'utf8'),original);
 });
+
+test('Explorer moves a predefined item through the real backend and Undo restores exact XML', {skip:!executable}, async t => {
+  const root = await fixture(t), {source,descriptor} = await createTreeProject(root);
+  await writeFile(descriptor,(await readFile(descriptor,'utf8')).replace('</Properties>', '<Hierarchical>true</Hierarchical></Properties>'));
+  const predefined = join(source,'Catalogs','Товары','Ext','Predefined.xml');
+  const body = "<Item id='aaaaaaaa-1000-4000-8000-000000000002'><Name>Часть</Name><Code>01</Code><IsFolder>false</IsFolder></Item>";
+  const original = `\uFEFF<PredefinedData xmlns="http://v8.1c.ru/8.3/xcf/predef" version="2.20">\r\n<Item id='aaaaaaaa-1000-4000-8000-000000000001'><Name>Исходная</Name><IsFolder>true</IsFolder><ChildItems>${body}</ChildItems></Item><Item id='aaaaaaaa-1000-4000-8000-000000000003'><Name>Цель</Name><IsFolder>true</IsFolder></Item>\r\n</PredefinedData>`;
+  await writeFile(predefined,original);
+  const connection = new Connection('test', () => {}, () => {});
+  deferCleanup(t, () => connection.dispose());
+  await connection.connect({executable,path:root,locale:'ru-RU',name:'predefined-move'});
+  assert.equal(connection.state.kind,'ready');
+  const tree = new MetadataTree(connection,connection.state.session,() => {},() => {});
+  deferCleanup(t, () => tree.dispose());
+  const project = tree.projects[0], owner='catalog:Товары', objectId=owner+'/predefined-item:Исходная/predefined-item:Часть', parent=owner+'/predefined-item:Цель';
+  const schema=editingSchema(await tree.request(project,'metadata/propertyEditing',{objectId}));
+  assert.equal(schema.predefinedMoveAvailable,true);
+  const {targets}=await tree.request(project,'metadata/predefinedMoveTargets',{objectId});
+  assert.deepEqual(targets,[{id:owner,path:[]},{id:parent,path:['Цель']}]);
+  const preview=await tree.request(project,'metadata/predefinedMovePreview',{objectId,parent});
+  assert.equal(preview.applyAvailable,true);
+  assert.equal(await readFile(predefined,'utf8'),original);
+  const applied=await tree.request(project,'metadata/predefinedMoveApply',{objectId,parent,token:preview.token});
+  const next=parent+'/predefined-item:Часть';
+  assert.equal(applied.renamed.to,next);
+  assert.equal(await readFile(predefined,'utf8'),original.replace(body,'').replace('<Name>Цель</Name><IsFolder>true</IsFolder></Item>',`<Name>Цель</Name><IsFolder>true</IsFolder><ChildItems>${body}</ChildItems></Item>`));
+  const undone=await tree.request(project,'metadata/undoProperty',{objectId:next,snapshot:editingSchema(applied.editing).snapshot,direction:'undo'});
+  assert.equal(undone.renamed.to,objectId);
+  assert.equal(await readFile(predefined,'utf8'),original);
+});

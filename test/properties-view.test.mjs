@@ -671,3 +671,44 @@ test('characteristic type review blocks empty selections, names dropped types an
   write.resolve({...response(),editing:{...schema,snapshot:'b'.repeat(64)}});
   await accepted.pending;
 });
+
+test('predefined item move uses backend destinations, previews once and cancels without a write', async t => {
+  const f = fixture(t), schema = {...editable(''),predefinedMoveAvailable:true};
+  const tab = await openEditable(f,schema);
+  const objectId = f.object.node.id.objectId;
+  const parent = 'catalog:Goods/predefined-item:Target';
+  let approved=false;
+  f.vscode.window.showQuickPick = async (options) => {
+    assert.equal(options[0].label,'Корень этого объекта');
+    assert.equal(options[1].label,'Склады / Целевой');
+    return options[1];
+  };
+  f.vscode.window.showWarningMessage = async (title, options, apply) => {
+    assert.match(title,/Склады \/ Целевой/);
+    assert.match(options.detail,/UUID/);
+    return approved ? apply : undefined;
+  };
+  const pick = async () => {
+    const index = f.requests.length;
+    const pending = tab.receive({type:'predefinedMove',revision:tab.state.revision});
+    assert.equal(f.requests[index].method,'metadata/predefinedMoveTargets');
+    f.requests[index].resolve({targets:[{id:'catalog:Goods',path:[]},{id:parent,path:['Склады','Целевой']}]});
+    await settle();
+    assert.equal(f.requests[index+1].method,'metadata/predefinedMovePreview');
+    assert.equal(f.requests[index+1].params.parent,parent);
+    f.requests[index+1].resolve({applyAvailable:true,token:'a'.repeat(64),plan:{objectId,newObjectId:parent+'/predefined-item:Leaf',oldName:'Leaf',newName:'Leaf',snapshot:'b'.repeat(64),files:[],moves:[],issues:[]}});
+    await settle();
+    return {pending,index};
+  };
+  const cancelled=await pick();
+  await cancelled.pending;
+  assert.equal(f.requests.length,cancelled.index+2);
+  approved=true;
+  const accepted=await pick();
+  const write=f.requests[accepted.index+2];
+  assert.equal(write.method,'metadata/predefinedMoveApply');
+  assert.equal(write.params.parent,parent);
+  assert.equal(write.params.token,'a'.repeat(64));
+  write.resolve({...response(),editing:{...schema,snapshot:'d'.repeat(64),undo:true,undoRename:true}});
+  await accepted.pending;
+});

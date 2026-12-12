@@ -209,7 +209,7 @@ class PropertyTab implements vscode.Disposable {
       this.publish();
     } else if (input.type === "refresh") {
       await this.refresh();
-    } else if (["toggleLock", "draft", "commit", "applyDraft", "cancelDraft", "pickType", "pickReference", "pickValue", "rename", "undo", "redo"].includes(String(input.type))) {
+    } else if (["toggleLock", "draft", "commit", "applyDraft", "cancelDraft", "pickType", "pickReference", "pickValue", "rename", "predefinedMove", "undo", "redo"].includes(String(input.type))) {
       await this.edit(input);
     } else if (input.type === "openReference" && typeof input.target === "string"
       && input.revision === this.state.revision && this.state.status === "ready" && !this.editor.blocked
@@ -299,7 +299,7 @@ class PropertyTab implements vscode.Disposable {
         const result = await this.tree.request(this.entry.project, "metadata/propertyEditing", { objectId: this.entry.node.id.objectId });
         if (revision !== this.revision || this.disposed) return;
         this.editor.schema = editingSchema(result);
-        if (!this.editor.schema.writable || (!this.editor.schema.fields.length && !this.editor.schema.renameAvailable) || !vscode.workspace.isTrusted) { this.editorNotice("propertyLocked"); return; }
+        if (!this.editor.schema.writable || (!this.editor.schema.fields.length && !this.editor.schema.renameAvailable && !this.editor.schema.predefinedMoveAvailable) || !vscode.workspace.isTrusted) { this.editorNotice("propertyLocked"); return; }
         this.editor.unlocked = true;
         this.editor.blocked = false;
         this.editorNotice("propertyEditingHint");
@@ -308,6 +308,7 @@ class PropertyTab implements vscode.Disposable {
     }
     if (!this.editor.unlocked || !this.editor.schema) return;
     if (input.type === "rename") { await this.rename(); return; }
+    if (input.type === "predefinedMove") { await this.movePredefined(); return; }
     if (input.type === "undo" || input.type === "redo") {
       if (Object.keys(this.editor.drafts).length) { this.editorNotice("propertyDraftsFirst"); return; }
       await this.writeEdit(undefined, undefined, input.type);
@@ -453,6 +454,66 @@ class PropertyTab implements vscode.Disposable {
       const path = relative(source, resolve(document.uri.fsPath));
       return path !== "" && !isAbsolute(path) && !path.split(sep).includes("..");
     });
+  }
+
+  /** The backend offers only destinations proven to retain the declaration's source context. */
+  private async movePredefined(): Promise<void> {
+    if (!this.editor.unlocked || !this.editor.schema?.predefinedMoveAvailable || this.editor.busy || this.checkingExternal || this.editor.blocked
+      || !vscode.workspace.isTrusted || this.entry.node.id.kind !== "object") return;
+    if (Object.keys(this.editor.drafts).length) { this.editorNotice("propertyDraftsFirst"); return; }
+    if (this.dirtyProject()) { this.editorNotice("renameDirtyProject"); return; }
+    const objectId = this.entry.node.id.objectId, revision = this.revision, language = this.language();
+    const controller = new AbortController(); this.renameController = controller;
+    const valid = (): boolean => !this.disposed && !controller.signal.aborted && revision === this.revision && this.tree === this.currentTree();
+    this.editor.busy = true;
+    let writing = false;
+    try {
+      const result = await this.tree.request(this.entry.project, "metadata/predefinedMoveTargets", { objectId }, controller.signal);
+      if (!valid()) return;
+      if (!Array.isArray(result.targets) || !result.targets.every(item => isRecord(item) && typeof item.id === "string"
+        && Array.isArray(item.path) && item.path.every((part: unknown) => typeof part === "string"))) throw new ExplorerError("protocolInvalid");
+      const targets = result.targets as { id: string; path: string[] }[];
+      if (!targets.length) { this.editorNotice("predefinedMoveNone"); return; }
+      const selected = await vscode.window.showQuickPick(targets.map(item => ({
+        id: item.id, label: item.path.join(" / ") || message(language, "predefinedMoveRoot"),
+      })), { title: message(language, "predefinedMoveTitle") });
+      if (!selected || !valid()) return;
+      const request = { objectId, parent: selected.id };
+      const preview = await this.tree.request(this.entry.project, "metadata/predefinedMovePreview", request, controller.signal);
+      if (!valid()) return;
+      if (preview.applyAvailable === false) { this.editorNotice("predefinedMoveBlocked"); return; }
+      const plan = renamePlan(preview);
+      if (plan.objectId !== objectId || typeof preview.token !== "string" || !/^[a-f0-9]{64}$/.test(preview.token))
+        throw new ExplorerError("protocolInvalid");
+      const apply = message(language, "predefinedMoveApply");
+      const accepted = await vscode.window.showWarningMessage(message(language, "predefinedMoveConfirm", this.heading().title, selected.label),
+        { modal: true, detail: message(language, "predefinedMoveDetail") }, apply);
+      if (accepted !== apply || !valid()) return;
+      if (this.dirtyProject()) { this.editorNotice("renameDirtyProject"); return; }
+      writing = true;
+      this.editorNotice("propertySaving");
+      const applied = await this.tree.request(this.entry.project, "metadata/predefinedMoveApply", { ...request, token: preview.token });
+      if (this.disposed || this.tree !== this.currentTree()) return;
+      this.editor.schema = editingSchema(applied.editing);
+      this.choices = propertyChoices(applied, vscode.env.language);
+      this.picture = picturePreview(applied.picture);
+      this.revision++; this.updateTitle(); this.editorNotice("propertySaved");
+    } catch (error) {
+      if (this.disposed || (controller.signal.aborted && !writing)) return;
+      const domain = error instanceof ExplorerError ? error.domain : undefined;
+      if (domain === "property_conflict" || domain === "stale_generation") this.blockEditing("propertyConflict");
+      else if (domain === "rename_blocked") this.editorNotice("predefinedMoveBlocked");
+      else if (writing) this.blockEditing("propertyWriteUnknown");
+      else this.editorNotice("requestFailed");
+    } finally {
+      if (this.renameController === controller) this.renameController = undefined;
+      this.editor.busy = false;
+      if (this.lockAfterSave) { this.lockAfterSave = false; this.editor.unlocked = false; }
+      if (!this.disposed) {
+        this.state = this.makeState(this.state.status, this.state.notice); this.publish();
+        if (this.pendingInvalidation) { this.pendingInvalidation = false; await this.checkExternalChange(); }
+      }
+    }
   }
 
   /** Rename has an explicit review because it changes declared references and physical source paths. */
@@ -654,7 +715,7 @@ class PropertyTab implements vscode.Disposable {
         undo: text("propertyUndo"), redo: text("propertyRedo"), apply: text("propertyApply"), cancel: text("propertyCancel"),
         changeType: text("propertyChangeType"), unchanged: text("propertyOtherValues"),
         chooseReference: text("propertyChooseReference"), unset: text("propertyUnset"),
-        chooseValue: text("propertyChooseValue"), rename: text("rename"),
+        chooseValue: text("propertyChooseValue"), rename: text("rename"), predefinedMove: text("predefinedMoveApply"),
         choiceParameterName: text("propertyChoiceParameterName"), parameterName: text("propertyParameterName"),
         integerRange: text("propertyIntegerRange", "{0}", "{1}"),
         inheritedNumerator: text("propertyInheritedNumerator"),

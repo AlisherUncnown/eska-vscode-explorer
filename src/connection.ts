@@ -78,7 +78,7 @@ export class Connection {
       if (child !== this.sessionChild(sessionId)) throw new ExplorerError("obsolete");
     }
     const sourceMutation = this.sourceMutation(method);
-    const structural = ["metadata/renamePreview", "metadata/renameApply", "metadata/undoProperty", "metadata/create", "metadata/previewObject", "metadata/applyObject", "metadata/previewFormEdit", "metadata/applyFormEdit", "metadata/replayFormEdit"].includes(method)
+    const structural = ["metadata/renamePreview", "metadata/renameApply", "metadata/predefinedMoveTargets", "metadata/predefinedMovePreview", "metadata/predefinedMoveApply", "metadata/undoProperty", "metadata/create", "metadata/previewObject", "metadata/applyObject", "metadata/previewFormEdit", "metadata/applyFormEdit", "metadata/replayFormEdit"].includes(method)
       || (method === "metadata/updateProperty" && typeof params?.contextSnapshot === "string");
     // Backend scans cannot stop midway. Keep the barrier until their actual reply, even if a tab closes.
     const pending = child.request(method, { ...params, sessionId }, structural ? 600_000 : undefined, structural ? undefined : signal);
