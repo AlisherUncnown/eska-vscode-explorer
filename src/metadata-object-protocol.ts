@@ -10,6 +10,10 @@ export type ObjectRequest = { operation: "create"; kind: string; name: string; p
 export type InitialField = { property: string; kind: "types"; multiple: true; options: { key: PropertyKey; caption: Caption; metadataKind?: string }[] }
   | { property: string; kind: "references"; multiple: boolean; options: { value: string; caption: Caption; metadataKind?: string }[] }
   | { property: string; kind: "values"; multiple: false; options: { value: string; caption: Caption }[] };
+interface CreationVariant {
+  property: string; caption: Caption;
+  options: { value: string; caption: Caption; binding: string }[];
+}
 export interface ObjectSchema {
   schemaVersion: 1; parent: string | null; kinds: string[];
   kindOptions: { key: string; value: string; caption: Caption }[];
@@ -17,6 +21,7 @@ export interface ObjectSchema {
   namePrefix?: string;
   optionalProperties?: Record<string, string[]>;
   moduleOptions?: { role: string; caption: Caption }[];
+  creationVariant?: CreationVariant;
   selectedKind?: string; initialFields?: InitialField[]; uniqueProperties: Record<string, string[]>;
   requiredProperties: Record<string, string[]>; referenceProperties: Record<string, string[]>; typeProperties: Record<string, string[]>; propertyCaptions: Record<string, Caption>;
 }
@@ -70,7 +75,21 @@ export function objectSchema(value: unknown, parent: string | null, kind?: strin
   if (value.moduleOptions !== undefined && (!Array.isArray(value.moduleOptions) || !value.moduleOptions.every(option => isRecord(option) && text(option.role) && caption(option.caption)))) invalid();
   if (kind === undefined ? value.selectedKind !== undefined || value.initialFields !== undefined
     : value.selectedKind !== kind || !value.kinds.includes(kind) || !Array.isArray(value.initialFields) || !value.initialFields.every(initialField)) invalid();
+  if (value.creationVariant !== undefined && (kind === undefined || !creationVariant(value.creationVariant, value.propertyCaptions))) invalid();
   return value as unknown as ObjectSchema;
+}
+
+function creationVariant(value: unknown, captions: Record<string, unknown>): boolean {
+  if (!isRecord(value) || !text(value.property) || !caption(value.caption)
+    || !Array.isArray(value.options) || value.options.length < 2) return false;
+  const seen = new Set<string>();
+  for (const option of value.options) {
+    if (!isRecord(option) || !text(option.value) || seen.has(option.value) || !caption(option.caption)
+      || !text(option.binding) || option.binding === value.property
+      || !Object.hasOwn(captions, option.binding)) return false;
+    seen.add(option.value);
+  }
+  return true;
 }
 
 function initialField(value: unknown): boolean {

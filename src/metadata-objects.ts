@@ -188,7 +188,18 @@ export class MetadataObjects implements vscode.Disposable {
   private async requiredProperties(request: Extract<ObjectRequest, { operation: "create" }>, schema: ObjectSchema, prompt: Prompt): Promise<boolean> {
     const kind = schema.kindOptions.find(kind => kind.value === request.kind)?.key;
     if (!kind) throw new ExplorerError("protocolInvalid");
-    const required = schema.requiredProperties[kind] ?? [];
+    let required = schema.requiredProperties[kind] ?? [];
+    const variant = schema.creationVariant;
+    if (variant) {
+      const selection = await this.api.window.showQuickPick(variant.options.map(option => ({
+        label: option.caption[prompt.language], value: option.value, binding: option.binding,
+      })), { title: variant.caption[prompt.language], ignoreFocusOut: true }, prompt.token);
+      prompt.check();
+      if (!selection) return false;
+      request.propertyValues = { ...request.propertyValues, [variant.property]: selection.value };
+      const bindings = new Set(variant.options.map(option => option.binding));
+      required = [...required.filter(property => !bindings.has(property)), selection.binding];
+    }
     for (const property of [...required, ...(schema.optionalProperties?.[kind] ?? [])]) {
       const title = schema.propertyCaptions[property]?.[prompt.language] ?? property;
       const field = schema.initialFields?.find(field => field.property === property);

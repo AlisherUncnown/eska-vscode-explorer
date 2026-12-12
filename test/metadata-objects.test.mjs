@@ -774,3 +774,61 @@ test('Explorer edits scalar functions and procedures without splitting return fl
   await tree.request(project,'metadata/undoProperty',{objectId,snapshot:editingSchema(converted.editing).snapshot,direction:'undo'});
   assert.equal(await readFile(file,'utf8'),initial);
 });
+
+test('Explorer chooses the external table binding from the ESKA creation variant and preserves mode on edit', {skip:!executable}, async t => {
+  const root=await fixture(t), source=await createTreeProject(root);
+  const connection=new Connection('test',()=>{},()=>{});
+  deferCleanup(t,()=>connection.dispose());
+  await connection.connect({executable,path:root,locale:'ru-RU',name:'external-expressions'});
+  assert.equal(connection.state.kind,'ready');
+  const tree=new MetadataTree(connection,connection.state.session,()=>{},()=>{});
+  deferCleanup(t,()=>tree.dispose());
+  const project=tree.projects[0], parent='external-data-source:Remote';
+  const create = async request => {
+    const plan=objectPlan(await tree.request(project,'metadata/previewObject',{request}));
+    return tree.request(project,'metadata/applyObject',{prepared:plan.prepared});
+  };
+  const blank={operation:'create',parent:null,template:null,propertyValues:{},propertyReferences:{},propertyTypes:{}};
+  await create({...blank,kind:'ExternalDataSource',name:'Remote'});
+  const selected=await tree.request(project,'metadata/objectSchema',{parent,kind:'ExternalDataTable'});
+  const schema=objectSchema(selected,parent,'ExternalDataTable');
+  assert.deepEqual(schema.requiredProperties['external-data-table'],['NameInDataSource']); // older clients
+  assert.deepEqual(schema.creationVariant.options.map(({value,binding})=>[value,binding]),
+    [['Table','NameInDataSource'],['Expression','ExpressionInDataSource']]);
+  assert.throws(()=>objectSchema({...selected,creationVariant:{...schema.creationVariant,options:[schema.creationVariant.options[0],schema.creationVariant.options[0]]}},parent,'ExternalDataTable'),{code:'protocolInvalid'});
+  const entry={project,node:{id:{kind:'collection',owner:parent,collection:{kind:'metadata',metadataKind:'external-data-table'}},parent:{kind:'object',objectId:parent},label:{kind:'name',text:'Таблицы'}}};
+  const select=value=>items=>items.find(item=>item.value===value)??items[0];
+  const expression='public.items(&1)';
+  const desk=harness(root,{tree,entry,operation:'create',inputs:['ByParent',expression],pick:select('Expression')});
+  deferCleanup(t,()=>desk.ui.dispose());
+  const objectId=parent+'/external-data-table:ByParent';
+  assert.equal((await desk.run())?.objectId,objectId);
+  assert.deepEqual(desk.requests[0].propertyValues,{TableType:'Expression',ExpressionInDataSource:expression});
+  const physical=harness(root,{tree,entry,operation:'create',inputs:['Orders','public.orders'],pick:select('Table')});
+  deferCleanup(t,()=>physical.ui.dispose());
+  assert.equal((await physical.run())?.objectId,parent+'/external-data-table:Orders');
+  assert.deepEqual(physical.requests[0].propertyValues,{TableType:'Table',NameInDataSource:'public.orders'});
+  const aborted=harness(root,{tree,entry,operation:'create',inputs:['Aborted'],pick:items=>items.some(item=>item.value==='Expression')?undefined:items[0]});
+  deferCleanup(t,()=>aborted.ui.dispose());
+  assert.equal(await aborted.run(),undefined);
+  assert.deepEqual(aborted.requests,[]);
+
+  const file=join(source.source,'ExternalDataSources','Remote','Tables','ByParent.xml');
+  await create({...blank,kind:'ExternalDataField',parent:objectId,name:'Result',propertyValues:{NameInDataSource:'result_id'},
+    propertyTypes:{Type:[{namespace:'http://www.w3.org/2001/XMLSchema',name:'decimal'}]}});
+  const initial=await readFile(file,'utf8');
+  assert.match(initial,/<TableType>Expression<\/TableType><NameInDataSource\/><ExpressionInDataSource>public\.items\(&amp;1\)<\/ExpressionInDataSource><TableDataType>NonobjectData<\/TableDataType>/);
+  const resultField=editingSchema(await tree.request(project,'metadata/propertyEditing',{objectId:objectId+'/external-data-field:Result'}));
+  assert.deepEqual(resultField.fields.find(item=>item.path[0].key.name==='Type').schema.keys,
+    [{namespace:'http://www.w3.org/2001/XMLSchema',name:'decimal'}]);
+  const editing=editingSchema(await tree.request(project,'metadata/propertyEditing',{objectId}));
+  assert.equal(editing.fields.some(item=>['TableType','TableDataType','NameInDataSource'].includes(item.path[0].key.name)),false);
+  const field=editing.fields.find(item=>item.path[0].key.name==='ExpressionInDataSource');
+  const next="public.next(&1, '<tag>')";
+  const updated=await tree.request(project,'metadata/updateProperty',{objectId,snapshot:editing.snapshot,path:field.path,change:{kind:'text',value:next}});
+  const changed=await readFile(file,'utf8');
+  assert.equal(changed,initial.replace('public.items(&amp;1)',"public.next(&amp;1, '&lt;tag&gt;')"));
+  await assert.rejects(tree.request(project,'metadata/updateProperty',{objectId,snapshot:editing.snapshot,path:field.path,change:{kind:'text',value:'stale()'}}));
+  await tree.request(project,'metadata/undoProperty',{objectId,snapshot:editingSchema(updated.editing).snapshot,direction:'undo'});
+  assert.equal(await readFile(file,'utf8'),initial);
+});
