@@ -730,3 +730,47 @@ test('Explorer gets scoped OLAP type choices; Rust rejects foreign tables and in
   const measure=editingSchema(await tree.request(project,'metadata/propertyEditing',{objectId:cube+'/resource:Amount'}));
   assert.deepEqual(measure.fields.find(item=>item.path[0].key.name==='Type').schema.keys,[{namespace:xs,name:'decimal'}]);
 });
+
+test('Explorer edits scalar functions and procedures without splitting return flag from result type', {skip:!executable}, async t => {
+  const root=await fixture(t), source=await createTreeProject(root);
+  const connection=new Connection('test',()=>{},()=>{});
+  deferCleanup(t,()=>connection.dispose());
+  await connection.connect({executable,path:root,locale:'ru-RU',name:'external-functions'});
+  assert.equal(connection.state.kind,'ready');
+  const tree=new MetadataTree(connection,connection.state.session,()=>{},()=>{});
+  deferCleanup(t,()=>tree.dispose());
+  const project=tree.projects[0], parent='external-data-source:Remote';
+  const create = async request => {
+    const plan=objectPlan(await tree.request(project,'metadata/previewObject',{request}));
+    return tree.request(project,'metadata/applyObject',{prepared:plan.prepared});
+  };
+  const blank={operation:'create',parent:null,template:null,propertyValues:{},propertyReferences:{},propertyTypes:{}};
+  await create({...blank,kind:'ExternalDataSource',name:'Remote'});
+  const schema=objectSchema(await tree.request(project,'metadata/objectSchema',{parent,kind:'ExternalDataFunction'}),parent,'ExternalDataFunction');
+  assert.deepEqual(schema.requiredProperties['external-data-function'],['ExpressionInDataSource']);
+  assert.deepEqual(schema.optionalProperties['external-data-function'],['Type']);
+  const xs='http://www.w3.org/2001/XMLSchema', decimal={namespace:xs,name:'decimal'};
+  const spec={...blank,kind:'ExternalDataFunction',parent,name:'Total',propertyValues:{ExpressionInDataSource:'public.total(&1{, &2}, &3[])'},propertyTypes:{Type:[decimal]}};
+  await assert.rejects(create({...spec,name:'Blank',propertyValues:{ExpressionInDataSource:'  '}}));
+  await assert.rejects(create({...spec,name:'Bad',propertyValues:{ExpressionInDataSource:'public.run()',ReturnValue:'false'}}));
+  await create(spec);
+  const entry={project,node:{id:{kind:'collection',owner:parent,collection:{kind:'metadata',metadataKind:'external-data-function'}},parent:{kind:'object',objectId:parent},label:{kind:'name',text:'Функции'}}};
+  const desk=harness(root,{tree,entry,operation:'create',inputs:['Sync','public.sync(&1)'],pick:(items,settings)=>settings?.canPickMany?[]:items[0]});
+  deferCleanup(t,()=>desk.ui.dispose());
+  assert.equal((await desk.run())?.objectId,parent+'/external-data-function:Sync');
+  const file=join(source.source,'ExternalDataSources','Remote.xml');
+  const initial=await readFile(file,'utf8');
+  assert.match(initial,/<ReturnValue>true<\/ReturnValue>[\s\S]*public\.total\(&amp;1\{, &amp;2\}, &amp;3\[\]\)/);
+  assert.match(initial,/<Name>Sync<\/Name>[\s\S]*<ReturnValue>false<\/ReturnValue>[\s\S]*<Type\/>/);
+  const objectId=parent+'/external-data-function:Total';
+  const editing=editingSchema(await tree.request(project,'metadata/propertyEditing',{objectId}));
+  assert.equal(editing.fields.some(item=>item.path[0].key.name==='ReturnValue'),false);
+  const type=editing.fields.find(item=>item.path[0].key.name==='Type');
+  assert.deepEqual(type.schema.keys,[decimal]);
+  const converted=await tree.request(project,'metadata/updateProperty',{objectId,snapshot:editing.snapshot,path:type.path,change:{kind:'types',keys:[]}});
+  const changed=await readFile(file,'utf8');
+  assert.match(changed,/<Name>Total<\/Name>[\s\S]*<ReturnValue>false<\/ReturnValue>[\s\S]*<Type><\/Type>/);
+  assert.equal(changed.slice(changed.lastIndexOf('<Function ')), initial.slice(initial.lastIndexOf('<Function ')));
+  await tree.request(project,'metadata/undoProperty',{objectId,snapshot:editingSchema(converted.editing).snapshot,direction:'undo'});
+  assert.equal(await readFile(file,'utf8'),initial);
+});

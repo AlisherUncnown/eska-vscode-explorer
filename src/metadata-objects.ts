@@ -193,7 +193,7 @@ export class MetadataObjects implements vscode.Disposable {
       const title = schema.propertyCaptions[property]?.[prompt.language] ?? property;
       const field = schema.initialFields?.find(field => field.property === property);
       if (field) {
-        if (!await this.initialProperty(request, field, title, prompt)) return false;
+        if (!await this.initialProperty(request, field, title, prompt, undefined, required.includes(property))) return false;
       } else {
         if (schema.referenceProperties[kind]?.includes(property) || schema.typeProperties[kind]?.includes(property)) throw new ExplorerError("protocolInvalid");
         if (!await this.scalarProperty(request, property, title, prompt, "", required.includes(property))) return false;
@@ -214,7 +214,7 @@ export class MetadataObjects implements vscode.Disposable {
   }
 
   /** Initial selections use backend choices and the same identities as the property editor. */
-  private async initialProperty(request: ObjectValues, field: InitialField, title: string, prompt: Prompt, initial?: string): Promise<boolean> {
+  private async initialProperty(request: ObjectValues, field: InitialField, title: string, prompt: Prompt, initial?: string, required = true): Promise<boolean> {
     if (!field.options.length) {
       void this.api.window.showInformationMessage(message(prompt.language, "objectNoChoices", title));
       return false;
@@ -228,7 +228,7 @@ export class MetadataObjects implements vscode.Disposable {
       }));
       const selected = await this.api.window.showQuickPick(options, { ...settings, canPickMany: true }, prompt.token);
       prompt.check();
-      if (!selected?.length) return false;
+      if (!selected || (required && !selected.length)) return false;
       request.propertyTypes[field.property] = selected.map(option => option.key);
     } else {
       const current = field.multiple ? request.propertyReferences[field.property] ?? [] : [request.propertyValues[field.property] ?? initial];

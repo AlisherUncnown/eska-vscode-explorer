@@ -20,6 +20,7 @@ export const metadataIcons: Readonly<Record<string, string>> = {
   "external-data-table": "external-data-table",
   "external-data-field": "external-data-field",
   "external-data-cube": "external-data-cube",
+  "external-data-function": "external-data-function",
   "external-dimension-table": "external-dimension-table",
   "information-register": "information-register",
   "language": "language",

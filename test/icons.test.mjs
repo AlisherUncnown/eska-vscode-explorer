@@ -13,7 +13,7 @@ function node(kind) {
 test("all backend metadata kinds have local artwork in every supported theme", { timeout: 30_000 }, async () => {
   const vocabulary = await readFile(new URL("../src/kind-labels.ts", import.meta.url), "utf8");
   const kinds = [...vocabulary.matchAll(/^  "([a-z-]+)":/gm)].map(match => match[1]);
-  assert.equal(kinds.length, 72);
+  assert.equal(kinds.length, 73);
   assert.deepEqual(Object.keys(metadataIcons).sort(), kinds.sort());
   const names = new Set([...Object.values(metadataIcons), ...Object.values(moduleIcons), ...Object.values(collectionIcons), ...Object.values(projectIcons), "unknown", "common", "modules", "tabular-attribute"]);
   for (const theme of ["light", "dark", "contrast", "contrast-light"]) {

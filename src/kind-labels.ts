@@ -31,6 +31,7 @@ const labels: Readonly<Record<string, readonly [string, string]>> = {
   "external-data-table": ["Таблица внешнего источника", "External data table"],
   "external-data-field": ["Поле таблицы", "External data field"],
   "external-data-cube": ["Куб внешнего источника", "External data cube"],
+  "external-data-function": ["Функция внешнего источника", "External data function"],
   "external-dimension-table": ["Таблица измерения", "Dimension table"],
   "filter-criterion": ["Критерий отбора", "Filter criterion"],
   "functional-option": ["Функциональная опция", "Functional option"],
