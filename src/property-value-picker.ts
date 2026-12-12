@@ -13,7 +13,7 @@ export async function pickPropertyValue(window: Pick<typeof vscode.window, "show
   choices: (type: ValueType) => Promise<Record<string, unknown>>,
   types?: () => Promise<Record<string, unknown>>): Promise<Selection | undefined> {
   const options: { label: string; type: ValueType | undefined }[] = [
-    { label: message(language, "propertyUnset"), type: undefined },
+    { label: field.path?.[0]?.key.name === "UnfilledParentValue" ? "NULL" : message(language, "propertyUnset"), type: undefined },
     ...(await availableTypes(field, types)).map(type => ({ label: type.caption[language], type })),
   ];
   const selected = await window.showQuickPick(options, { title: message(language, "propertyChooseValue") });

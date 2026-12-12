@@ -56,3 +56,15 @@ test("choice parameters load project reference types lazily and retain primitive
   await assert.rejects(pickPropertyValue(window, current, "ru-RU", undefined, async () => ({}),
     async () => ({ choices: [{ key: { namespace: "foreign", name: "value" }, caption }] })), /Unsupported value type/);
 });
+
+test("the hierarchy root picker names NULL separately from numeric zero", async () => {
+  const current = field("number");
+  current.path = [{ key: { namespace: "http://v8.1c.ru/8.3/MDClasses", name: "UnfilledParentValue" }, occurrence: 0 }];
+  const select = window => pickPropertyValue(window, current, "ru-RU", undefined, async () => ({}));
+  const nil = await select({ showQuickPick: async options => options[0] });
+  assert.equal(nil.title, "NULL");
+  assert.deepEqual(nil.change, { kind: "value", key: null, value: "" });
+  const explicit = await select({ showQuickPick: async options => options[1], showInputBox: async () => "0" });
+  assert.equal(explicit.change.value, "0");
+  assert.notEqual(explicit.change.key, null);
+});
