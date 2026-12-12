@@ -647,3 +647,43 @@ test('Explorer creates an external table and inline field and edits them through
   assert.match(xml, /ExternalDataSourceTableManager\.Remote\.Orders/);
   assert.match(xml, /<NameInDataSource>display_name<\/NameInDataSource>\s*<ReadOnly>false<\/ReadOnly>\s*<AllowNull>true<\/AllowNull>/);
 });
+
+test('Explorer discovers external cube and dimension-table creation from Rust', {skip:!executable}, async t => {
+  const root = await fixture(t), source = await createTreeProject(root);
+  const connection = new Connection('test', () => {}, () => {});
+  deferCleanup(t, () => connection.dispose());
+  await connection.connect({executable,path:root,locale:'ru-RU',name:'external-olap'});
+  assert.equal(connection.state.kind,'ready');
+  const tree = new MetadataTree(connection,connection.state.session,() => {},() => {});
+  deferCleanup(t, () => tree.dispose());
+  const project = tree.projects[0], parent = 'external-data-source:Remote';
+  const spec = {operation:'create',kind:'ExternalDataSource',name:'Remote',parent:null,template:null,propertyValues:{},propertyReferences:{},propertyTypes:{}};
+  const sourcePlan = objectPlan(await tree.request(project,'metadata/previewObject',{request:spec}));
+  await tree.request(project,'metadata/applyObject',{prepared:sourcePlan.prepared});
+
+  const create = async (owner, kind, name, physicalName) => {
+    const entry = { project, node: { id: {kind:'collection',owner,collection:{kind:'metadata',metadataKind:kind}}, parent:{kind:'object',objectId:owner},label:{kind:'name',text:kind} } };
+    const desk = harness(root,{ tree, entry, operation:'create', inputs:[name,physicalName] });
+    deferCleanup(t, () => desk.ui.dispose());
+    const node = await desk.run();
+    assert.equal(node?.objectId, owner + '/' + kind + ':' + name);
+    return node.objectId;
+  };
+  const cube = await create(parent,'external-data-cube','Sales','WarehouseSales');
+  const dimension = await create(cube,'external-dimension-table','Markets','market');
+  const editing = editingSchema(await tree.request(project,'metadata/propertyEditing',{objectId:dimension}));
+  const physical = editing.fields.find(item=>item.path[0].key.name==='NameInDataSource');
+  assert.equal(physical.value,'market');
+  await tree.request(project,'metadata/updateProperty',{objectId:dimension,snapshot:editing.snapshot,path:physical.path,change:{kind:'text',value:'market_label'}});
+  const form = await create(dimension,'form','Viewer','');
+  assert.equal(form, dimension+'/form:Viewer');
+  const reopened = editingSchema(await tree.request(project,'metadata/propertyEditing',{objectId:dimension}));
+  const defaultForm = reopened.fields.find(item=>item.path[0].key.name==='DefaultObjectForm');
+  const choices = await tree.request(project,'metadata/propertyReferenceChoices',{objectId:dimension,path:defaultForm.path});
+  const nativeForm = 'ExternalDataSource.Remote.Cube.Sales.DimensionTable.Markets.Form.Viewer';
+  assert.deepEqual(choices.choices.map(item=>item.value),[nativeForm]);
+  await tree.request(project,'metadata/updateProperty',{objectId:dimension,snapshot:reopened.snapshot,path:defaultForm.path,change:{kind:'text',value:nativeForm}});
+  const xml = await readFile(join(source.source,'ExternalDataSources','Remote','Cubes','Sales','DimensionTables','Markets.xml'),'utf8');
+  assert.match(xml, /ExternalDataSourceCubeDimensionTableRef\.Remote\.Sales\.Markets/);
+  assert.match(xml, /<NameInDataSource>market_label<\/NameInDataSource>/);
+});
