@@ -155,8 +155,8 @@ export class MetadataObjects implements vscode.Disposable {
     if (picked.role) return { operation: "create-module", owner, role: picked.role };
     if (!picked.metadata) throw new ExplorerError("protocolInvalid");
     const request: Extract<ObjectRequest, { operation: "create" }> = { operation: "create", kind: picked.metadata.value,
-      name: await this.name("", prompt), parent, template: null, propertyValues: {}, propertyReferences: {}, propertyTypes: {} };
-    if ((schema.requiredProperties[picked.metadata.key]?.length ?? 0) > 0) {
+      name: await this.name(schema.namePrefix ?? "", prompt, schema.namePrefix), parent, template: null, propertyValues: {}, propertyReferences: {}, propertyTypes: {} };
+    if (schema.requiredProperties[picked.metadata.key]?.length || schema.optionalProperties?.[picked.metadata.key]?.length) {
       const selectedSchema = await this.schema(tree, entry, parent, prompt, picked.metadata.value);
       if (!await this.requiredProperties(request, selectedSchema, prompt)) return;
     }
@@ -170,7 +170,7 @@ export class MetadataObjects implements vscode.Disposable {
   }
 
   private metadataParent(entry: TreeEntry, owner: string): string | null {
-    return owner === entry.project.info.root.objectId && entry.project.info.type === "configuration" ? null : owner;
+    return owner === entry.project.info.root.objectId && ["configuration", "extension"].includes(entry.project.info.type) ? null : owner;
   }
 
   /** Copy keeps its original owner; tree identities remain opaque and are never split into paths. */
@@ -188,14 +188,15 @@ export class MetadataObjects implements vscode.Disposable {
   private async requiredProperties(request: Extract<ObjectRequest, { operation: "create" }>, schema: ObjectSchema, prompt: Prompt): Promise<boolean> {
     const kind = schema.kindOptions.find(kind => kind.value === request.kind)?.key;
     if (!kind) throw new ExplorerError("protocolInvalid");
-    for (const property of schema.requiredProperties[kind] ?? []) {
+    const required = schema.requiredProperties[kind] ?? [];
+    for (const property of [...required, ...(schema.optionalProperties?.[kind] ?? [])]) {
       const title = schema.propertyCaptions[property]?.[prompt.language] ?? property;
       const field = schema.initialFields?.find(field => field.property === property);
       if (field) {
         if (!await this.initialProperty(request, field, title, prompt)) return false;
       } else {
         if (schema.referenceProperties[kind]?.includes(property) || schema.typeProperties[kind]?.includes(property)) throw new ExplorerError("protocolInvalid");
-        if (!await this.scalarProperty(request, property, title, prompt)) return false;
+        if (!await this.scalarProperty(request, property, title, prompt, "", required.includes(property))) return false;
       }
     }
     return true;
@@ -245,9 +246,10 @@ export class MetadataObjects implements vscode.Disposable {
     return true;
   }
 
-  private async name(value: string, prompt: Prompt): Promise<string> {
+  private async name(value: string, prompt: Prompt, prefix?: string): Promise<string> {
     const result = await this.api.window.showInputBox({ title: message(prompt.language, "objectName"), value, ignoreFocusOut: true,
-      validateInput: text => text.trim() ? undefined : message(prompt.language, "creationInvalidName") }, prompt.token);
+      validateInput: text => !text.trim() ? message(prompt.language, "creationInvalidName")
+        : prefix && (!text.trim().startsWith(prefix) || text.trim() === prefix) ? message(prompt.language, "objectNamePrefix", prefix) : undefined }, prompt.token);
     prompt.check();
     if (result === undefined) throw new ExplorerError("cancelled");
     return result;

@@ -90,7 +90,7 @@ function harness(root, options = {}) {
           onDidDispose(callback){closed=callback;return{dispose(){}};},dispose(){if(disposed)return;disposed=true;closed?.();}};
         return panel;
       },
-      async showInputBox(value){assert.equal(inProgress,false);inputDefaults.push(value.value);inputTitles.push(value.title);inputValidations.push(value.validateInput?.(""));return options.cancelInput===inputDefaults.length?undefined:options.inputs?.shift()??'Twin';},
+      async showInputBox(value){assert.equal(inProgress,false);inputDefaults.push(value.value);inputTitles.push(value.title);inputValidations.push(value.validateInput?.(""));if(options.checkInput)options.checkInput(value);return options.cancelInput===inputDefaults.length?undefined:options.inputs?.shift()??'Twin';},
       async showQuickPick(items,settings){assert.equal(inProgress,false);picks.push({items,settings});return options.pick?options.pick(items,settings):settings?.canPickMany?items:items.find(item=>item.object===options.template)??items[0];},
       async showInformationMessage(value){messages.push(value);},
       async showErrorMessage(value,...items){assert.equal(inProgress,false);messages.push(value);return options.retry?items[0]:undefined;},
@@ -483,4 +483,87 @@ test('committed navigation refuses a different ID or changed bytes at the same l
   await assert.rejects(verifyCommittedSource(tree,{...node,node:{id:{kind:'object',objectId:'other'}}},receipt,()=>{}),{code:'protocolInvalid'});
   await writeFile(join(root,'owner.xml'),original.replace('Original','Replaced'));
   await assert.rejects(verifyCommittedSource(tree,node,receipt,()=>{}),{code:'sourceChanged'});
+});
+
+test('extension root seeds and validates the backend name prefix', async t => {
+  const root = await fixture(t);
+  const project = { info: { root: { kind: 'object', objectId: 'extension-root' }, type: 'extension', sourcePath: wire(root) } };
+  const entry = { project, node: { id: { kind: 'object', objectId: 'extension-root' }, metadataKind: 'configuration', parent: null, label: { kind: 'name', text: 'Extension' } } };
+  const value = harness(root, { entry, operation: 'create', schema: { ...schema, namePrefix: 'Own_', operations: ['create'] }, inputs: ['Own_Catalog'], checkInput({validateInput}) { assert.match(validateInput('NotPrefixed'), /префикса Own_/); assert.equal(validateInput('Own_Catalog'), undefined); } });
+  deferCleanup(t, () => value.ui.dispose());
+  await value.run();
+  assert.equal(value.inputDefaults[0], 'Own_');
+  assert.equal(value.schemaCalls[0].parent, null);
+  assert.equal(value.requests[0].name, 'Own_Catalog');
+});
+
+test('predefined folder creation uses optional fields and typed choices from Rust', async t => {
+  const root = await fixture(t), parent = 'opaque-catalog';
+  const project = { info: { root: { kind: 'object', objectId: 'root' }, type: 'configuration', sourcePath: wire(root) } };
+  const entry = { project, node: { id: { kind: 'collection', owner: parent, collection: { kind: 'metadata', metadataKind: 'predefined-item' } }, parent: { kind: 'object', objectId: parent }, label: { kind: 'name', text: 'Предопределённые' } } };
+  const caption = text => ({'ru-RU':text,'en-US':text});
+  const value = harness(root, {
+    entry, operation: 'create', inputs: ['Folder', 'Наименование', ''],
+    schema: { ...schema, parent, kinds: ['PredefinedItem'], kindOptions: [{ key: 'predefined-item', value: 'PredefinedItem', caption: caption('Предопределённый элемент') }],
+      optionalProperties: {'predefined-item':['IsFolder','Description','Code']}, propertyCaptions: { IsFolder:caption('Это группа'), Description:caption('Наименование'), Code:caption('Код') } },
+    initialFields: [{ property: 'IsFolder', kind: 'values', multiple: false, options: [{value:'false',caption:caption('Элемент')},{value:'true',caption:caption('Группа')}] }],
+    pick(items) {return items.find(item => item.value === 'true') ?? items[0];},
+  });
+  deferCleanup(t, () => value.ui.dispose());
+  await value.run();
+  assert.deepEqual(value.requests[0].propertyValues, {IsFolder:'true',Description:'Наименование',Code:''});
+  assert.equal(value.inputValidations.at(-1), undefined);
+  assert.deepEqual(value.schemaCalls, [{parent},{parent,kind:'PredefinedItem'}]);
+});
+
+test('Explorer wizard and real Rust backend create and edit a predefined record', {skip:!executable}, async t => {
+  const root = await fixture(t);
+  const source = await createTreeProject(root);
+  const connection = new Connection('test', () => {}, () => {});
+  deferCleanup(t, () => connection.dispose());
+  await connection.connect({executable,path:root,locale:'ru-RU',name:'predefined'});
+  assert.equal(connection.state.kind, 'ready');
+  const tree = new MetadataTree(connection,connection.state.session,() => {},() => {});
+  deferCleanup(t, () => tree.dispose());
+  const project = tree.projects[0], parent = 'catalog:Товары';
+  const create = objectSchema(await tree.request(project,'metadata/objectSchema',{parent,kind:'PredefinedItem'}),parent,'PredefinedItem');
+  assert.deepEqual(create.optionalProperties['predefined-item'], ['Description','Code']);
+  assert.equal(create.propertyCaptions.Description['ru-RU'], 'Наименование');
+  const entry = { project, node: { id: {kind:'collection',owner:parent,collection:{kind:'metadata',metadataKind:'predefined-item'}}, parent:{kind:'object',objectId:parent},label:{kind:'name',text:'Предопределённые'} } };
+  const desk = harness(root,{ tree, entry, operation:'create', inputs:['Основной','Основной склад','91'] });
+  deferCleanup(t, () => desk.ui.dispose());
+  const node = await desk.run();
+  assert.equal(node?.objectId, parent+'/predefined-item:Основной');
+  const objectId = node.objectId;
+  const editing = editingSchema(await tree.request(project,'metadata/propertyEditing',{objectId}));
+  const field = editing.fields.find(item => item.path[0].key.name === 'Description');
+  assert.equal(field.value, 'Основной склад');
+  const result = await tree.request(project,'metadata/updateProperty',{objectId,snapshot:editing.snapshot,path:field.path,change:{kind:'text',value:'Склад & магазин'}});
+  assert.equal(editingSchema(result.editing).fields.find(item => item.path[0].key.name === 'Description').value,'Склад & магазин');
+  assert.match(await readFile(join(source.source,'Catalogs','Товары','Ext','Predefined.xml'),'utf8'), /<Description>Склад &amp; магазин<\/Description>/);
+});
+
+test('Explorer and real Rust backend add an own catalog without changing the adopted one', {skip:!executable}, async t => {
+  const root = await fixture(t);
+  const source = await createTreeProject(root,'extension'), descriptor = join(source.source,'Configuration.xml');
+  await writeFile(descriptor,(await readFile(descriptor,'utf8')).replace('>Patch<','>Customization<').replace('</ConfigurationExtensionPurpose>','</ConfigurationExtensionPurpose><NamePrefix>Own_</NamePrefix><ObjectBelonging>Adopted</ObjectBelonging>'));
+  const protectedObject = join(source.source,'Catalogs','Товары.xml');
+  const adopted = (await readFile(protectedObject,'utf8')).replace('<Properties>','<Properties><ObjectBelonging>Adopted</ObjectBelonging>');
+  await writeFile(protectedObject,adopted);
+  const connection = new Connection('test', () => {}, () => {});
+  deferCleanup(t, () => connection.dispose());
+  await connection.connect({executable,path:root,locale:'ru-RU',name:'own-extension'});
+  assert.equal(connection.state.kind,'ready');
+  const tree = new MetadataTree(connection,connection.state.session,() => {},() => {});
+  deferCleanup(t, () => tree.dispose());
+  const project = tree.projects[0], parent = 'catalog:Товары';
+  const unavailable = objectSchema(await tree.request(project,'metadata/objectSchema',{parent}),parent);
+  assert.deepEqual(unavailable.operations,[]);
+  const entry = { project, node: {id:project.info.root,metadataKind:'configuration',parent:null,label:{kind:'name',text:'Расширение'}} };
+  const desk = harness(root,{ tree, entry, operation:'create', inputs:['Own_Справочник'] });
+  deferCleanup(t, () => desk.ui.dispose());
+  assert.equal((await desk.run())?.objectId,'catalog:Own_Справочник');
+  assert.equal(desk.inputDefaults[0],'Own_');
+  assert.match(await readFile(join(source.source,'Catalogs','Own_Справочник.xml'),'utf8'), /<Name>Own_Справочник<\/Name>/);
+  assert.equal(await readFile(protectedObject,'utf8'),adopted);
 });
