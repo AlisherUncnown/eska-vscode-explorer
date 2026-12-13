@@ -1,3 +1,4 @@
+import { wsImportLimits, type WsImportLimits } from "./ws-import-protocol.js";
 import { formEditorCapability, objectCapability } from "./metadata-object-protocol.js";
 import { creationCapability } from "./metadata-creation-protocol.js";
 import { formCapabilities, type FormLimits } from "./form-preview/protocol.js";
@@ -22,7 +23,7 @@ function formLayout(response: unknown): Record<string, string[]> | undefined {
 export interface ConnectionTarget { executable: string; path: string; name: string; locale: "ru-RU" | "en-US"; backend?: BackendKind }
 export type ConnectionState =
   | { kind: "disconnected" | "connecting" | "stopping" }
-  | { kind: "ready"; session: WorkspaceSession; version: string; supportPolicy: boolean; supportFiles: boolean; supportObjects: boolean; sourceNavigation: boolean; analyzerConfiguration: boolean; queryEditing: QueryCapabilities | undefined; metadataCreation?: boolean; metadataObjects?: boolean; xdtoEditing?: boolean; sourceLabels?: boolean; standardAttributes?: boolean; formAuthoring?: boolean; formEditor?: boolean; formAttributeRename?: boolean; formLayoutEdit?: boolean; formLayout?: Record<string, string[]>; multilineStrings?: StringEndpoint; formPreview?: FormLimits; target: ConnectionTarget }
+  | { kind: "ready"; session: WorkspaceSession; version: string; supportPolicy: boolean; supportFiles: boolean; supportObjects: boolean; sourceNavigation: boolean; analyzerConfiguration: boolean; queryEditing: QueryCapabilities | undefined; metadataCreation?: boolean; metadataObjects?: boolean; xdtoEditing?: boolean; wsImport?: WsImportLimits | undefined; sourceLabels?: boolean; standardAttributes?: boolean; formAuthoring?: boolean; formEditor?: boolean; formAttributeRename?: boolean; formLayoutEdit?: boolean; formLayout?: Record<string, string[]>; multilineStrings?: StringEndpoint; formPreview?: FormLimits; target: ConnectionTarget }
   | { kind: "error"; error: ExplorerError };
 
 /** Own the lifecycle independently of VS Code so restarts can be tested with real pipes. */
@@ -78,7 +79,7 @@ export class Connection {
       if (child !== this.sessionChild(sessionId)) throw new ExplorerError("obsolete");
     }
     const sourceMutation = this.sourceMutation(method);
-    const structural = ["metadata/applyXdtoEdit", "metadata/renamePreview", "metadata/renameApply", "metadata/predefinedMoveTargets", "metadata/predefinedMovePreview", "metadata/predefinedMoveApply", "metadata/undoProperty", "metadata/create", "metadata/previewObject", "metadata/applyObject", "metadata/previewFormEdit", "metadata/applyFormEdit", "metadata/replayFormEdit"].includes(method)
+    const structural = ["metadata/wsImportApply", "metadata/applyXdtoEdit", "metadata/renamePreview", "metadata/renameApply", "metadata/predefinedMoveTargets", "metadata/predefinedMovePreview", "metadata/predefinedMoveApply", "metadata/undoProperty", "metadata/create", "metadata/previewObject", "metadata/applyObject", "metadata/previewFormEdit", "metadata/applyFormEdit", "metadata/replayFormEdit"].includes(method)
       || (method === "metadata/updateProperty" && typeof params?.contextSnapshot === "string");
     // Backend scans cannot stop midway. Keep the barrier until their actual reply, even if a tab closes.
     const pending = child.request(method, { ...params, sessionId }, structural ? 600_000 : undefined, structural ? undefined : signal);
@@ -246,7 +247,7 @@ export class Connection {
             supportObjects: isRecord(response) && isRecord(response.capabilities) && response.capabilities.supportObjects === true,
             analyzerConfiguration: isRecord(response) && isRecord(response.capabilities) && response.capabilities.analyzerConfiguration === true,
             sourceLabels: metadata54?.sourceLabels === true, standardAttributes: metadata54?.standardAttributes === true,
-            queryEditing: queries, xdtoEditing: backend === "project" && isRecord(response) && isRecord(response.capabilities) && response.capabilities.xdtoEditing === true, metadataCreation: backend === "project" && creationCapability(response), metadataObjects: backend === "project" && objectCapability(response), formAuthoring: backend === "project" && objectCapability(response, "formAuthoring"),
+            queryEditing: queries, wsImport: backend === "project" ? wsImportLimits(response) : undefined, xdtoEditing: backend === "project" && isRecord(response) && isRecord(response.capabilities) && response.capabilities.xdtoEditing === true, metadataCreation: backend === "project" && creationCapability(response), metadataObjects: backend === "project" && objectCapability(response), formAuthoring: backend === "project" && objectCapability(response, "formAuthoring"),
             formEditor: backend === "project" && formEditorCapability(response) && isRecord(response)
               && isRecord(response.capabilities) && isRecord(response.capabilities.formAuthoring)
               && response.capabilities.formAuthoring.draft === true, ...(layout ? { formLayout: layout } : {}),
@@ -304,7 +305,7 @@ export class Connection {
   /** Native authorization snapshots expire before any queued request can change source ownership in this process. */
   private sourceMutation(method: string): boolean {
     if ((method.startsWith("query/session") && !["query/sessionGet", "query/sessionComments"].includes(method))
-      || ["metadata/applyXdtoEdit", "workspace/close", "query/recoveryOpen", "query/recoveryClose", "query/recoveryRemove", "metadata/create", "metadata/applyObject", "metadata/applyFormEdit"].includes(method)) {
+      || ["metadata/wsImportApply", "metadata/applyXdtoEdit", "workspace/close", "query/recoveryOpen", "query/recoveryClose", "query/recoveryRemove", "metadata/create", "metadata/applyObject", "metadata/applyFormEdit"].includes(method)) {
       this.sourceEra = {};
       return true;
     }
