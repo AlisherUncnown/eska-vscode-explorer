@@ -16,7 +16,7 @@ const result = await build({ ...bundleOptions, entryPoints: ["src/extension.ts"]
   // Keep function and class names available in extension-host stack traces.
   minifyIdentifiers: true, keepNames: true, charset: "utf8",
   platform: "node", target: "node22", format: "cjs", external: ["vscode"] });
-const browserOptions = { ...bundleOptions, outdir: "out", minifyIdentifiers: true,
+const browserOptions = { ...bundleOptions, outdir: "out", minifyIdentifiers: true, charset: "utf8",
   platform: "browser", target: "chrome140", format: "iife",
   loader: { ".ttf": "file", ".wasm": "file" }, assetNames: "form-fonts/[name]-[hash]",
   conditions: ["browser", "production"], define: { "process.env.NODE_ENV": '"production"' },
