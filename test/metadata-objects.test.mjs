@@ -1251,3 +1251,36 @@ test('Explorer reviews calculation links, renames consistently, and undoes exact
   await tree.request(project,'metadata/undoProperty',{objectId:next,snapshot:editingSchema(applied.editing).snapshot,direction:'undo'});
   assert.equal(await readFile(path,'utf8'),original);
 });
+
+test('Explorer real backend changes only the declared base and restores XML through Undo', {skip:!executable}, async t => {
+  const root=await fixture(t), {source}=await createTreeProject(root);
+  const configuration=join(source,'Configuration.xml');
+  await writeFile(configuration,(await readFile(configuration,'utf8')).replace('</ChildObjects>',
+    '<ChartOfCalculationTypes>Начисления</ChartOfCalculationTypes></ChildObjects>'));
+  const directory=join(source,'ChartsOfCalculationTypes','Начисления','Ext');
+  await mkdir(directory,{recursive:true});
+  const owner='<DependenceOnCalculationTypes>OnActionPeriod</DependenceOnCalculationTypes><BaseCalculationTypes><xr:Item xmlns:xr="http://v8.1c.ru/8.3/xcf/readable" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="xr:MDObjectRef">ChartOfCalculationTypes.Начисления</xr:Item></BaseCalculationTypes>';
+  await writeFile(join(source,'ChartsOfCalculationTypes','Начисления.xml'),metadataDescriptor('ChartOfCalculationTypes','Начисления','',owner));
+  const path=join(directory,'Predefined.xml'), value='ChartOfCalculationTypes.Начисления.Оклад';
+  const ns='http://v8.1c.ru/8.3/xcf/predef';
+  const original=`\ufeff<PredefinedData xmlns="${ns}" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="CalculationTypePredefinedItems" version="2.20">\r\n<Item id="aaaaaaaa-1000-4000-8000-000000000001"><Name>Оклад</Name></Item><Item id="aaaaaaaa-1000-4000-8000-000000000002"><Name>Премия</Name><Leading><CalculationType>${value}</CalculationType></Leading></Item>\r\n</PredefinedData>`;
+  await writeFile(path,original);
+  const connection=new Connection('test',()=>{},()=>{});
+  deferCleanup(t,()=>connection.dispose());
+  await connection.connect({executable,path:root,locale:'ru-RU',name:'calculation-base'});
+  assert.equal(connection.state.kind,'ready');
+  const tree=new MetadataTree(connection,connection.state.session,()=>{},()=>{});
+  deferCleanup(t,()=>tree.dispose());
+  const project=tree.projects[0], objectId='chart-of-calculation-types:Начисления/predefined-item:Премия';
+  const schema=editingSchema(await tree.request(project,'metadata/propertyEditing',{objectId}));
+  const field=schema.fields.find(item=>item.schema.domain==='PredefinedCalculationBase');
+  assert.ok(field);
+  const {choices}=await tree.request(project,'metadata/propertyReferenceChoices',{objectId,path:field.path});
+  assert.deepEqual(choices.map(choice=>choice.value),[value]);
+  const result=await tree.request(project,'metadata/updateProperty',{objectId,path:field.path,snapshot:schema.snapshot,
+    contextSnapshot:schema.contextSnapshot,change:{kind:'references',values:[value]}});
+  const applied=editingSchema(result.editing);
+  assert.equal(await readFile(path,'utf8'),original.replace('<Leading>',`<Base xmlns="${ns}"><CalculationType xmlns="${ns}">${value}</CalculationType></Base><Leading>`));
+  await tree.request(project,'metadata/undoProperty',{objectId,snapshot:applied.snapshot,direction:'undo'});
+  assert.equal(await readFile(path,'utf8'),original);
+});

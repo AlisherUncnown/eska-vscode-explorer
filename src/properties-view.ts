@@ -399,7 +399,8 @@ class PropertyTab implements vscode.Disposable {
         } else {
           change = { kind: "text", value: selected.value };
         }
-        if (field.schema.domain === "PredefinedAccountDimensions" && change.kind === "references") {
+        const calculationBase = field.schema.domain === "PredefinedCalculationBase";
+        if ((field.schema.domain === "PredefinedAccountDimensions" || calculationBase) && change.kind === "references") {
           const previous = field.schema.values ?? [];
           if (JSON.stringify(previous) === JSON.stringify(change.values)) return;
           const language = this.language();
@@ -408,8 +409,8 @@ class PropertyTab implements vscode.Disposable {
             `${index + 1}. ${options.find(item => item.value === value)?.label ?? value}`).join("\n")
             || message(language, "propertyUnset");
           const apply = message(language, "propertyApply");
-          const approved = await vscode.window.showWarningMessage(message(language, "subkontoReviewTitle", name),
-            { modal: true, detail: message(language, "subkontoReviewDetail", sequence(previous), sequence(change.values)) }, apply);
+          const approved = await vscode.window.showWarningMessage(message(language, calculationBase ? "calculationBaseReviewTitle" : "subkontoReviewTitle", name),
+            { modal: true, detail: message(language, calculationBase ? "calculationBaseReviewDetail" : "subkontoReviewDetail", sequence(previous), sequence(change.values)) }, apply);
           if (approved !== apply || revision !== this.revision || this.disposed) return;
         }
         this.editor.drafts[id] = change;
@@ -593,7 +594,7 @@ class PropertyTab implements vscode.Disposable {
       return;
     }
     const linked = direction ? (direction === "undo" ? schema.undoLinked : schema.redoLinked) : field?.linked;
-    const scoped = field?.schema.domain === "PredefinedAccountDimensions" || field?.schema.domain === "predefinedCharacteristic";
+    const scoped = ["PredefinedAccountDimensions", "predefinedCharacteristic", "PredefinedCalculationBase"].includes(field?.schema.domain ?? "");
     if ((linked || scoped) && this.dirtyProject()) { this.editorNotice("propertyLinkedDirty"); return; }
     const path = resolve(nativePath(this.entry.project.info.sourcePath), nativePath(schema.source));
     if (vscode.workspace.textDocuments.some(document => document.isDirty && document.uri.scheme === "file"

@@ -712,3 +712,40 @@ test('predefined item move uses backend destinations, previews once and cancels 
   write.resolve({...response(),editing:{...schema,snapshot:'d'.repeat(64),undo:true,undoRename:true}});
   await accepted.pending;
 });
+
+test('calculation base review previews only the base list and uses the observed dependency snapshot', async t => {
+  const f=fixture(t), schema={...editable(''),contextSnapshot:'c'.repeat(64)};
+  const salary='ChartOfCalculationTypes.Main.Salary', outside='ChartOfCalculationTypes.Additional.Salary';
+  schema.fields[0].schema={kind:'references',domain:'PredefinedCalculationBase',values:[salary]};
+  const tab=await openEditable(f,schema);
+  const choices=[{value:salary,caption:{'ru-RU':'Основные › Оклад'}},{value:outside,caption:{'ru-RU':'Дополнительные › Оклад'}}];
+  f.vscode.window.showQuickPick=async (items, options) => {
+    assert.equal(options.canPickMany,true);
+    assert.deepEqual(items.map(item=>item.picked),[true,false]);
+    return [items[1],items[0]];
+  };
+  let confirm=false;
+  f.vscode.window.showWarningMessage=async (title, options, apply) => {
+    assert.match(title,/базовые виды расчёта/i);
+    assert.match(options.detail,/После изменения:\n1\. Основные › Оклад\n2\. Дополнительные › Оклад/);
+    assert.match(options.detail,/Ведущие и вытесняющие виды не изменятся/);
+    return confirm ? apply : undefined;
+  };
+  const pick=async()=> {
+    const index=f.requests.length;
+    const pending=tab.receive({type:'pickReference',revision:tab.state.revision,field:0});
+    f.requests[index].resolve({choices});
+    await settle();
+    return {index,pending};
+  };
+  const cancelled=await pick();
+  await cancelled.pending;
+  assert.equal(f.requests.length,cancelled.index+1);
+  confirm=true;
+  const accepted=await pick(), write=f.requests[accepted.index+1];
+  assert.equal(write.method,'metadata/updateProperty');
+  assert.equal(write.params.contextSnapshot,schema.contextSnapshot);
+  assert.deepEqual(JSON.parse(JSON.stringify(write.params.change)),{kind:'references',values:[salary,outside]});
+  write.resolve({...response(),editing:{...schema,snapshot:'b'.repeat(64)}});
+  await accepted.pending;
+});
