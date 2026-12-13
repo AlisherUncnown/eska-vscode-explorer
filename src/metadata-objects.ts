@@ -84,8 +84,17 @@ export class MetadataObjects implements vscode.Disposable {
       }
       await verifyObjectSources(this.api, entry.project.info.sourcePath, plan, this.readOnly, prompt.check); prompt.check();
       const title = message(language, operation === "create" ? "objectCreate" : operation === "copy" ? "objectCopy" : "objectDelete");
-      const accept = message(language, operation === "delete" ? plan.references.length ? "objectDeleteWithReferences" : "objectDeleteApply" : "creationApply");
-      if (operation !== "create" && !await this.review.show(title, objectReview(plan, language), accept, message(language, "propertyCancel"))) return;
+      const predefined = operation === "delete" && entry.node.metadataKind === "predefined-item";
+      const blocked = predefined && plan.references.length > 0;
+      const accept = blocked ? null : message(language, operation === "delete" ? plan.references.length ? "objectDeleteWithReferences" : "objectDeleteApply" : "creationApply");
+      const detail = predefined ? [
+        message(language, "objectPredefinedSourceNotice"),
+        ...(blocked ? [message(language, "objectPredefinedDeleteBlocked")] : []),
+        "",
+        objectReview(plan, language, blocked),
+      ].join("\n") : objectReview(plan, language);
+      if (operation !== "create" && !await this.review.show(title, detail, accept, message(language, "propertyCancel"))) return;
+      if (blocked) return;
       prompt.check();
       if (request.operation === "delete" && plan.references.length) {
         request = { ...request, force: true };
@@ -155,8 +164,8 @@ export class MetadataObjects implements vscode.Disposable {
     if (picked.role) return { operation: "create-module", owner, role: picked.role };
     if (!picked.metadata) throw new ExplorerError("protocolInvalid");
     const request: Extract<ObjectRequest, { operation: "create" }> = { operation: "create", kind: picked.metadata.value,
-      name: await this.name("", prompt), parent, template: null, propertyValues: {}, propertyReferences: {}, propertyTypes: {} };
-    if ((schema.requiredProperties[picked.metadata.key]?.length ?? 0) > 0) {
+      name: await this.name(schema.namePrefix ?? "", prompt, schema.namePrefix), parent, template: null, propertyValues: {}, propertyReferences: {}, propertyTypes: {} };
+    if (schema.requiredProperties[picked.metadata.key]?.length || schema.optionalProperties?.[picked.metadata.key]?.length) {
       const selectedSchema = await this.schema(tree, entry, parent, prompt, picked.metadata.value);
       if (!await this.requiredProperties(request, selectedSchema, prompt)) return;
     }
@@ -170,7 +179,7 @@ export class MetadataObjects implements vscode.Disposable {
   }
 
   private metadataParent(entry: TreeEntry, owner: string): string | null {
-    return owner === entry.project.info.root.objectId && entry.project.info.type === "configuration" ? null : owner;
+    return owner === entry.project.info.root.objectId && ["configuration", "extension"].includes(entry.project.info.type) ? null : owner;
   }
 
   /** Copy keeps its original owner; tree identities remain opaque and are never split into paths. */
@@ -188,14 +197,26 @@ export class MetadataObjects implements vscode.Disposable {
   private async requiredProperties(request: Extract<ObjectRequest, { operation: "create" }>, schema: ObjectSchema, prompt: Prompt): Promise<boolean> {
     const kind = schema.kindOptions.find(kind => kind.value === request.kind)?.key;
     if (!kind) throw new ExplorerError("protocolInvalid");
-    for (const property of schema.requiredProperties[kind] ?? []) {
+    let required = schema.requiredProperties[kind] ?? [];
+    const variant = schema.creationVariant;
+    if (variant) {
+      const selection = await this.api.window.showQuickPick(variant.options.map(option => ({
+        label: option.caption[prompt.language], value: option.value, binding: option.binding,
+      })), { title: variant.caption[prompt.language], ignoreFocusOut: true }, prompt.token);
+      prompt.check();
+      if (!selection) return false;
+      request.propertyValues = { ...request.propertyValues, [variant.property]: selection.value };
+      const bindings = new Set(variant.options.map(option => option.binding));
+      required = [...required.filter(property => !bindings.has(property)), selection.binding];
+    }
+    for (const property of [...required, ...(schema.optionalProperties?.[kind] ?? [])]) {
       const title = schema.propertyCaptions[property]?.[prompt.language] ?? property;
       const field = schema.initialFields?.find(field => field.property === property);
       if (field) {
-        if (!await this.initialProperty(request, field, title, prompt)) return false;
+        if (!await this.initialProperty(request, field, title, prompt, undefined, required.includes(property))) return false;
       } else {
         if (schema.referenceProperties[kind]?.includes(property) || schema.typeProperties[kind]?.includes(property)) throw new ExplorerError("protocolInvalid");
-        if (!await this.scalarProperty(request, property, title, prompt)) return false;
+        if (!await this.scalarProperty(request, property, title, prompt, "", required.includes(property))) return false;
       }
     }
     return true;
@@ -213,7 +234,7 @@ export class MetadataObjects implements vscode.Disposable {
   }
 
   /** Initial selections use backend choices and the same identities as the property editor. */
-  private async initialProperty(request: ObjectValues, field: InitialField, title: string, prompt: Prompt, initial?: string): Promise<boolean> {
+  private async initialProperty(request: ObjectValues, field: InitialField, title: string, prompt: Prompt, initial?: string, required = true): Promise<boolean> {
     if (!field.options.length) {
       void this.api.window.showInformationMessage(message(prompt.language, "objectNoChoices", title));
       return false;
@@ -227,7 +248,7 @@ export class MetadataObjects implements vscode.Disposable {
       }));
       const selected = await this.api.window.showQuickPick(options, { ...settings, canPickMany: true }, prompt.token);
       prompt.check();
-      if (!selected?.length) return false;
+      if (!selected || (required && !selected.length)) return false;
       request.propertyTypes[field.property] = selected.map(option => option.key);
     } else {
       const current = field.multiple ? request.propertyReferences[field.property] ?? [] : [request.propertyValues[field.property] ?? initial];
@@ -245,9 +266,10 @@ export class MetadataObjects implements vscode.Disposable {
     return true;
   }
 
-  private async name(value: string, prompt: Prompt): Promise<string> {
+  private async name(value: string, prompt: Prompt, prefix?: string): Promise<string> {
     const result = await this.api.window.showInputBox({ title: message(prompt.language, "objectName"), value, ignoreFocusOut: true,
-      validateInput: text => text.trim() ? undefined : message(prompt.language, "creationInvalidName") }, prompt.token);
+      validateInput: text => !text.trim() ? message(prompt.language, "creationInvalidName")
+        : prefix && (!text.trim().startsWith(prefix) || text.trim() === prefix) ? message(prompt.language, "objectNamePrefix", prefix) : undefined }, prompt.token);
     prompt.check();
     if (result === undefined) throw new ExplorerError("cancelled");
     return result;
@@ -264,7 +286,8 @@ export class MetadataObjects implements vscode.Disposable {
       case "creation_collision": return "creationCollision";
       case "creation_invalid_name": return "creationInvalidName";
       case "object_unsupported": return "objectUnsupported";
-      case "object_invalid": return error.details?.field === "role" ? "objectModuleUnavailable" : "propertyInvalid";
+      case "object_invalid": if (error.details?.reason === "predefined_has_children") return "objectPredefinedDeleteHasChildren";
+        return error.details?.field === "role" ? "objectModuleUnavailable" : "propertyInvalid";
       case "object_property_conflict": return "propertyInvalid";
       case "object_references": return "objectReferencesNotice";
       case "object_committed_refresh_required": return "creationCommitted";

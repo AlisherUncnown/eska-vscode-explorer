@@ -228,6 +228,12 @@ function propertyView(property, path, query) {
     rename.addEventListener("click", () => vscode.postMessage({ type: "rename", revision }));
     title.append(document.createTextNode(" "), rename);
   }
+  if (property.key.name === "Name" && snapshot.editing?.unlocked && snapshot.editing.schema?.predefinedMoveAvailable) {
+    const move = element("button", "source-button eska-link-button", snapshot.labels.predefinedMove); move.type = "button";
+    move.disabled = snapshot.editing.busy || snapshot.editing.blocked;
+    move.addEventListener("click", () => vscode.postMessage({ type: "predefinedMove", revision }));
+    title.append(document.createTextNode(" "), move);
+  }
   head.append(title);
   if (snapshot.sourceAvailable !== false) head.append(button);
   card.append(head);

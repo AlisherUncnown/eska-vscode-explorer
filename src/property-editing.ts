@@ -34,6 +34,7 @@ export interface EditingSchema {
   fields: EditingField[];
   readOnlyProperties?: { key: PropertyKey; reason: string }[];
   renameAvailable?: boolean;
+  predefinedMoveAvailable?: boolean;
   undoRename?: boolean;
   redoRename?: boolean;
 }
@@ -79,14 +80,14 @@ export function editingSchema(value: unknown): EditingSchema {
     || ((value.undoLinked === true || value.redoLinked === true) && typeof value.contextSnapshot !== "string")
     || (value.contextSnapshot !== undefined && value.contextSnapshot !== null && (typeof value.contextSnapshot !== "string" || !/^[a-f0-9]{64}$/.test(value.contextSnapshot)))
     || (value.linkedObjects !== undefined && (!Number.isSafeInteger(value.linkedObjects) || (value.linkedObjects as number) < 0))
-    || typeof value.redo !== "boolean" || ["renameAvailable", "undoRename", "redoRename", "undoLinked", "redoLinked"].some(key => value[key] !== undefined && typeof value[key] !== "boolean") || !Array.isArray(value.fields) || value.fields.some(field => !isRecord(field)
+    || typeof value.redo !== "boolean" || ["renameAvailable", "predefinedMoveAvailable", "undoRename", "redoRename", "undoLinked", "redoLinked"].some(key => value[key] !== undefined && typeof value[key] !== "boolean") || !Array.isArray(value.fields) || value.fields.some(field => !isRecord(field)
       || !Array.isArray(field.path) || !field.path.length || field.path.length > 64
       || field.path.some(step => !isRecord(step) || !isPropertyKey(step.key) || !Number.isSafeInteger(step.occurrence) || (step.occurrence as number) < 0)
       || (field.linked !== undefined && typeof field.linked !== "boolean")
       || (field.linked === true && typeof value.contextSnapshot !== "string")
       || typeof field.value !== "string" || !Array.isArray(field.captions)
       || !isRecord(field.schema) || !["text", "boolean", "integer", "unsignedInteger", "decimal", "enum", "dataType", "reference", "value", "types", "references"].includes(String(field.schema.kind))
-      || (field.schema.kind === "types" && (!["value", "reference", "eventSource"].includes(String(field.schema.domain))
+      || (field.schema.kind === "types" && (!["value", "reference", "eventSource", "cubeDimension", "cubeMeasure", "dimensionField", "functionReturn", "externalTableColumn", "predefinedCharacteristic"].includes(String(field.schema.domain))
         || !Array.isArray(field.schema.keys) || !field.schema.keys.every(isPropertyKey)))
       || (field.schema.kind === "references" && (typeof field.schema.domain !== "string" || !Array.isArray(field.schema.values)
         || !field.schema.values.every(value => typeof value === "string")))

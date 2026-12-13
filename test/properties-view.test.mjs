@@ -587,3 +587,169 @@ test("standard attribute tabs retain project identity and cannot unlock or open 
   assert.equal(f.requests.length, 1);
   assert.deepEqual(f.opened, []);
 });
+
+test('subkonto review shows named order, cancel writes nothing and apply carries dependency token', async t => {
+  const f = fixture(t), schema = {...editable(''),contextSnapshot:'c'.repeat(64)};
+  const material = 'ChartOfCharacteristicTypes.Analytics.Material', warehouse = 'ChartOfCharacteristicTypes.Analytics.Warehouse';
+  schema.fields[0].schema = {kind:'references',domain:'PredefinedAccountDimensions',values:[material,warehouse]};
+  const tab = await openEditable(f,schema);
+  f.vscode.window.showQuickPick = async (items, options) => {
+    assert.equal(options.canPickMany,true);
+    assert.ok(items.every(item => item.picked));
+    return [items[0]];
+  };
+  let confirmed = false;
+  f.vscode.window.showWarningMessage = async (title, options, apply) => {
+    assert.match(title,/субконто/i);
+    assert.match(options.detail,/1\. Материал\n2\. Склад/);
+    assert.match(options.detail,/После изменения:\n1\. Материал\n\nПроводки не проверялись/);
+    assert.equal(options.modal,true);
+    return confirmed ? apply : undefined;
+  };
+  const pick = async () => {
+    const index = f.requests.length;
+    const pending = tab.receive({type:'pickReference',revision:tab.state.revision,field:0});
+    f.requests[index].resolve({choices:[{value:material,caption:{'ru-RU':'Материал'}},{value:warehouse,caption:{'ru-RU':'Склад'}}]});
+    await settle();
+    return {pending,index};
+  };
+  const cancelled = await pick();
+  await cancelled.pending;
+  assert.equal(f.requests.length,cancelled.index+1);
+  confirmed = true;
+  const accepted = await pick();
+  const write = f.requests[accepted.index+1];
+  assert.equal(write.method,'metadata/updateProperty');
+  assert.equal(write.params.contextSnapshot,schema.contextSnapshot);
+  assert.deepEqual(JSON.parse(JSON.stringify(write.params.change)),{kind:'references',values:[material]});
+  write.resolve({...response(),editing:{...schema,snapshot:'b'.repeat(64)}});
+  await accepted.pending;
+});
+
+test('characteristic type review blocks empty selections, names dropped types and sends the observed chart token', async t => {
+  const f = fixture(t), schema = {...editable(''),contextSnapshot:'c'.repeat(64)};
+  const string={namespace:'http://www.w3.org/2001/XMLSchema',name:'string'};
+  const number={namespace:'http://www.w3.org/2001/XMLSchema',name:'decimal'};
+  schema.fields[0].schema = {kind:'types',domain:'predefinedCharacteristic',keys:[string,number]};
+  const tab = await openEditable(f,schema);
+  const choices = [{key:string,caption:{'ru-RU':'Строка'}},{key:number,caption:{'ru-RU':'Число'}}];
+  let selected = [], confirmed = false, reviews=0;
+  f.vscode.window.showQuickPick = async (items, options) => {
+    assert.equal(options.canPickMany,true);
+    return selected.map(index => items[index]);
+  };
+  f.vscode.window.showWarningMessage = async (title, options, apply) => {
+    reviews++;
+    assert.match(title,/набор типов/i);
+    assert.match(options.detail,/Исключаются: Строка\nОстанутся: Число/);
+    assert.match(options.detail,/Существующие значения не проверялись/);
+    return confirmed ? apply : undefined;
+  };
+  const pick = async () => {
+    const index = f.requests.length;
+    const pending = tab.receive({type:'pickType',revision:tab.state.revision,field:0});
+    f.requests[index].resolve({choices});
+    await settle();
+    return {pending,index};
+  };
+  const empty = await pick();
+  await empty.pending;
+  assert.equal(f.requests.length,empty.index+1);
+  assert.equal(reviews,0);
+  assert.match(tab.state.notice,/хотя бы один тип/);
+  selected=[1];
+  const cancelled = await pick();
+  await cancelled.pending;
+  assert.equal(f.requests.length,cancelled.index+1);
+  assert.equal(reviews,1);
+  confirmed=true;
+  const accepted = await pick();
+  const write=f.requests[accepted.index+1];
+  assert.equal(write.method,'metadata/updateProperty');
+  assert.equal(write.params.contextSnapshot,schema.contextSnapshot);
+  assert.deepEqual(JSON.parse(JSON.stringify(write.params.change)),{kind:'types',keys:[number]});
+  write.resolve({...response(),editing:{...schema,snapshot:'b'.repeat(64)}});
+  await accepted.pending;
+});
+
+test('predefined item move uses backend destinations, previews once and cancels without a write', async t => {
+  const f = fixture(t), schema = {...editable(''),predefinedMoveAvailable:true};
+  const tab = await openEditable(f,schema);
+  const objectId = f.object.node.id.objectId;
+  const parent = 'catalog:Goods/predefined-item:Target';
+  let approved=false;
+  f.vscode.window.showQuickPick = async (options) => {
+    assert.equal(options[0].label,'Корень этого объекта');
+    assert.equal(options[1].label,'Склады / Целевой');
+    return options[1];
+  };
+  f.vscode.window.showWarningMessage = async (title, options, apply) => {
+    assert.match(title,/Склады \/ Целевой/);
+    assert.match(options.detail,/UUID/);
+    return approved ? apply : undefined;
+  };
+  const pick = async () => {
+    const index = f.requests.length;
+    const pending = tab.receive({type:'predefinedMove',revision:tab.state.revision});
+    assert.equal(f.requests[index].method,'metadata/predefinedMoveTargets');
+    f.requests[index].resolve({targets:[{id:'catalog:Goods',path:[]},{id:parent,path:['Склады','Целевой']}]});
+    await settle();
+    assert.equal(f.requests[index+1].method,'metadata/predefinedMovePreview');
+    assert.equal(f.requests[index+1].params.parent,parent);
+    f.requests[index+1].resolve({applyAvailable:true,token:'a'.repeat(64),plan:{objectId,newObjectId:parent+'/predefined-item:Leaf',oldName:'Leaf',newName:'Leaf',snapshot:'b'.repeat(64),files:[],moves:[],issues:[]}});
+    await settle();
+    return {pending,index};
+  };
+  const cancelled=await pick();
+  await cancelled.pending;
+  assert.equal(f.requests.length,cancelled.index+2);
+  approved=true;
+  const accepted=await pick();
+  const write=f.requests[accepted.index+2];
+  assert.equal(write.method,'metadata/predefinedMoveApply');
+  assert.equal(write.params.parent,parent);
+  assert.equal(write.params.token,'a'.repeat(64));
+  write.resolve({...response(),editing:{...schema,snapshot:'d'.repeat(64),undo:true,undoRename:true}});
+  await accepted.pending;
+});
+
+for (const [domain, title, detail] of [
+  ['PredefinedCalculationBase', /базовые виды расчёта/i, /Ведущие и вытесняющие виды не изменятся/],
+  ['PredefinedCalculationLeading', /ведущие виды расчёта/i, /Другие списки связей не изменятся/],
+  ['PredefinedCalculationDisplaced', /виды, вытесняющие/i, /Другие списки связей не изменятся/],
+]) test(`calculation review previews only the selected list and uses the dependency snapshot: ${domain}`, async t => {
+  const f=fixture(t), schema={...editable(''),contextSnapshot:'c'.repeat(64)};
+  const salary='ChartOfCalculationTypes.Main.Salary', outside=domain==='PredefinedCalculationDisplaced' ? 'ChartOfCalculationTypes.Main.Additional' : 'ChartOfCalculationTypes.Additional.Salary';
+  schema.fields[0].schema={kind:'references',domain,values:[salary]};
+  const tab=await openEditable(f,schema);
+  const choices=[{value:salary,caption:{'ru-RU':'Основные › Оклад'}},{value:outside,caption:{'ru-RU':'Дополнительные › Оклад'}}];
+  f.vscode.window.showQuickPick=async (items, options) => {
+    assert.equal(options.canPickMany,true);
+    assert.deepEqual(items.map(item=>item.picked),[true,false]);
+    return [items[1],items[0]];
+  };
+  let confirm=false;
+  f.vscode.window.showWarningMessage=async (dialogTitle, options, apply) => {
+    assert.match(dialogTitle,title);
+    assert.match(options.detail,/После изменения:\n1\. Основные › Оклад\n2\. Дополнительные › Оклад/);
+    assert.match(options.detail,detail);
+    return confirm ? apply : undefined;
+  };
+  const pick=async()=> {
+    const index=f.requests.length;
+    const pending=tab.receive({type:'pickReference',revision:tab.state.revision,field:0});
+    f.requests[index].resolve({choices});
+    await settle();
+    return {index,pending};
+  };
+  const cancelled=await pick();
+  await cancelled.pending;
+  assert.equal(f.requests.length,cancelled.index+1);
+  confirm=true;
+  const accepted=await pick(), write=f.requests[accepted.index+1];
+  assert.equal(write.method,'metadata/updateProperty');
+  assert.equal(write.params.contextSnapshot,schema.contextSnapshot);
+  assert.deepEqual(JSON.parse(JSON.stringify(write.params.change)),{kind:'references',values:[salary,outside]});
+  write.resolve({...response(),editing:{...schema,snapshot:'b'.repeat(64)}});
+  await accepted.pending;
+});

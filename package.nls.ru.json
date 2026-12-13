@@ -1,4 +1,12 @@
 {
+  "createTextTemplate": "Создать общий текстовый макет из файла",
+  "createHtmlTemplate": "Создать общий HTML-макет из файла",
+  "replaceTextTemplate": "Заменить содержимое общего текстового макета",
+  "restoreTextTemplate": "Восстановить предыдущее содержимое текстового макета",
+  "replaceHtmlTemplate": "Заменить страницу HTML-макета",
+  "importCommonPicture": "Загрузить PNG в общую картинку",
+  "importWsdl": "Заменить контракт WS-ссылки",
+  "editXdto": "Редактировать типы и свойства XDTO",
   "projectOnboarding": "Начать проект 1С",
   "projectOnboardingWelcome": "Создайте проект, импортируйте файл 1С, подключите исходники Designer XML или клонируйте Git-репозиторий.\n[Начать проект 1С](command:eska.explorer.projectOnboarding)",
   "scmCompareRevisions": "Сравнить две версии",

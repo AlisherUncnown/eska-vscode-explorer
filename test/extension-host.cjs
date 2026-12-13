@@ -32,6 +32,17 @@ exports.run = async function () {
   const { addCommonModules } = await import("./fixture.mjs");
   await addCommonModules(fixture);
   const explorer = await extension.activate();
+  // The filtering prefix is independent of root sort, structural controls and template capabilities.
+  function rootFilter(entry) {
+    const context = explorer.getTreeItem(entry).contextValue;
+    const match = /^eskaRoot(Filtered|Unfiltered)(?:Sorted)?(?:Creatable)?(?:NewTextTemplate)?(?:NewHtmlTemplate)?$/.exec(context);
+    assert.ok(match, `Invalid root context ${context}`);
+    const state = explorer.connection.state;
+    if (state.kind === 'ready' && state.htmlTemplateCreate && state.htmlTemplateImport) {
+      assert.ok(context.endsWith('NewHtmlTemplate'), 'HTML creation remains available after root filtering');
+    }
+    return match[1];
+  }
   /** The native tree exposes configuration nodes only after the support pass completes. */
   async function children(entry) {
     await until(() => !explorer.support.loading, 'support preloader completed');
@@ -148,7 +159,7 @@ exports.run = async function () {
   const commonModule = named(commonModules, 'Обмен');
   const commonItem = explorer.getTreeItem(commonModule);
   assert.equal(commonItem.collapsibleState, vscode.TreeItemCollapsibleState.None);
-  assert.equal(commonItem.contextValue, 'eskaCommonModule');
+  assert.match(commonItem.contextValue, /^eskaCommonModule(?:Parent)?File$/, 'existing modules retain source actions');
   assert.deepEqual(await children(commonModule), []);
   await explorer.view.reveal(commonModule, { select: true, focus: true });
   await vscode.commands.executeCommand(commonItem.command.command, ...commonItem.command.arguments);
@@ -227,7 +238,7 @@ exports.run = async function () {
   const filterTree = explorer.tree;
   const filterGeneration = root.project.info.generation;
   const filterChildren = root.children;
-  assert.equal(explorer.getTreeItem(root).contextValue, 'eskaRootFiltered');
+  assert.equal(rootFilter(root), 'Filtered');
   assert.ok(!(await children(root)).some(entry => entry.node?.label.translations?.['ru-RU'] === 'Константы'));
   await vscode.commands.executeCommand('eska.explorer.showEmptyGroups', root);
   const constants = named(await children(root), 'Константы');
@@ -242,12 +253,12 @@ exports.run = async function () {
   assert.equal(root.children, filterChildren, 'toggling does not reload root children');
   assert.equal(root.project.info.generation, filterGeneration);
   await vscode.workspace.getConfiguration('eska.explorer').update('hideEmptyRootGroups', false, vscode.ConfigurationTarget.Workspace);
-  assert.equal(explorer.getTreeItem(root).contextValue, 'eskaRootFiltered', 'saved project choice overrides default');
+  assert.equal(rootFilter(root), 'Filtered', 'saved project choice overrides default');
   await vscode.commands.executeCommand('eska.explorer.resetRootFilter', root);
-  assert.equal(explorer.getTreeItem(root).contextValue, 'eskaRootUnfiltered', 'reset uses workspace setting');
+  assert.equal(rootFilter(root), 'Unfiltered', 'reset uses workspace setting');
   named(await children(root), 'Константы');
   await vscode.workspace.getConfiguration('eska.explorer').update('hideEmptyRootGroups', true, vscode.ConfigurationTarget.Workspace);
-  await until(() => explorer.getTreeItem(root).contextValue === 'eskaRootFiltered', 'default setting updates inherited filter');
+  await until(() => rootFilter(root) === 'Filtered', 'default setting updates inherited filter');
   await vscode.commands.executeCommand('eska.explorer.showEmptyGroups', root);
 
   assert.equal(explorer.getTreeItem(modules).collapsibleState, vscode.TreeItemCollapsibleState.Collapsed, 'filter keeps explicit collapse');
@@ -272,7 +283,7 @@ exports.run = async function () {
   await fs.appendFile(path.join(fixture.root, 'eska.toml'), '\n# External manifest update\n');
   await until(() => explorer.tree && explorer.tree !== previousTree, 'manifest reconnect');
   const [reconnectedRoot] = await children();
-  assert.equal(explorer.getTreeItem(reconnectedRoot).contextValue, 'eskaRootUnfiltered', 'project filter survives reconnect');
+  assert.equal(rootFilter(reconnectedRoot), 'Unfiltered', 'project filter survives reconnect');
   named(await children(reconnectedRoot), 'Константы');
   await vscode.commands.executeCommand('eska.explorer.search');
   await vscode.commands.executeCommand('eska.explorer.disconnect');

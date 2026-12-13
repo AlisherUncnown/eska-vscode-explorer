@@ -63,7 +63,7 @@ export async function verifyCommittedSource(tree: MetadataTree, entry: TreeEntry
 }
 
 /** Use existing review tabs and translations; UUID allocations stay inspectable before acceptance. */
-export function objectReview(plan: ObjectPlan, language: "ru-RU" | "en-US"): string {
+export function objectReview(plan: ObjectPlan, language: "ru-RU" | "en-US", blocked = false): string {
   const text = (key: Parameters<typeof message>[1], ...args: string[]): string => message(language, key, ...args);
   const lines = [text("objectSourceOnly"), "", text("objectFiles", String(plan.files.length))];
   for (const file of plan.files) {
@@ -73,8 +73,13 @@ export function objectReview(plan: ObjectPlan, language: "ru-RU" | "en-US"): str
   const identities = Object.entries(plan.prepared.identities);
   if (identities.length) { lines.push("", text("objectIdentities", String(identities.length))); for (const [source, target] of identities) lines.push(`${source} → ${target}`); }
   if (plan.references.length) {
-    lines.push("", text("objectReferences", String(plan.references.length)), text("objectReferencesNotice"));
-    for (const reference of plan.references) lines.push(`${text(reference.confirmed ? "objectReferenceConfirmed" : "objectReferenceCandidate")}  ${nativePath(reference.path)}:${reference.range.start}`);
+    lines.push("", text(blocked ? "objectPredefinedBlockers" : "objectReferences", String(plan.references.length)));
+    if (!blocked) lines.push(text("objectReferencesNotice"));
+    for (const reference of plan.references) {
+      const opaque = blocked && reference.reason === "opaque_binary";
+      const label = text(opaque ? "objectPredefinedOpaque" : reference.confirmed ? "objectReferenceConfirmed" : "objectReferenceCandidate");
+      lines.push(`${label}  ${nativePath(reference.path)}${opaque ? "" : `:${reference.range.start}`}`);
+    }
   }
   return lines.join("\n");
 }
