@@ -10,6 +10,10 @@ export function pictureImportLimits(response: unknown): WsImportLimits | undefin
   return resourceLimits(response, "pictureImport", 70);
 }
 
+export function textTemplateImportLimits(response: unknown): WsImportLimits | undefined {
+  return resourceLimits(response, "textTemplateImport", 71);
+}
+
 function resourceLimits(response: unknown, capability: string, version: number): WsImportLimits | undefined {
   if (!isRecord(response) || !isRecord(response.capabilities) || !isRecord(response.apiVersion)
     || response.apiVersion.major !== 1 || typeof response.apiVersion.minor !== "number" || response.apiVersion.minor < version) return;

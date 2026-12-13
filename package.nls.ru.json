@@ -1,4 +1,6 @@
 {
+  "createTextTemplate": "Создать общий текстовый макет из файла",
+  "replaceTextTemplate": "Заменить содержимое общего текстового макета",
   "importCommonPicture": "Загрузить PNG в общую картинку",
   "importWsdl": "Заменить контракт WS-ссылки",
   "editXdto": "Редактировать типы и свойства XDTO",
