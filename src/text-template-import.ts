@@ -4,6 +4,7 @@ import { ApplyReview } from "./apply-review.js";
 import { resourceDigest, selectedBytes, transferResource } from "./local-resource-import.js";
 import { ExplorerError, isRecord, isToken, isWirePath } from "./protocol.js";
 import { existingSource, hasDirtySource, nativePath, resolveSourcePath } from "./source.js";
+import { textTemplateExcerpts } from "./text-template-preview.js";
 import type { MetadataTree, TreeEntry } from "./tree.js";
 import type { WsImportLimits } from "./ws-import-protocol.js";
 
@@ -28,12 +29,6 @@ function templateFacts(value: unknown, bytes: Buffer, t: T): string {
     "LF: " + lf + " · CRLF: " + crLf + " · CR: " + cr,
     t("Перевод строки в конце: ", "Final line ending: ") + last,
   ].join("\n");
-}
-
-function snippet(bytes: Buffer, t: T): string {
-  const clipped = bytes.length > 3072;
-  const text = new TextDecoder().decode(bytes.subarray(0, 3072), { stream: clipped });
-  return clipped ? text + "\n" + t("[Показаны только первые 3072 байта]", "[Only the first 3072 bytes are shown]") : text;
 }
 
 export class TextTemplateEditor {
@@ -125,15 +120,16 @@ export class TextTemplateEditor {
         return;
       }
       await guard(selected.fsPath);
-      const before = !old ? "" : [
-        versionSummary(t("До", "Before"), templateFacts(preview.before, old, t), old, t), "",
+      const excerpts = textTemplateExcerpts(old, candidate);
+      const before = !old || !excerpts.before ? "" : [
+        versionSummary(t("До", "Before"), templateFacts(preview.before, old, t), excerpts.before, t), "",
       ].join("\n\n");
       const detail = [
         mode === "create" ? destination.name : destination.objectId,
         basename(selected.fsPath),
         ...listed,
         "",
-        before + versionSummary(t("После", "After"), summary, candidate, t),
+        before + versionSummary(t("После", "After"), summary, excerpts.after, t),
       ].join("\n");
       if (!await this.review.show(title, detail, mode === "create" ? t("Создать", "Create") : t("Заменить", "Replace"),
         t("Отмена", "Cancel"))) return;
@@ -171,6 +167,11 @@ export class TextTemplateEditor {
   }
 }
 
-function versionSummary(label: string, info: string, bytes: Buffer, t: T): string {
-  return [label, info, "", snippet(bytes, t)].join("\n");
+function versionSummary(label: string, info: string, excerpt: ReturnType<typeof textTemplateExcerpts>["after"], t: T): string {
+  const { text, start, end, size } = excerpt;
+  const note = start === 0 && end === size ? "" : t(
+    `[Фрагмент: байты ${start + 1}–${end} из ${size} без BOM. Остальной текст не показан.]`,
+    `[Excerpt: bytes ${start + 1}–${end} of ${size} excluding BOM. The rest is not shown.]`,
+  );
+  return [label, info, "", ...note ? [note] : [], text].join("\n");
 }
