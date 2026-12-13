@@ -1,4 +1,5 @@
 {
+  "importCommonPicture": "Import PNG into common picture",
   "importWsdl": "Replace WS reference contract",
   "editXdto": "Edit XDTO types and elements",
   "projectOnboarding": "Start a 1C project",

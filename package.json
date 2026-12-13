@@ -482,6 +482,12 @@
         "enablement": "isWorkspaceTrusted && eska.explorer.metadataObjects"
       },
       {
+        "command": "eska.explorer.importCommonPicture",
+        "title": "%importCommonPicture%",
+        "category": "ESKA",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
         "command": "eska.explorer.importWsdl",
         "title": "%importWsdl%",
         "category": "ESKA",
@@ -819,6 +825,11 @@
       ],
       "view/item/context": [
         {
+          "command": "eska.explorer.importCommonPicture",
+          "when": "view == eska.explorer.projects && viewItem =~ /^eskaMetadata(Creatable|Parent)?(File)?Png$/ && isWorkspaceTrusted",
+          "group": "eskaMetadata@6"
+        },
+        {
           "command": "eska.explorer.importWsdl",
           "when": "view == eska.explorer.projects && viewItem =~ /^eskaMetadata(Creatable|Parent)?(File)?Wsdl$/ && isWorkspaceTrusted",
           "group": "eskaMetadata@5"
@@ -845,17 +856,17 @@
         },
         {
           "command": "eska.explorer.properties",
-          "when": "view == eska.explorer.projects && (viewItem =~ /^eskaMetadata(Creatable|Parent)?(File)?(Xdto|Wsdl)?$/ || viewItem =~ /^eskaCommonModule(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaModuleObject(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaForm(Parent)?$/ || viewItem =~ /^eskaRoot(Filtered|Unfiltered)?(Sorted)?(Creatable|Parent)?$/ || viewItem == eskaStandardAttribute)",
+          "when": "view == eska.explorer.projects && (viewItem =~ /^eskaMetadata(Creatable|Parent)?(File)?(Xdto|Wsdl|Png)?$/ || viewItem =~ /^eskaCommonModule(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaModuleObject(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaForm(Parent)?$/ || viewItem =~ /^eskaRoot(Filtered|Unfiltered)?(Sorted)?(Creatable|Parent)?$/ || viewItem == eskaStandardAttribute)",
           "group": "navigation@1"
         },
         {
           "command": "eska.explorer.openXml",
-          "when": "view == eska.explorer.projects && (viewItem =~ /^eskaMetadata(Creatable|Parent)?(File)?(Xdto|Wsdl)?$/ || viewItem =~ /^eskaCommonModule(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaModuleObject(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaForm(Parent)?$/ || viewItem =~ /^eskaRoot(Filtered|Unfiltered)?(Sorted)?(Creatable|Parent)?$/)",
+          "when": "view == eska.explorer.projects && (viewItem =~ /^eskaMetadata(Creatable|Parent)?(File)?(Xdto|Wsdl|Png)?$/ || viewItem =~ /^eskaCommonModule(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaModuleObject(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaForm(Parent)?$/ || viewItem =~ /^eskaRoot(Filtered|Unfiltered)?(Sorted)?(Creatable|Parent)?$/)",
           "group": "navigation@2"
         },
         {
           "command": "eska.explorer.refreshNode",
-          "when": "view == eska.explorer.projects && (viewItem =~ /^eskaFiles(File)?$/ || viewItem == eskaMetadataGroup || viewItem == eskaModulesGroup || viewItem == eskaGroup || viewItem =~ /^eskaMetadata(Creatable|Parent)?(File)?(Xdto|Wsdl)?$/ || viewItem =~ /^eskaCommonModule(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaModuleObject(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaForm(Parent)?$/ || viewItem =~ /^eskaRoot(Sorted)?(Creatable|Parent)?$/ || viewItem =~ /^eskaRootFiltered(Sorted)?(Creatable|Parent)?$/ || viewItem =~ /^eskaRootUnfiltered(Sorted)?(Creatable|Parent)?$/)",
+          "when": "view == eska.explorer.projects && (viewItem =~ /^eskaFiles(File)?$/ || viewItem == eskaMetadataGroup || viewItem == eskaModulesGroup || viewItem == eskaGroup || viewItem =~ /^eskaMetadata(Creatable|Parent)?(File)?(Xdto|Wsdl|Png)?$/ || viewItem =~ /^eskaCommonModule(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaModuleObject(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaForm(Parent)?$/ || viewItem =~ /^eskaRoot(Sorted)?(Creatable|Parent)?$/ || viewItem =~ /^eskaRootFiltered(Sorted)?(Creatable|Parent)?$/ || viewItem =~ /^eskaRootUnfiltered(Sorted)?(Creatable|Parent)?$/)",
           "group": "inline@3"
         },
         {
@@ -905,17 +916,17 @@
         },
         {
           "command": "eska.explorer.createObject",
-          "when": "view == eska.explorer.projects && (viewItem =~ /^eskaRoot/ || viewItem == eskaMetadataGroup || viewItem == eskaModulesGroup || viewItem =~ /(Creatable|Parent)(File)?(Xdto|Wsdl)?$/) && isWorkspaceTrusted && eska.explorer.metadataObjects",
+          "when": "view == eska.explorer.projects && (viewItem =~ /^eskaRoot/ || viewItem == eskaMetadataGroup || viewItem == eskaModulesGroup || viewItem =~ /(Creatable|Parent)(File)?(Xdto|Wsdl|Png)?$/) && isWorkspaceTrusted && eska.explorer.metadataObjects",
           "group": "navigation@4"
         },
         {
           "command": "eska.explorer.copyObject",
-          "when": "view == eska.explorer.projects && (viewItem =~ /^eskaMetadata(Creatable|Parent)?(File)?(Xdto|Wsdl)?$/ || viewItem =~ /^eskaCommonModule(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaModuleObject(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaForm(Parent)?$/) && isWorkspaceTrusted && eska.explorer.metadataObjects",
+          "when": "view == eska.explorer.projects && (viewItem =~ /^eskaMetadata(Creatable|Parent)?(File)?(Xdto|Wsdl|Png)?$/ || viewItem =~ /^eskaCommonModule(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaModuleObject(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaForm(Parent)?$/) && isWorkspaceTrusted && eska.explorer.metadataObjects",
           "group": "authoring@2"
         },
         {
           "command": "eska.explorer.deleteObject",
-          "when": "view == eska.explorer.projects && (viewItem =~ /^eskaMetadata(Creatable|Parent)?(File)?(Xdto|Wsdl)?$/ || viewItem =~ /^eskaCommonModule(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaModuleObject(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaForm(Parent)?$/) && isWorkspaceTrusted && eska.explorer.metadataObjects",
+          "when": "view == eska.explorer.projects && (viewItem =~ /^eskaMetadata(Creatable|Parent)?(File)?(Xdto|Wsdl|Png)?$/ || viewItem =~ /^eskaCommonModule(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaModuleObject(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaForm(Parent)?$/) && isWorkspaceTrusted && eska.explorer.metadataObjects",
           "group": "authoring@3"
         },
         {
@@ -925,11 +936,15 @@
         },
         {
           "command": "eska.explorer.openInNewTab",
-          "when": "view == eska.explorer.projects && viewItem =~ /^(eskaFiles|eskaFormSource|eskaFormModule|eskaMetadata|eskaCommonModule|eskaModuleObject)(Creatable|Parent)?File(Xdto|Wsdl)?$/",
+          "when": "view == eska.explorer.projects && viewItem =~ /^(eskaFiles|eskaFormSource|eskaFormModule|eskaMetadata|eskaCommonModule|eskaModuleObject)(Creatable|Parent)?File(Xdto|Wsdl|Png)?$/",
           "group": "navigation@3"
         }
       ],
       "commandPalette": [
+        {
+          "command": "eska.explorer.importCommonPicture",
+          "when": "false"
+        },
         {
           "command": "eska.explorer.importWsdl",
           "when": "false"

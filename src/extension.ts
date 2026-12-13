@@ -1,3 +1,4 @@
+import { PictureImportEditor } from "./picture-import.js";
 import { WsImportEditor } from "./ws-import.js";
 import { XdtoEditor } from "./xdto-editor.js";
 import { verifyCommittedSource } from "./metadata-object-review.js";
@@ -127,6 +128,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
   private readonly forms = new FormSources();
   private readonly propertiesTabs: PropertyTabs;
   private readonly metadataCreation = new MetadataCreation(vscode, configuredReadOnly);
+  private readonly pictureImportEditor = new PictureImportEditor(vscode, configuredReadOnlyResource);
   private readonly wsImportEditor = new WsImportEditor(vscode, configuredReadOnlyResource);
   private readonly xdtoEditor = new XdtoEditor(vscode, configuredReadOnlyResource);
   private readonly metadataObjects = new MetadataObjects(vscode, configuredReadOnlyResource);
@@ -174,7 +176,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
     this.sorting = new ProjectSorting(context.workspaceState);
     this.propertiesTabs = new PropertyTabs(context, () => this.treeLanguage, () => this.tree,
       (entry, choice) => this.open(entry, "xml", choice));
-    this.disposables.push(this.propertiesTabs, this.metadataCreation, this.metadataObjects, this.xdtoEditor, this.wsImportEditor);
+    this.disposables.push(this.propertiesTabs, this.metadataCreation, this.metadataObjects, this.xdtoEditor, this.wsImportEditor, this.pictureImportEditor);
     this.connection = new Connection(String(context.extension.packageJSON.version),
       (state) => this.update(state), (text, level) => this.output[level ?? "info"](text));
     this.disposables.push(this.connection.onSourceChange(() => this.protectedSources.refresh()));
@@ -319,6 +321,12 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
       if (!tree || state.kind !== "ready" || !state.wsImport || !entry || !("node" in entry)
         || entry.project.info.type !== "configuration" || !tree.projects.includes(entry.project)) return;
       return this.wsImportEditor.run(tree, entry, state.wsImport, () => this.tree === tree && !this.disposed, this.treeLanguage);
+    }));
+    this.disposables.push(vscode.commands.registerCommand("eska.explorer.importCommonPicture", (selected?: Element) => {
+      const tree = this.tree, state = this.connection.state, entry = selected ?? this.view.selection[0];
+      if (!tree || state.kind !== "ready" || !state.pictureImport || !entry || !("node" in entry)
+        || entry.project.info.type !== "configuration" || !tree.projects.includes(entry.project)) return;
+      return this.pictureImportEditor.run(tree, entry, state.pictureImport, () => this.tree === tree && !this.disposed, this.treeLanguage);
     }));
     for (const operation of ["create", "copy", "delete"] as const) this.disposables.push(vscode.commands.registerCommand(`eska.explorer.${operation}Object`, (entry?: Element) => this.authorObject(operation, entry)));
     this.disposables.push(vscode.commands.registerCommand("eska.explorer.properties", (entry: TreeEntry) => this.showProperties(entry)));
@@ -650,6 +658,8 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
       && this.connection.state.kind === "ready" && this.connection.state.xdtoEditing) item.contextValue += "Xdto";
     if (node.metadataKind === "ws-reference" && entry.project.info.type === "configuration"
       && this.connection.state.kind === "ready" && this.connection.state.wsImport) item.contextValue += "Wsdl";
+    if (node.metadataKind === "common-picture" && entry.project.info.type === "configuration"
+      && this.connection.state.kind === "ready" && this.connection.state.pictureImport) item.contextValue += "Png";
     item.accessibilityInformation = { label: support ? `${label}. ${this.support.explanation(entry)}` : label };
     item.iconPath = node.state === "error" ? new vscode.ThemeIcon("warning") : this.metadataIcon(entry);
     if (!node.parent) item.description = entry.project.info.scope.kind === "member"
@@ -1456,6 +1466,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
     this.metadataObjects.stale();
     this.xdtoEditor.stale();
     this.wsImportEditor.stale();
+    this.pictureImportEditor.stale();
     this.queries.stale();
     this.formPreview.changed(undefined);
     this.supportContextsPending = this.supportContexts.stop(); this.supportContextsKey = undefined;

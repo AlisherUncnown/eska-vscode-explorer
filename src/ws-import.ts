@@ -1,42 +1,14 @@
 import type * as vscode from "vscode";
-import { createHash } from "node:crypto";
-import { constants } from "node:fs";
-import { open, stat } from "node:fs/promises";
 import { basename } from "node:path";
 import { ApplyReview } from "./apply-review.js";
 import { ExplorerError, isRecord, isToken, isWirePath } from "./protocol.js";
 import { hasDirtySource, resolveSourcePath } from "./source.js";
 import type { MetadataTree, TreeEntry } from "./tree.js";
+import { resourceDigest as digest, selectedBytes, transferResource } from "./local-resource-import.js";
 import type { WsImportLimits } from "./ws-import-protocol.js";
 
 type Language = "ru-RU" | "en-US";
 const hash = (value: unknown): value is string => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
-const digest = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
-
-async function selectedBytes(path: string, limit: number): Promise<Buffer> {
-  const hint = await stat(path);
-  if (!hint.isFile()) throw new ExplorerError("requestFailed", "wsdl_file");
-  if (hint.size > limit) throw new ExplorerError("requestFailed", "wsdl_size");
-  const file = await open(path, constants.O_RDONLY | (process.platform === "win32" ? 0 : constants.O_NONBLOCK));
-  try {
-    const before = await file.stat();
-    if (!before.isFile()) throw new ExplorerError("requestFailed", "wsdl_file");
-    if (before.size > limit) throw new ExplorerError("requestFailed", "wsdl_size");
-    // Reserve no more than the negotiated ceiling even if the file grows during the read.
-    const bytes = Buffer.allocUnsafe(before.size + 1);
-    let offset = 0;
-    while (offset < bytes.length) {
-      const part = await file.read(bytes, offset, bytes.length - offset, offset);
-      if (part.bytesRead === 0) break;
-      offset += part.bytesRead;
-    }
-    const after = await file.stat();
-    if (offset !== before.size || before.size !== after.size || before.mtimeMs !== after.mtimeMs
-      || before.ctimeMs !== after.ctimeMs) throw new ExplorerError("sourceChanged");
-    if (!offset) throw new ExplorerError("requestFailed", "wsdl_invalid_contract");
-    return bytes.subarray(0, offset);
-  } finally { await file.close(); }
-}
 
 function contract(value: unknown): { label: string; ports: string[] } {
   if (!isRecord(value) || !(value.namespace === null || typeof value.namespace === "string") || !Array.isArray(value.ports))
@@ -101,7 +73,7 @@ export class WsImportEditor {
         canSelectFiles: true, canSelectFolders: false, canSelectMany: false, filters: { "WSDL": ["wsdl", "xml"] } }))?.[0];
       check();
       if (!selected) return;
-      if (selected.scheme !== "file") throw new ExplorerError("requestFailed", "wsdl_file");
+      if (selected.scheme !== "file") throw new ExplorerError("requestFailed", "resource_file");
       await guard(selected.fsPath);
       const bytes = await selectedBytes(selected.fsPath, limits.maxBytes);
       check();
@@ -109,13 +81,7 @@ export class WsImportEditor {
       const begun = await request("metadata/wsImportBegin", { objectId, snapshot: model.snapshot, bytes: bytes.length, digest: inputDigest });
       if (!isToken(begun.uploadId) || begun.uploadId === "0") throw new ExplorerError("protocolInvalid");
       uploadId = begun.uploadId;
-      for (let offset = 0; offset < bytes.length; offset += limits.chunkBytes) {
-        check();
-        const part = bytes.subarray(offset, Math.min(offset + limits.chunkBytes, bytes.length));
-        const uploaded = await request("metadata/wsImportChunk", { uploadId, offset, data: part.toString("base64") });
-        if (uploaded.received !== offset + part.length) throw new ExplorerError("protocolInvalid");
-      }
-      check();
+      await transferResource(request, "metadata/wsImportChunk", uploadId, bytes, limits, check);
       const change = await request("metadata/wsImportPreview", { uploadId });
       check();
       if (change.outputSnapshot !== inputDigest || change.snapshot !== model.snapshot || typeof change.changed !== "boolean")
@@ -146,8 +112,8 @@ export class WsImportEditor {
       if (problem instanceof ExplorerError && ["cancelled", "obsolete"].includes(problem.code) && !writing) return;
       const code = problem instanceof ExplorerError ? problem.domain ?? problem.code : undefined;
       const notice = code === "wsdl_dependencies_unsupported" ? t("WSDL с внешними зависимостями пока не поддерживается.", "WSDL with external dependencies is not supported.")
-        : code === "wsdl_invalid_contract" ? t("Нужен корректный самодостаточный WSDL 1.1 в UTF-8.", "Choose a valid, self-contained UTF-8 WSDL 1.1 file.")
-        : code === "wsdl_size" ? t(`Файл превышает лимит ${limits.maxBytes} байт.`, `The file exceeds the ${limits.maxBytes}-byte limit.`)
+        : code === "wsdl_invalid_contract" || code === "resource_empty" ? t("Нужен корректный самодостаточный WSDL 1.1 в UTF-8.", "Choose a valid, self-contained UTF-8 WSDL 1.1 file.")
+        : code === "resource_size" ? t(`Файл превышает лимит ${limits.maxBytes} байт.`, `The file exceeds the ${limits.maxBytes}-byte limit.`)
         : code === "wsdl_dirty" ? t("Сохраните открытые исходники и файл WSDL перед заменой.", "Save the open sources and WSDL file before replacing.")
         : code === "property_read_only" ? t("WS-ссылка доступна только для чтения.", "The WS reference is read-only.")
         : code === "wsdl_upload_stale" || code === "sourceChanged" ? t("Исходники изменились. Повторите предпросмотр.", "Sources have changed. Preview the replacement again.")
