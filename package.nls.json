@@ -1,5 +1,6 @@
 {
   "createTextTemplate": "Create common text template from file",
+  "createHtmlTemplate": "Create common HTML template from file",
   "replaceTextTemplate": "Replace common text template contents",
   "restoreTextTemplate": "Restore previous text template contents",
   "replaceHtmlTemplate": "Replace HTML template page",

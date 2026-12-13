@@ -346,6 +346,13 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
       return this.textTemplateEditor.run(tree, entry, "html", state.htmlTemplateImport,
         () => this.tree === tree && !this.disposed, this.treeLanguage);
     }));
+    this.disposables.push(vscode.commands.registerCommand("eska.explorer.createHtmlTemplate", (selected?: Element) => {
+      const tree = this.tree, state = this.connection.state, entry = selected ?? this.view.selection[0];
+      if (!tree || state.kind !== "ready" || !state.htmlTemplateCreate || !state.htmlTemplateImport || !entry || !("node" in entry)
+        || entry.project.info.type !== "configuration" || !tree.projects.includes(entry.project)) return;
+      return this.textTemplateEditor.run(tree, entry, "htmlCreate", state.htmlTemplateImport,
+        () => this.tree === tree && !this.disposed, this.treeLanguage);
+    }));
     for (const operation of ["create", "copy", "delete"] as const) this.disposables.push(vscode.commands.registerCommand(`eska.explorer.${operation}Object`, (entry?: Element) => this.authorObject(operation, entry)));
     this.disposables.push(vscode.commands.registerCommand("eska.explorer.properties", (entry: TreeEntry) => this.showProperties(entry)));
     this.disposables.push(vscode.commands.registerCommand("eska.explorer.openFormSource", (entry: FormSource) =>
@@ -681,6 +688,10 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
     if (entry.project.info.type === "configuration" && this.connection.state.kind === "ready" && this.connection.state.textTemplateImport) {
       if (!node.parent) item.contextValue += "NewTextTemplate";
       else if (node.metadataKind === "common-template") item.contextValue += "TextTemplate";
+    }
+    if (!node.parent && entry.project.info.type === "configuration"
+      && this.connection.state.kind === "ready" && this.connection.state.htmlTemplateCreate && this.connection.state.htmlTemplateImport) {
+      item.contextValue += "NewHtmlTemplate";
     }
     if (node.metadataKind === "common-template" && entry.project.info.type === "configuration"
       && this.connection.state.kind === "ready" && this.connection.state.htmlTemplateImport) {

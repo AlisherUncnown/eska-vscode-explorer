@@ -1,5 +1,6 @@
 {
   "createTextTemplate": "Создать общий текстовый макет из файла",
+  "createHtmlTemplate": "Создать общий HTML-макет из файла",
   "replaceTextTemplate": "Заменить содержимое общего текстового макета",
   "restoreTextTemplate": "Восстановить предыдущее содержимое текстового макета",
   "replaceHtmlTemplate": "Заменить страницу HTML-макета",

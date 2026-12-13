@@ -10,7 +10,7 @@ import type { WsImportLimits } from "./ws-import-protocol.js";
 
 type Language = "ru-RU" | "en-US";
 type T = (ru: string, en: string) => string;
-type Mode = "create" | "replace" | "restore" | "html";
+type Mode = "create" | "replace" | "restore" | "html" | "htmlCreate";
 type Receipt = { projectId: string; objectId: string; snapshot: string; bytes: Buffer };
 const hash = (value: unknown): value is string => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 const count = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
@@ -47,13 +47,14 @@ export class TextTemplateEditor {
 
   async run(tree: MetadataTree, entry: TreeEntry, mode: Mode, limits: WsImportLimits, current: () => boolean, language: Language): Promise<void> {
     const node = entry.node;
+    const creating = mode === "create" || mode === "htmlCreate";
     if (this.active || !this.api.workspace.isTrusted || entry.project.info.type !== "configuration" || node.id.kind !== "object"
-      || (mode === "create" ? node.parent !== null : node.metadataKind !== "common-template")) return;
+      || (creating ? node.parent !== null : node.metadataKind !== "common-template")) return;
     this.active = true;
     const t: T = (ru, en) => language === "ru-RU" ? ru : en;
     const revision = this.revision, root = entry.project.info.sourcePath;
-    const html = mode === "html";
-    const title = html ? t("Заменить страницу HTML-макета", "Replace HTML template page") : mode === "create" ? t("Создать общий текстовый макет", "Create common text template")
+    const html = mode === "html" || mode === "htmlCreate";
+    const title = mode === "htmlCreate" ? t("Создать общий HTML-макет", "Create common HTML template") : html ? t("Заменить страницу HTML-макета", "Replace HTML template page") : mode === "create" ? t("Создать общий текстовый макет", "Create common text template")
       : mode === "restore" ? t("Восстановить содержимое текстового макета", "Restore text template contents")
       : t("Заменить содержимое текстового макета", "Replace text template contents");
     const receipt = this.receipt?.projectId === entry.project.info.projectId && this.receipt.objectId === node.id.objectId
@@ -81,11 +82,31 @@ export class TextTemplateEditor {
         return;
       }
       let destination: Record<string, string>, old: Buffer | undefined, pageLanguage: string | undefined;
-      if (mode === "create") {
+      if (creating) {
         const name = (await this.api.window.showInputBox({ title, prompt: t("Имя макета в конфигурации 1С", "Template name in the 1C configuration"), ignoreFocusOut: true }))?.trim();
         check();
         if (!name) return;
         destination = { name };
+        if (html) {
+          const result = await request("metadata/htmlTemplateCreateLanguages");
+          check();
+          if (!Array.isArray(result.languages)) throw new ExplorerError("protocolInvalid");
+          const choices = result.languages.map((value: unknown) => {
+            if (!isRecord(value) || typeof value.name !== "string" || typeof value.object !== "string"
+              || !value.object.startsWith("language:") || typeof value.code !== "string"
+              || !/^[A-Za-z0-9_-]{2,32}$/.test(value.code)) throw new ExplorerError("protocolInvalid");
+            return { label: value.name, description: value.code, object: value.object };
+          });
+          if (choices.length === 0) throw new ExplorerError("requestFailed", "template_no_languages");
+          const selected = await this.api.window.showQuickPick(choices, {
+            title, placeHolder: t("Выбери язык конфигурации для первой страницы", "Choose a configuration language for the first page"),
+            ignoreFocusOut: true,
+          });
+          check();
+          if (!selected) return;
+          pageLanguage = selected.description;
+          destination = { name, language: pageLanguage, languageObject: selected.object };
+        }
       } else {
         const objectId = node.id.objectId;
         const method = html ? "metadata/commonHtmlTemplate" : "metadata/commonTextTemplate";
@@ -145,11 +166,15 @@ export class TextTemplateEditor {
       const preview = await upload("Preview", { uploadId });
       check();
       if (!hash(preview.outputSnapshot) || typeof preview.changed !== "boolean" || (html && preview.language !== pageLanguage)) throw new ExplorerError("protocolInvalid");
-      if (mode === "create") {
+      if (creating) {
         if (typeof preview.objectId !== "string" || !preview.changed || !Array.isArray(preview.paths)
-          || preview.paths.length !== 3 || !preview.paths.every(isWirePath)) throw new ExplorerError("protocolInvalid");
+          || preview.paths.length !== (html ? 4 : 3) || !preview.paths.every(isWirePath)) throw new ExplorerError("protocolInvalid");
         paths = preview.paths.map(path => resolveSourcePath(root, path));
         targets = paths;
+        if (html) {
+          if (!Array.isArray(preview.inputs) || !preview.inputs.every(isWirePath)) throw new ExplorerError("protocolInvalid");
+          paths = [...paths, ...preview.inputs.map(path => resolveSourcePath(root, path))];
+        }
         listed = preview.paths.map(nativePath);
       } else if (preview.snapshot !== destination.snapshot || !hash(preview.resultSnapshot) || !old) throw new ExplorerError("protocolInvalid");
       const summary = templateFacts(preview.after, candidate, t);
@@ -164,7 +189,7 @@ export class TextTemplateEditor {
         versionSummary(t("До", "Before"), templateFacts(preview.before, old, t), excerpts.before, t), "",
       ].join("\n\n");
       const detail = [
-        mode === "create" ? destination.name : destination.objectId,
+        creating ? destination.name : destination.objectId,
         input ? basename(input) : t("Предыдущие байты из этой сессии", "Previous bytes from this session"),
         ...(pageLanguage ? [t("Язык страницы: ", "Page language: ") + pageLanguage,
           t("Предпросмотр исходного HTML, без отрисовки.", "HTML source preview, without rendering.")] : []),
@@ -172,7 +197,7 @@ export class TextTemplateEditor {
         "",
         before + versionSummary(t("После", "After"), summary, excerpts.after, t),
       ].join("\n");
-      const action = mode === "create" ? t("Создать", "Create")
+      const action = creating ? t("Создать", "Create")
         : mode === "restore" ? t("Восстановить", "Restore") : t("Заменить", "Replace");
       if (!await this.review.show(title, detail, action, t("Отмена", "Cancel"))) return;
       await guard(input);
@@ -183,14 +208,15 @@ export class TextTemplateEditor {
       writing = true;
       const saved = await upload("Apply", { uploadId, outputSnapshot: preview.outputSnapshot });
       if (saved.changed !== true || saved.outputSnapshot !== preview.outputSnapshot || (html && saved.language !== pageLanguage)
-        || (mode === "create" ? saved.objectId !== preview.objectId : saved.resultSnapshot !== preview.resultSnapshot))
+        || (creating ? saved.objectId !== preview.objectId : saved.resultSnapshot !== preview.resultSnapshot))
         throw new ExplorerError("protocolInvalid");
       if (current() && this.revision === revision) {
         if (mode === "replace" && old && hash(saved.resultSnapshot)) {
           this.receipt = { projectId: entry.project.info.projectId, objectId: node.id.objectId, snapshot: saved.resultSnapshot, bytes: old };
         }
-        void this.api.window.showInformationMessage(mode === "create"
-          ? t("Текстовый макет создан.", "Text template created.")
+        void this.api.window.showInformationMessage(mode === "htmlCreate"
+          ? t("Общий HTML-макет создан. Язык страницы: ", "Common HTML template created. Page language: ") + pageLanguage
+          : mode === "create" ? t("Текстовый макет создан.", "Text template created.")
           : html ? t("Страница HTML-макета заменена: ", "HTML template page replaced: ") + pageLanguage
           : mode === "restore" ? t("Прежнее содержимое макета восстановлено.", "Previous template contents restored.")
           : t("Содержимое макета заменено. Предыдущую версию можно восстановить из меню макета.",
@@ -206,6 +232,10 @@ export class TextTemplateEditor {
           : t("Поддерживается общий текстовый макет с одним файлом содержимого.", "Only a common text template with a single payload is supported.")
         : reason === "unsupported_version" ? html ? t("Для HTML нужна выгрузка XML 2.20.", "HTML requires an XML 2.20 export.")
           : t("Нужна выгрузка XML 2.20 или 2.22.", "An XML 2.20 or 2.22 export is required.")
+        : code === "template_no_languages" ? t("В конфигурации нет языка с подходящим кодом для HTML-макета.",
+          "The configuration has no language with a supported code for an HTML template.")
+        : reason === "ambiguous_language" ? t("В конфигурации есть совпадающие языки или коды языков.",
+          "The configuration contains conflicting languages or language codes.")
         : reason === "undeclared_language" ? t("Список языков изменился. Выбери страницу заново.", "The language list changed. Select a page again.")
         : code === "creation_collision" ? t("Макет с таким именем уже существует или его папка занята.", "A template with this name exists or its folder is occupied.")
         : code === "creation_invalid_name" ? t("Укажи допустимое имя объекта 1С.", "Enter a valid 1C object name.")

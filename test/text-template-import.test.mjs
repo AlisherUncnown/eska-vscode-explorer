@@ -61,7 +61,11 @@ function host(tree, project, selected, limits, mode, options = {}) {
     ViewColumn: {Active:1},
     window: {
       showInputBox: async () => 'Памятка',
-      showQuickPick: async choices => { pageChoices.push(choices); return options.cancelPick ? undefined : options.page; },
+      showQuickPick: async choices => {
+        pageChoices.push(choices);
+        if (options.cancelPick) return undefined;
+        return typeof choices[0] === 'string' ? options.page : choices.find(choice=>choice.description===options.page);
+      },
       showOpenDialog: async () => { inputDialogs++; return [uri(selected)]; },
       showErrorMessage: async msg => errors.push(msg),
       showInformationMessage: async msg => infos.push(msg),
@@ -86,7 +90,7 @@ function host(tree, project, selected, limits, mode, options = {}) {
   const editor = new TextTemplateEditor(api,()=>false);
   const entry = {
     project,
-    node: mode === 'create' ? {id:{kind:'object',objectId:'configuration:Тест'},parent:null,metadataKind:'configuration'}
+    node: ['create','htmlCreate'].includes(mode) ? {id:{kind:'object',objectId:'configuration:Тест'},parent:null,metadataKind:'configuration'}
       : {id:{kind:'object',objectId:'common-template:Памятка'},parent:{kind:'object',objectId:'configuration:Тест'},metadataKind:'common-template'},
   };
   const observe = {request: async (p, method, args) => {
@@ -325,4 +329,59 @@ test('Explorer chooses a declared HTML page and previews source with the real Ru
   assert.deepEqual(await readFile(manifest),manifestBytes);
   assert.deepEqual(await readFile(descriptor),savedOwner);
   assert.deepEqual(await readFile(module),savedModule);
+});
+
+test('Explorer creates an HTML template for the confirmed registered language',{skip:!executable},async t => {
+  const root = await mkdtemp(join(tmpdir(),'eska-html-create-'));
+  deferCleanup(t,()=>rm(root,{recursive:true,force:true}));
+  const {source,module} = await createTreeProject(root);
+  const configuration = join(source,'Configuration.xml');
+  const registration = (await readFile(configuration,'utf8')).replace('<ChildObjects>','<ChildObjects><Language>Русский</Language><Language>АнглийскийПечать</Language>');
+  await writeFile(configuration,registration);
+  const langs = join(source,'Languages');
+  await mkdir(langs,{recursive:true});
+  const english = join(langs,'АнглийскийПечать.xml'), russian = join(langs,'Русский.xml');
+  const en = sourceDescriptor('Language','АнглийскийПечать','','<LanguageCode>en</LanguageCode>');
+  const ru = sourceDescriptor('Language','Русский','','<LanguageCode>ru</LanguageCode>');
+  await writeFile(english,en);
+  await writeFile(russian,ru);
+  const connection = new Connection('test',()=>{},()=>{});
+  deferCleanup(t,()=>connection.dispose());
+  await connection.connect({executable,path:root,locale:'ru-RU',name:'html-create'});
+  const state = connection.state;
+  assert.equal(state.kind,'ready');
+  assert.equal(state.htmlTemplateCreate,true);
+  const tree = new MetadataTree(connection,state.session,()=>{},()=>{});
+  deferCleanup(t,()=>tree.dispose());
+  const project = tree.projects[0], selected = join(root,'Текст.html'), sourceHtml = Buffer.from('\ufeff<p>Initial</p>\r\n');
+  await writeFile(selected,sourceHtml);
+  const path = join(source,'CommonTemplates','Памятка','Ext','Template','en.html');
+
+  const cancelledPick = host(tree,project,selected,state.htmlTemplateImport,'htmlCreate',{cancelPick:true});
+  await cancelledPick.run();
+  assert.equal(cancelledPick.inputDialogs,0);
+  assert.deepEqual(cancelledPick.calls,['metadata/htmlTemplateCreateLanguages']);
+  for (const options of [{cancel:true},{dirtyAfterReview:english},{afterReview:()=>writeFile(english,en.replace('>en<','>de<'))}]) {
+    const rejected = host(tree,project,selected,state.htmlTemplateImport,'htmlCreate',{page:'en',...options});
+    await rejected.run();
+    assert.equal(rejected.calls.filter(m=>m.endsWith('Apply')).length,options.afterReview ? 1 : 0);
+    assert.equal(rejected.errors.length,options.cancel ? 0 : 1);
+    assert.equal(await readFile(configuration,'utf8'),registration);
+    await assert.rejects(readFile(path),{code:'ENOENT'});
+    await writeFile(english,en);
+  }
+  const done = host(tree,project,selected,state.htmlTemplateImport,'htmlCreate',{page:'en',unrelated:module});
+  await done.run();
+  assert.deepEqual(done.pageChoices[0].map(({label,description})=>[label,description]),
+    [['Русский','ru'],['АнглийскийПечать','en']]);
+  assert.deepEqual(done.errors,[]);
+  assert.equal(done.calls.filter(m=>m.endsWith('Apply')).length,1);
+  assert.match(done.infos[0],/создан.*en/);
+  assert.match(done.reviews[0].detail,/Язык страницы: en[\s\S]+Template[\/\\]en\.html/);
+  assert.match(await readFile(configuration,'utf8'),/<CommonTemplate>Памятка<\/CommonTemplate>/);
+  assert.match(await readFile(join(source,'CommonTemplates','Памятка.xml'),'utf8'),/<TemplateType>HTMLDocument<\/TemplateType>/);
+  assert.match(await readFile(join(source,'CommonTemplates','Памятка','Ext','Template.xml'),'utf8'),/<Page>en<\/Page>/);
+  assert.deepEqual(await readFile(path),sourceHtml);
+  assert.equal(await readFile(english,'utf8'),en);
+  assert.equal(await readFile(russian,'utf8'),ru);
 });
