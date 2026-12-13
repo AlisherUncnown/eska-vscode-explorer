@@ -47,6 +47,7 @@ const labels: Readonly<Record<string, readonly [string, string]>> = {
   "settings-storage": ["Хранилище настроек", "Settings storage"],
   "style": ["Стиль", "Style"],
   "style-item": ["Элемент стиля", "Style item"],
+  "palette-color": ["Цвет палитры", "Palette color"],
   "subsystem": ["Подсистема", "Subsystem"],
   "task": ["Задача", "Task"],
   "web-service": ["Web-сервис", "Web service"],

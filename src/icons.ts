@@ -60,6 +60,7 @@ export const metadataIcons: Readonly<Record<string, string>> = {
   "settings-storage": "storage",
   "style": "palette",
   "style-item": "palette",
+  "palette-color": "palette-color",
   "subsystem": "folder",
   "task": "check",
   "web-service": "service",

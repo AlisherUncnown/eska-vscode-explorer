@@ -1379,3 +1379,42 @@ test('Explorer creates an XDTO descriptor and package together and refuses a nam
   assert.equal(await readFile(descriptor,'utf8'),original);
   assert.equal(await readFile(payload,'utf8'),body);
 });
+
+test('Explorer creates and edits a palette color through Rust with exact Undo', {skip:!executable}, async t => {
+  const root = await fixture(t), {source} = await createTreeProject(root);
+  const configuration = join(source,'Configuration.xml');
+  await writeFile(configuration,(await readFile(configuration,'utf8')).replace('2.20','2.22'));
+  const connection = new Connection('test',()=>{},()=>{});
+  deferCleanup(t,()=>connection.dispose());
+  await connection.connect({executable,path:root,locale:'ru-RU',name:'palette-color'});
+  assert.equal(connection.state.kind,'ready');
+  const tree = new MetadataTree(connection,connection.state.session,()=>{},()=>{});
+  deferCleanup(t,()=>tree.dispose());
+  const project = tree.projects[0], owner = project.info.root.objectId;
+  const entry = {project,node:{id:{kind:'object',objectId:owner},metadataKind:'configuration',label:{kind:'name',text:'Тест'}}};
+  const discover = objectSchema(await tree.request(project,'metadata/objectSchema',{parent:null,kind:'PaletteColor'}),null,'PaletteColor');
+  assert.deepEqual(discover.optionalProperties['palette-color'],['Color']);
+  assert.equal(discover.propertyCaptions.Color['ru-RU'],'Цвет');
+  assert.equal(discover.kindOptions.find(option=>option.key==='palette-color').caption['ru-RU'],'Цвет палитры');
+  const h = harness(root,{tree,entry,operation:'create',inputs:['Акцент','#2360B6'],
+    pick(items){return items.find(item=>item.metadata?.key==='palette-color') ?? items[0];}});
+  deferCleanup(t,()=>h.ui.dispose());
+  const objectId = (await h.run())?.objectId;
+  assert.equal(objectId,'palette-color:Акцент');
+  const path = join(source,'PaletteColors','Акцент.xml');
+  const before = await readFile(path,'utf8'), ownerBefore = await readFile(configuration,'utf8');
+  assert.match(before,/<Color>#2360B6<\/Color>/);
+  const editing = editingSchema(await tree.request(project,'metadata/propertyEditing',{objectId}));
+  assert.equal(editing.renameAvailable,false);
+  const field = editing.fields.find(field=>field.path[0]?.key.name==='Color');
+  assert.equal(field.schema.domain,'paletteRgb');
+  const request = {objectId,snapshot:editing.snapshot,path:field.path,change:{kind:'text',value:'#C45A2A'}};
+  await assert.rejects(tree.request(project,'metadata/previewProperty',{...request,change:{kind:'text',value:'style:Red'}}));
+  await tree.request(project,'metadata/previewProperty',request);
+  assert.equal(await readFile(path,'utf8'),before);
+  const changed = await tree.request(project,'metadata/updateProperty',request);
+  assert.equal(await readFile(path,'utf8'),before.replace('#2360B6','#C45A2A'));
+  assert.equal(await readFile(configuration,'utf8'),ownerBefore);
+  await tree.request(project,'metadata/undoProperty',{objectId,snapshot:editingSchema(changed.editing).snapshot,direction:'undo'});
+  assert.equal(await readFile(path,'utf8'),before);
+});
