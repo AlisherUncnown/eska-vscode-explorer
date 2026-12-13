@@ -259,7 +259,7 @@ test('lost object acknowledgement reports uncertainty and never retries',async t
   assert.equal(await value.run(),undefined);assert.equal(value.calls.filter(call=>call==='metadata/applyObject').length,1);assert.ok(value.messages.some(text=>text.includes('не подтверждён')));
 });
 
-for(const method of ['metadata/applyObject','metadata/applyFormEdit']) test(`${method} is never retried after a stale generation`,async()=>{
+for(const method of ['metadata/applyObject','metadata/applyFormEdit','metadata/applyXdtoEdit']) test(`${method} is never retried after a stale generation`,async()=>{
   let calls=0;const project={info:{projectId:'project',generation:'1',eventSequence:'1'}};
   const tree=Object.assign(Object.create(MetadataTree.prototype),{session:{sessionId:'session'},scopes:new Map(),async drainInputs(){},
     connection:{async request(){calls++;throw new ExplorerError('requestFailed','stale_generation');}}});

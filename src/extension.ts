@@ -1,3 +1,4 @@
+import { XdtoEditor } from "./xdto-editor.js";
 import { verifyCommittedSource } from "./metadata-object-review.js";
 import { MetadataObjects, type CommittedObject } from "./metadata-objects.js";
 import type { ObjectOperation } from "./metadata-object-protocol.js";
@@ -125,6 +126,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
   private readonly forms = new FormSources();
   private readonly propertiesTabs: PropertyTabs;
   private readonly metadataCreation = new MetadataCreation(vscode, configuredReadOnly);
+  private readonly xdtoEditor = new XdtoEditor(vscode, configuredReadOnlyResource);
   private readonly metadataObjects = new MetadataObjects(vscode, configuredReadOnlyResource);
   private readonly queries: QueryTabs;
   private readonly recovering = new Set<ProjectTree>();
@@ -170,7 +172,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
     this.sorting = new ProjectSorting(context.workspaceState);
     this.propertiesTabs = new PropertyTabs(context, () => this.treeLanguage, () => this.tree,
       (entry, choice) => this.open(entry, "xml", choice));
-    this.disposables.push(this.propertiesTabs, this.metadataCreation, this.metadataObjects);
+    this.disposables.push(this.propertiesTabs, this.metadataCreation, this.metadataObjects, this.xdtoEditor);
     this.connection = new Connection(String(context.extension.packageJSON.version),
       (state) => this.update(state), (text, level) => this.output[level ?? "info"](text));
     this.disposables.push(this.connection.onSourceChange(() => this.protectedSources.refresh()));
@@ -304,6 +306,12 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
     this.disposables.push(vscode.commands.registerCommand("eska.explorer.openInNewTab", (entry: Element) => this.openInNewTab(entry)));
     this.disposables.push(vscode.commands.registerCommand("eska.explorer.openXml", (entry: TreeEntry) => this.open(entry, "xml")));
     this.disposables.push(vscode.commands.registerCommand("eska.explorer.createMetadata", (entry?: Element) => this.createMetadata(entry)));
+    this.disposables.push(vscode.commands.registerCommand("eska.explorer.editXdto", (selected?: Element) => {
+      const tree = this.tree, state = this.connection.state, entry = selected ?? this.view.selection[0];
+      if (!tree || state.kind !== "ready" || !state.xdtoEditing || !entry || !("node" in entry)
+        || entry.project.info.type !== "configuration" || !tree.projects.includes(entry.project)) return;
+      return this.xdtoEditor.run(tree, entry, () => this.tree === tree && !this.disposed, this.treeLanguage);
+    }));
     for (const operation of ["create", "copy", "delete"] as const) this.disposables.push(vscode.commands.registerCommand(`eska.explorer.${operation}Object`, (entry?: Element) => this.authorObject(operation, entry)));
     this.disposables.push(vscode.commands.registerCommand("eska.explorer.properties", (entry: TreeEntry) => this.showProperties(entry)));
     this.disposables.push(vscode.commands.registerCommand("eska.explorer.openFormSource", (entry: FormSource) =>
@@ -630,6 +638,8 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
     if (node.creationKinds?.length && this.connection.state.kind === "ready" && this.connection.state.metadataCreation) item.contextValue += "Creatable";
     else if (node.parent && node.objectCreation && this.connection.state.kind === "ready" && this.connection.state.metadataObjects) item.contextValue += "Parent";
     if (node.id.kind === "module" || directModuleRole(entry)) item.contextValue += "File";
+    if (node.metadataKind === "xdto-package" && entry.project.info.type === "configuration"
+      && this.connection.state.kind === "ready" && this.connection.state.xdtoEditing) item.contextValue += "Xdto";
     item.accessibilityInformation = { label: support ? `${label}. ${this.support.explanation(entry)}` : label };
     item.iconPath = node.state === "error" ? new vscode.ThemeIcon("warning") : this.metadataIcon(entry);
     if (!node.parent) item.description = entry.project.info.scope.kind === "member"
@@ -1434,6 +1444,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
     if (this.disposed) return;
     this.metadataCreation.stale();
     this.metadataObjects.stale();
+    this.xdtoEditor.stale();
     this.queries.stale();
     this.formPreview.changed(undefined);
     this.supportContextsPending = this.supportContexts.stop(); this.supportContextsKey = undefined;
