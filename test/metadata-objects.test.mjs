@@ -1332,3 +1332,50 @@ test('Explorer real backend edits leading across plans and displacement within t
     assert.equal(await readFile(path,'utf8'),original);
   }
 });
+
+
+test('Explorer creates an XDTO descriptor and package together and refuses a namespace-only edit', {skip:!executable}, async t => {
+  const root=await fixture(t), source=await createTreeProject(root);
+  const configuration=join(source.source,'Configuration.xml');
+  await writeFile(configuration,(await readFile(configuration,'utf8')).replace('2.20','2.22'));
+  const connection=new Connection('test',()=>{},()=>{});
+  deferCleanup(t,()=>connection.dispose());
+  await connection.connect({executable,path:root,locale:'ru-RU',name:'xdto-package'});
+  assert.equal(connection.state.kind,'ready');
+  const tree=new MetadataTree(connection,connection.state.session,()=>{},()=>{});
+  deferCleanup(t,()=>tree.dispose());
+  const project=tree.projects[0], owner=project.info.root.objectId;
+  const entry={project,node:{id:{kind:'collection',owner,collection:{kind:'metadata',metadataKind:'xdto-package'}},
+    parent:{kind:'object',objectId:owner},label:{kind:'name',text:'Пакеты XDTO'}}};
+  const discover=objectSchema(await tree.request(project,'metadata/objectSchema',{parent:null,kind:'XDTOPackage'}),null,'XDTOPackage');
+  assert.deepEqual(discover.optionalProperties['xdto-package'],['Namespace']);
+  assert.ok(discover.propertyCaptions.Namespace['ru-RU']);
+  const namespace='https://example.org/xdto?version=1&draft=1';
+  const create=(name,value)=>harness(root,{tree,entry,operation:'create',inputs:[name,value]});
+  const first=create('Requests',namespace), second=create('Default','');
+  deferCleanup(t,()=>{first.ui.dispose();second.ui.dispose();});
+  const objectId=(await first.run())?.objectId;
+  assert.equal(objectId,'xdto-package:Requests');
+  assert.equal((await second.run())?.objectId,'xdto-package:Default');
+  const descriptor=join(source.source,'XDTOPackages','Requests.xml');
+  const payload=join(source.source,'XDTOPackages','Requests','Ext','Package.bin');
+  const original=await readFile(descriptor,'utf8'), body=await readFile(payload,'utf8');
+  assert.match(original,/version="2.22"/);
+  assert.ok(original.includes('<Namespace>https://example.org/xdto?version=1&amp;draft=1</Namespace>'));
+  assert.ok(body.startsWith('\uFEFF<package '));
+  assert.ok(body.includes('targetNamespace="https://example.org/xdto?version=1&amp;draft=1"'));
+  assert.match(await readFile(join(source.source,'XDTOPackages','Default','Ext','Package.bin'),'utf8'),/targetNamespace="urn:eska:Default"/);
+  const editing=editingSchema(await tree.request(project,'metadata/propertyEditing',{objectId}));
+  assert.equal(editing.fields.some(field=>field.path[0]?.key.name==='Namespace'),false);
+  const comment=editing.fields.find(field=>field.path[0]?.key.name==='Comment');
+  assert.ok(comment);
+  const write={objectId,snapshot:editing.snapshot,change:{kind:'text',value:'Тест'}};
+  const path=comment.path.map(step=>({...step,key:{...step.key,name:'Namespace'}}));
+  await assert.rejects(tree.request(project,'metadata/updateProperty',{...write,path}));
+  assert.equal(await readFile(descriptor,'utf8'),original);
+  const changed=await tree.request(project,'metadata/updateProperty',{...write,path:comment.path});
+  assert.ok((await readFile(descriptor,'utf8')).includes('<Comment>Тест</Comment>'));
+  await tree.request(project,'metadata/undoProperty',{objectId,snapshot:editingSchema(changed.editing).snapshot,direction:'undo'});
+  assert.equal(await readFile(descriptor,'utf8'),original);
+  assert.equal(await readFile(payload,'utf8'),body);
+});
