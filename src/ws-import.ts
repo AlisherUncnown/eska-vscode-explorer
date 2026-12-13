@@ -84,7 +84,9 @@ export class WsImportEditor {
       await transferResource(request, "metadata/wsImportChunk", uploadId, bytes, limits, check);
       const change = await request("metadata/wsImportPreview", { uploadId });
       check();
-      if (change.outputSnapshot !== inputDigest || change.snapshot !== model.snapshot || typeof change.changed !== "boolean")
+      if (typeof change.outputSnapshot !== "string" || !/^[a-f0-9]{64}$/.test(change.outputSnapshot)
+        || ("inputSnapshot" in change ? change.inputSnapshot : change.outputSnapshot) !== inputDigest
+        || change.snapshot !== model.snapshot || typeof change.changed !== "boolean")
         throw new ExplorerError("protocolInvalid");
       if (!change.changed) {
         void this.api.window.showInformationMessage(t("Контракт уже совпадает с выбранным файлом.", "The contract already matches the selected file."));
@@ -105,8 +107,8 @@ export class WsImportEditor {
       if (digest(await selectedBytes(selected.fsPath, limits.maxBytes)) !== inputDigest) throw new ExplorerError("sourceChanged");
       await guard(selected.fsPath);
       writing = true;
-      const saved = await request("metadata/wsImportApply", { uploadId, outputSnapshot: inputDigest });
-      if (saved.changed !== true || saved.outputSnapshot !== inputDigest) throw new ExplorerError("protocolInvalid");
+      const saved = await request("metadata/wsImportApply", { uploadId, outputSnapshot: change.outputSnapshot });
+      if (saved.changed !== true || saved.outputSnapshot !== change.outputSnapshot) throw new ExplorerError("protocolInvalid");
       if (current()) void this.api.window.showInformationMessage(t("Контракт WS-ссылки заменён.", "WS reference contract replaced."));
     } catch (problem) {
       if (problem instanceof ExplorerError && ["cancelled", "obsolete"].includes(problem.code) && !writing) return;
