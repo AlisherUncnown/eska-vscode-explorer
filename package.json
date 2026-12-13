@@ -494,6 +494,12 @@
         "enablement": "isWorkspaceTrusted"
       },
       {
+        "command": "eska.explorer.replaceHtmlTemplate",
+        "title": "%replaceHtmlTemplate%",
+        "category": "ESKA",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
         "command": "eska.explorer.restoreTextTemplate",
         "title": "%restoreTextTemplate%",
         "category": "ESKA",
@@ -849,12 +855,17 @@
         },
         {
           "command": "eska.explorer.replaceTextTemplate",
-          "when": "view == eska.explorer.projects && viewItem =~ /^eskaMetadata(Creatable|Parent)?(File)?TextTemplate$/ && isWorkspaceTrusted",
+          "when": "view == eska.explorer.projects && viewItem =~ /^eskaMetadata(Creatable|Parent)?(File)?TextTemplate(HtmlTemplate)?$/ && isWorkspaceTrusted",
           "group": "eskaMetadata@6"
         },
         {
+          "command": "eska.explorer.replaceHtmlTemplate",
+          "when": "view == eska.explorer.projects && viewItem =~ /^eskaMetadata(Creatable|Parent)?(File)?(TextTemplate)?HtmlTemplate$/ && isWorkspaceTrusted",
+          "group": "eskaMetadata@7"
+        },
+        {
           "command": "eska.explorer.restoreTextTemplate",
-          "when": "view == eska.explorer.projects && viewItem =~ /^eskaMetadata(Creatable|Parent)?(File)?TextTemplate$/ && isWorkspaceTrusted",
+          "when": "view == eska.explorer.projects && viewItem =~ /^eskaMetadata(Creatable|Parent)?(File)?TextTemplate(HtmlTemplate)?$/ && isWorkspaceTrusted",
           "group": "eskaMetadata@7"
         },
         {
@@ -889,17 +900,17 @@
         },
         {
           "command": "eska.explorer.properties",
-          "when": "view == eska.explorer.projects && (viewItem =~ /^eskaMetadata(Creatable|Parent)?(File)?(Xdto|Wsdl|Png|TextTemplate)?$/ || viewItem =~ /^eskaCommonModule(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaModuleObject(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaForm(Parent)?$/ || viewItem =~ /^eskaRoot(Filtered|Unfiltered)?(Sorted)?(Creatable|Parent)?(NewTextTemplate)?$/ || viewItem == eskaStandardAttribute)",
+          "when": "view == eska.explorer.projects && (viewItem =~ /^eskaMetadata(Creatable|Parent)?(File)?(Xdto|Wsdl|Png|TextTemplate(HtmlTemplate)?|HtmlTemplate)?$/ || viewItem =~ /^eskaCommonModule(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaModuleObject(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaForm(Parent)?$/ || viewItem =~ /^eskaRoot(Filtered|Unfiltered)?(Sorted)?(Creatable|Parent)?(NewTextTemplate)?$/ || viewItem == eskaStandardAttribute)",
           "group": "navigation@1"
         },
         {
           "command": "eska.explorer.openXml",
-          "when": "view == eska.explorer.projects && (viewItem =~ /^eskaMetadata(Creatable|Parent)?(File)?(Xdto|Wsdl|Png|TextTemplate)?$/ || viewItem =~ /^eskaCommonModule(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaModuleObject(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaForm(Parent)?$/ || viewItem =~ /^eskaRoot(Filtered|Unfiltered)?(Sorted)?(Creatable|Parent)?(NewTextTemplate)?$/)",
+          "when": "view == eska.explorer.projects && (viewItem =~ /^eskaMetadata(Creatable|Parent)?(File)?(Xdto|Wsdl|Png|TextTemplate(HtmlTemplate)?|HtmlTemplate)?$/ || viewItem =~ /^eskaCommonModule(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaModuleObject(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaForm(Parent)?$/ || viewItem =~ /^eskaRoot(Filtered|Unfiltered)?(Sorted)?(Creatable|Parent)?(NewTextTemplate)?$/)",
           "group": "navigation@2"
         },
         {
           "command": "eska.explorer.refreshNode",
-          "when": "view == eska.explorer.projects && (viewItem =~ /^eskaFiles(File)?$/ || viewItem == eskaMetadataGroup || viewItem == eskaModulesGroup || viewItem == eskaGroup || viewItem =~ /^eskaMetadata(Creatable|Parent)?(File)?(Xdto|Wsdl|Png|TextTemplate)?$/ || viewItem =~ /^eskaCommonModule(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaModuleObject(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaForm(Parent)?$/ || viewItem =~ /^eskaRoot(Sorted)?(Creatable|Parent)?(NewTextTemplate)?$/ || viewItem =~ /^eskaRootFiltered(Sorted)?(Creatable|Parent)?(NewTextTemplate)?$/ || viewItem =~ /^eskaRootUnfiltered(Sorted)?(Creatable|Parent)?(NewTextTemplate)?$/)",
+          "when": "view == eska.explorer.projects && (viewItem =~ /^eskaFiles(File)?$/ || viewItem == eskaMetadataGroup || viewItem == eskaModulesGroup || viewItem == eskaGroup || viewItem =~ /^eskaMetadata(Creatable|Parent)?(File)?(Xdto|Wsdl|Png|TextTemplate(HtmlTemplate)?|HtmlTemplate)?$/ || viewItem =~ /^eskaCommonModule(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaModuleObject(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaForm(Parent)?$/ || viewItem =~ /^eskaRoot(Sorted)?(Creatable|Parent)?(NewTextTemplate)?$/ || viewItem =~ /^eskaRootFiltered(Sorted)?(Creatable|Parent)?(NewTextTemplate)?$/ || viewItem =~ /^eskaRootUnfiltered(Sorted)?(Creatable|Parent)?(NewTextTemplate)?$/)",
           "group": "inline@3"
         },
         {
@@ -949,17 +960,17 @@
         },
         {
           "command": "eska.explorer.createObject",
-          "when": "view == eska.explorer.projects && (viewItem =~ /^eskaRoot/ || viewItem == eskaMetadataGroup || viewItem == eskaModulesGroup || viewItem =~ /(Creatable|Parent)(File)?(Xdto|Wsdl|Png|TextTemplate)?$/) && isWorkspaceTrusted && eska.explorer.metadataObjects",
+          "when": "view == eska.explorer.projects && (viewItem =~ /^eskaRoot/ || viewItem == eskaMetadataGroup || viewItem == eskaModulesGroup || viewItem =~ /(Creatable|Parent)(File)?(Xdto|Wsdl|Png|TextTemplate(HtmlTemplate)?|HtmlTemplate)?$/) && isWorkspaceTrusted && eska.explorer.metadataObjects",
           "group": "navigation@4"
         },
         {
           "command": "eska.explorer.copyObject",
-          "when": "view == eska.explorer.projects && (viewItem =~ /^eskaMetadata(Creatable|Parent)?(File)?(Xdto|Wsdl|Png|TextTemplate)?$/ || viewItem =~ /^eskaCommonModule(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaModuleObject(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaForm(Parent)?$/) && isWorkspaceTrusted && eska.explorer.metadataObjects",
+          "when": "view == eska.explorer.projects && (viewItem =~ /^eskaMetadata(Creatable|Parent)?(File)?(Xdto|Wsdl|Png|TextTemplate(HtmlTemplate)?|HtmlTemplate)?$/ || viewItem =~ /^eskaCommonModule(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaModuleObject(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaForm(Parent)?$/) && isWorkspaceTrusted && eska.explorer.metadataObjects",
           "group": "authoring@2"
         },
         {
           "command": "eska.explorer.deleteObject",
-          "when": "view == eska.explorer.projects && (viewItem =~ /^eskaMetadata(Creatable|Parent)?(File)?(Xdto|Wsdl|Png|TextTemplate)?$/ || viewItem =~ /^eskaCommonModule(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaModuleObject(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaForm(Parent)?$/) && isWorkspaceTrusted && eska.explorer.metadataObjects",
+          "when": "view == eska.explorer.projects && (viewItem =~ /^eskaMetadata(Creatable|Parent)?(File)?(Xdto|Wsdl|Png|TextTemplate(HtmlTemplate)?|HtmlTemplate)?$/ || viewItem =~ /^eskaCommonModule(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaModuleObject(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaForm(Parent)?$/) && isWorkspaceTrusted && eska.explorer.metadataObjects",
           "group": "authoring@3"
         },
         {
@@ -969,7 +980,7 @@
         },
         {
           "command": "eska.explorer.openInNewTab",
-          "when": "view == eska.explorer.projects && viewItem =~ /^(eskaFiles|eskaFormSource|eskaFormModule|eskaMetadata|eskaCommonModule|eskaModuleObject)(Creatable|Parent)?File(Xdto|Wsdl|Png|TextTemplate)?$/",
+          "when": "view == eska.explorer.projects && viewItem =~ /^(eskaFiles|eskaFormSource|eskaFormModule|eskaMetadata|eskaCommonModule|eskaModuleObject)(Creatable|Parent)?File(Xdto|Wsdl|Png|TextTemplate(HtmlTemplate)?|HtmlTemplate)?$/",
           "group": "navigation@3"
         }
       ],
@@ -980,6 +991,10 @@
         },
         {
           "command": "eska.explorer.replaceTextTemplate",
+          "when": "false"
+        },
+        {
+          "command": "eska.explorer.replaceHtmlTemplate",
           "when": "false"
         },
         {

@@ -14,6 +14,10 @@ export function textTemplateImportLimits(response: unknown): WsImportLimits | un
   return resourceLimits(response, "textTemplateImport", 71);
 }
 
+export function htmlTemplateImportLimits(response: unknown): WsImportLimits | undefined {
+  return resourceLimits(response, "htmlTemplateImport", 72);
+}
+
 function resourceLimits(response: unknown, capability: string, version: number): WsImportLimits | undefined {
   if (!isRecord(response) || !isRecord(response.capabilities) || !isRecord(response.apiVersion)
     || response.apiVersion.major !== 1 || typeof response.apiVersion.minor !== "number" || response.apiVersion.minor < version) return;

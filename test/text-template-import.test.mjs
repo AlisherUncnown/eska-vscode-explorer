@@ -1,14 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { Connection } from '../out/connection.js';
 import { ExplorerError } from '../out/protocol.js';
 import { MetadataTree } from '../out/tree.js';
 import { TextTemplateEditor } from '../out/text-template-import.js';
-import { textTemplateImportLimits } from '../out/ws-import-protocol.js';
-import { createTreeProject } from './fixture.mjs';
+import { htmlTemplateImportLimits, textTemplateImportLimits } from '../out/ws-import-protocol.js';
+import { createTreeProject, descriptor as sourceDescriptor } from './fixture.mjs';
 import { deferCleanup } from './cleanup.mjs';
 
 const original = Buffer.from('\ufeffСтрока\r\nВторая\nТретья');
@@ -48,7 +48,8 @@ test("tree sends only one text-template apply even if an invalidation was observ
 
 function host(tree, project, selected, limits, mode, options = {}) {
   const calls = [], reviews = [], errors = [], infos = [];
-  let inputDialogs = 0;
+  let inputDialogs = 0, reviewHtml;
+  const pageChoices = [];
   let receive, close, reviewed = false;
   const uri = fsPath => ({fsPath,scheme:'file'});
   const api = {
@@ -60,6 +61,7 @@ function host(tree, project, selected, limits, mode, options = {}) {
     ViewColumn: {Active:1},
     window: {
       showInputBox: async () => 'Памятка',
+      showQuickPick: async choices => { pageChoices.push(choices); return options.cancelPick ? undefined : options.page; },
       showOpenDialog: async () => { inputDialogs++; return [uri(selected)]; },
       showErrorMessage: async msg => errors.push(msg),
       showInformationMessage: async msg => infos.push(msg),
@@ -67,6 +69,7 @@ function host(tree, project, selected, limits, mode, options = {}) {
         onDidDispose: fn => {close=fn; return {dispose(){}};},
         dispose: () => close(),
         webview: {
+          set html(value) { reviewHtml = value; },
           onDidReceiveMessage: fn => {receive=fn; queueMicrotask(() => receive({type:'ready'})); return {dispose(){}};},
           postMessage: async value => {
             reviews.push(value);
@@ -92,7 +95,7 @@ function host(tree, project, selected, limits, mode, options = {}) {
     if (options.loseReply && method.endsWith('Apply')) throw new ExplorerError('timeout');
     return result;
   }};
-  return {calls,reviews,errors,infos, get inputDialogs() { return inputDialogs; },
+  return {calls,reviews,errors,infos,pageChoices, get reviewHtml() { return reviewHtml; }, get inputDialogs() { return inputDialogs; },
     stale: () => editor.stale(), run:(kind = mode) => {
       reviewed = false;
       return editor.run(observe,entry,kind,limits,()=>true,'ru-RU');
@@ -240,3 +243,86 @@ for (const version of ['2.20','2.22']) {
     assert.match(restore.infos.at(-1),/нет сохранённой замены/);
   });
 }
+
+test('HTML commands require API 1.72 and negotiated limits', () => {
+  const hello = minor => ({apiVersion:{major:1,minor}, capabilities:{htmlTemplateImport:{maxBytes:4_194_304,chunkBytes:131_072}}});
+  assert.equal(htmlTemplateImportLimits(hello(71)), undefined);
+  assert.deepEqual(htmlTemplateImportLimits(hello(72)),{maxBytes:4_194_304,chunkBytes:131_072});
+});
+
+test('Explorer chooses a declared HTML page and previews source with the real Rust backend',{skip:!executable},async t => {
+  const root = await mkdtemp(join(tmpdir(),'eska-html-template-'));
+  deferCleanup(t,()=>rm(root,{recursive:true,force:true}));
+  const {source,module} = await createTreeProject(root);
+  const configuration = join(source,'Configuration.xml');
+  await writeFile(configuration,(await readFile(configuration,'utf8')).replace('<ChildObjects>','<ChildObjects><CommonTemplate>Памятка</CommonTemplate>'));
+  const descriptor = join(source,'CommonTemplates','Памятка.xml');
+  const pages = join(source,'CommonTemplates','Памятка','Ext','Template');
+  const manifest = join(pages,'..','Template.xml');
+  const en = join(pages,'en.html'), ru = join(pages,'ru.html');
+  await mkdir(pages,{recursive:true});
+  await writeFile(descriptor,sourceDescriptor('CommonTemplate','Памятка','','<TemplateType>HTMLDocument</TemplateType>'));
+  const manifestBytes = Buffer.from('\ufeff<Help xmlns="http://v8.1c.ru/8.3/xcf/extrnprops" version="2.20"><Page>ru</Page><Page>en</Page></Help>');
+  await writeFile(manifest,manifestBytes);
+  const russian = Buffer.from('\ufeff<p>Русская версия</p>\r\n');
+  await writeFile(ru,russian);
+  const prefix = '<img src="data:image/png;base64,' + 'A'.repeat(32000) + '">\r\n';
+  const original = Buffer.from('\ufeff' + prefix + '<p>Английская версия до</p>');
+  const changed = Buffer.from(prefix + '<p>Английская версия после</p><script>NEVER_EXECUTE_CANARY</script>');
+  await writeFile(en,original);
+  const savedOwner = await readFile(descriptor), savedModule = await readFile(module);
+
+  const connection = new Connection('test',()=>{},()=>{});
+  deferCleanup(t,()=>connection.dispose());
+  await connection.connect({executable,path:root,locale:'ru-RU',name:'html-template'});
+  const state = connection.state;
+  assert.equal(state.kind,'ready');
+  assert.equal(state.htmlTemplateImport.maxBytes,4_194_304);
+  const tree = new MetadataTree(connection,state.session,()=>{},()=>{});
+  deferCleanup(t,()=>tree.dispose());
+  const project = tree.projects[0], selected = join(root,'Текст.html');
+
+  await writeFile(selected,changed);
+  const cancelledPick = host(tree,project,selected,state.htmlTemplateImport,'html',{cancelPick:true});
+  await cancelledPick.run();
+  assert.deepEqual(cancelledPick.pageChoices,[['ru','en']]);
+  assert.equal(cancelledPick.inputDialogs,0);
+  assert.deepEqual(cancelledPick.calls,['metadata/commonHtmlTemplate']);
+  for (const options of [{cancel:true},{dirtyAfterReview:manifest},{changeFile:true}]) {
+    await writeFile(selected,changed);
+    const rejected = host(tree,project,selected,state.htmlTemplateImport,'html',{page:'en',...options});
+    await rejected.run();
+    assert.equal(rejected.calls.filter(m=>m.endsWith('Apply')).length,0);
+    assert.deepEqual(await readFile(en),original);
+    assert.equal(rejected.errors.length,options.cancel ? 0 : 1);
+  }
+
+  await writeFile(selected,changed);
+  const shiftedManifest = Buffer.concat([manifestBytes,Buffer.from('\n')]);
+  const stale = host(tree,project,selected,state.htmlTemplateImport,'html',{
+    page:'en',afterReview:()=>writeFile(manifest,shiftedManifest),
+  });
+  await stale.run();
+  assert.equal(stale.calls.filter(m=>m.endsWith('Apply')).length,1);
+  assert.match(stale.errors.at(-1),/изменился/);
+  assert.deepEqual(await readFile(en),original);
+  assert.deepEqual(await readFile(manifest),shiftedManifest);
+  await writeFile(manifest,manifestBytes);
+
+  const done = host(tree,project,selected,state.htmlTemplateImport,'html',{page:'en',unrelated:module});
+  await done.run();
+  assert.deepEqual(done.pageChoices,[['ru','en']]);
+  assert.deepEqual(done.errors,[]);
+  assert.equal(done.calls.filter(m=>m.endsWith('Apply')).length,1);
+  assert.match(done.infos[0],/заменена: en/);
+  assert.match(done.reviews[0].detail,/Язык страницы: en[\s\S]+Template[\/\\]en\.html/);
+  assert.match(done.reviews[0].detail,/Английская версия после/);
+  assert.match(done.reviews[0].detail,/NEVER_EXECUTE_CANARY/);
+  assert.doesNotMatch(done.reviewHtml,/NEVER_EXECUTE_CANARY/);
+  assert.match(done.reviewHtml,/changes.textContent=value.detail/);
+  assert.deepEqual(await readFile(en),changed);
+  assert.deepEqual(await readFile(ru),russian);
+  assert.deepEqual(await readFile(manifest),manifestBytes);
+  assert.deepEqual(await readFile(descriptor),savedOwner);
+  assert.deepEqual(await readFile(module),savedModule);
+});
