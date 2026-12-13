@@ -1418,3 +1418,47 @@ test('Explorer creates and edits a palette color through Rust with exact Undo', 
   await tree.request(project,'metadata/undoProperty',{objectId,snapshot:editingSchema(changed.editing).snapshot,direction:'undo'});
   assert.equal(await readFile(path,'utf8'),before);
 });
+
+test('Explorer creates a 2.22 queue and both child kinds, then edits and undoes a queue flag', {skip:!executable}, async t => {
+  const root = await fixture(t), {source} = await createTreeProject(root);
+  const cfg = join(source,'Configuration.xml');
+  await writeFile(cfg,(await readFile(cfg,'utf8')).replace('2.20','2.22'));
+  const conn = new Connection('test',()=>{},()=>{});
+  deferCleanup(t,()=>conn.dispose());
+  await conn.connect({executable,path:root,locale:'ru-RU',name:'queue'});
+  assert.equal(conn.state.kind,'ready');
+  const tree = new MetadataTree(conn,conn.state.session,()=>{},()=>{});
+  deferCleanup(t,()=>tree.dispose());
+  const project = tree.projects[0], owner = project.info.root.objectId;
+  const rootEntry = {project,node:{id:{kind:'object',objectId:owner},metadataKind:'configuration',label:{kind:'name',text:'Тест'}}};
+  const discover = objectSchema(await tree.request(project,'metadata/objectSchema',{parent:null,kind:'Queue'}),null,'Queue');
+  assert.equal(discover.kindOptions.find(item=>item.key==='queue').caption['ru-RU'],'Очередь');
+  async function make(entry,key,name) {
+    const run = harness(root,{tree,entry,operation:'create',inputs:[name],
+      pick(items){return items.find(item=>item.metadata?.key===key) ?? items[0];}});
+    deferCleanup(t,()=>run.ui.dispose());
+    return (await run.run())?.objectId;
+  }
+  const objectId = await make(rootEntry,'queue','Уведомления');
+  assert.equal(objectId,'queue:Уведомления');
+  const schema = objectSchema(await tree.request(project,'metadata/objectSchema',{parent:objectId}),objectId);
+  assert.deepEqual(schema.kindOptions.map(kind=>kind.key),['dimension','attribute']);
+  for (const [key,name] of [['dimension','Поток'],['attribute','Письмо']]) {
+    const collection = {project,node:{id:{kind:'collection',owner:objectId,collection:{kind:'metadata',metadataKind:key}},
+      parent:{kind:'object',objectId},label:{kind:'name',text:key}}};
+    assert.equal(await make(collection,key,name),objectId+'/'+key+':'+name);
+  }
+  const path=join(source,'Queues','Уведомления.xml'), before=await readFile(path,'utf8');
+  assert.match(before,/QueueMessage\.Уведомления/);
+  assert.match(before,/QueueManager\.Уведомления/);
+  const editing=editingSchema(await tree.request(project,'metadata/propertyEditing',{objectId}));
+  const flag=editing.fields.find(field=>field.path[0]?.key.name==='AutoProcessing');
+  assert.equal(flag.schema.kind,'boolean');
+  const request={objectId,snapshot:editing.snapshot,path:flag.path,change:{kind:'text',value:'false'}};
+  await tree.request(project,'metadata/previewProperty',request);
+  assert.equal(await readFile(path,'utf8'),before);
+  const result=await tree.request(project,'metadata/updateProperty',request);
+  assert.equal(await readFile(path,'utf8'),before.replace('<AutoProcessing>true','<AutoProcessing>false'));
+  await tree.request(project,'metadata/undoProperty',{objectId,snapshot:editingSchema(result.editing).snapshot,direction:'undo'});
+  assert.equal(await readFile(path,'utf8'),before);
+});

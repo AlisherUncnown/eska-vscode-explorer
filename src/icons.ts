@@ -61,6 +61,7 @@ export const metadataIcons: Readonly<Record<string, string>> = {
   "style": "palette",
   "style-item": "palette",
   "palette-color": "palette-color",
+  "queue": "queue",
   "subsystem": "folder",
   "task": "check",
   "web-service": "service",
