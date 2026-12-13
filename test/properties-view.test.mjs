@@ -713,10 +713,14 @@ test('predefined item move uses backend destinations, previews once and cancels 
   await accepted.pending;
 });
 
-test('calculation base review previews only the base list and uses the observed dependency snapshot', async t => {
+for (const [domain, title, detail] of [
+  ['PredefinedCalculationBase', /базовые виды расчёта/i, /Ведущие и вытесняющие виды не изменятся/],
+  ['PredefinedCalculationLeading', /ведущие виды расчёта/i, /Другие списки связей не изменятся/],
+  ['PredefinedCalculationDisplaced', /виды, вытесняющие/i, /Другие списки связей не изменятся/],
+]) test(`calculation review previews only the selected list and uses the dependency snapshot: ${domain}`, async t => {
   const f=fixture(t), schema={...editable(''),contextSnapshot:'c'.repeat(64)};
-  const salary='ChartOfCalculationTypes.Main.Salary', outside='ChartOfCalculationTypes.Additional.Salary';
-  schema.fields[0].schema={kind:'references',domain:'PredefinedCalculationBase',values:[salary]};
+  const salary='ChartOfCalculationTypes.Main.Salary', outside=domain==='PredefinedCalculationDisplaced' ? 'ChartOfCalculationTypes.Main.Additional' : 'ChartOfCalculationTypes.Additional.Salary';
+  schema.fields[0].schema={kind:'references',domain,values:[salary]};
   const tab=await openEditable(f,schema);
   const choices=[{value:salary,caption:{'ru-RU':'Основные › Оклад'}},{value:outside,caption:{'ru-RU':'Дополнительные › Оклад'}}];
   f.vscode.window.showQuickPick=async (items, options) => {
@@ -725,10 +729,10 @@ test('calculation base review previews only the base list and uses the observed 
     return [items[1],items[0]];
   };
   let confirm=false;
-  f.vscode.window.showWarningMessage=async (title, options, apply) => {
-    assert.match(title,/базовые виды расчёта/i);
+  f.vscode.window.showWarningMessage=async (dialogTitle, options, apply) => {
+    assert.match(dialogTitle,title);
     assert.match(options.detail,/После изменения:\n1\. Основные › Оклад\n2\. Дополнительные › Оклад/);
-    assert.match(options.detail,/Ведущие и вытесняющие виды не изменятся/);
+    assert.match(options.detail,detail);
     return confirm ? apply : undefined;
   };
   const pick=async()=> {

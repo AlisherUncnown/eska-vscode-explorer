@@ -1284,3 +1284,51 @@ test('Explorer real backend changes only the declared base and restores XML thro
   await tree.request(project,'metadata/undoProperty',{objectId,snapshot:applied.snapshot,direction:'undo'});
   assert.equal(await readFile(path,'utf8'),original);
 });
+
+test('Explorer real backend edits leading across plans and displacement within the selected plan', {skip:!executable}, async t => {
+  const root=await fixture(t), {source}=await createTreeProject(root);
+  const configuration=join(source,'Configuration.xml');
+  await writeFile(configuration,(await readFile(configuration,'utf8')).replace('</ChildObjects>',
+    '<ChartOfCalculationTypes>Основные</ChartOfCalculationTypes><ChartOfCalculationTypes>Дополнительные</ChartOfCalculationTypes></ChildObjects>'));
+  const ns='http://v8.1c.ru/8.3/xcf/predef';
+  const header=`\ufeff<PredefinedData xmlns="${ns}" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="CalculationTypePredefinedItems" version="2.22">\r\n`;
+  const item=(id,name)=>`<Item id="aaaaaaaa-1000-4000-8000-00000000000${id}"><Name>${name}</Name></Item>`;
+  const original=header+item(1,'Оклад')+item(2,'Отпуск')+'</PredefinedData>';
+  for (const [name,text,props] of [
+    ['Основные',original,'<DependenceOnCalculationTypes>DontUse</DependenceOnCalculationTypes><ActionPeriodUse>true</ActionPeriodUse>'],
+    ['Дополнительные',header+item(3,'Больничный')+'</PredefinedData>',''],
+  ]) {
+    const directory=join(source,'ChartsOfCalculationTypes',name,'Ext');
+    await mkdir(directory,{recursive:true});
+    await writeFile(join(directory,'Predefined.xml'),text);
+    await writeFile(join(source,'ChartsOfCalculationTypes',name+'.xml'),metadataDescriptor('ChartOfCalculationTypes',name,'',props).replace('version="2.20"','version="2.22"'));
+  }
+  const connection=new Connection('test',()=>{},()=>{});
+  deferCleanup(t,()=>connection.dispose());
+  await connection.connect({executable,path:root,locale:'ru-RU',name:'calculation-linked-membership'});
+  assert.equal(connection.state.kind,'ready');
+  const tree=new MetadataTree(connection,connection.state.session,()=>{},()=>{});
+  deferCleanup(t,()=>tree.dispose());
+  const project=tree.projects[0], objectId='chart-of-calculation-types:Основные/predefined-item:Оклад';
+  const path=join(source,'ChartsOfCalculationTypes','Основные','Ext','Predefined.xml');
+  const related=join(source,'ChartsOfCalculationTypes','Дополнительные','Ext','Predefined.xml');
+  const remote='ChartOfCalculationTypes.Дополнительные.Больничный', local='ChartOfCalculationTypes.Основные.Отпуск';
+  for (const [tag,domain,values,selected] of [
+    ['Leading','PredefinedCalculationLeading',[remote,local],remote],
+    ['Displaced','PredefinedCalculationDisplaced',[local],local],
+  ]) {
+    const schema=editingSchema(await tree.request(project,'metadata/propertyEditing',{objectId}));
+    assert.ok(!schema.fields.some(item=>item.schema.domain==='PredefinedCalculationBase'));
+    const field=schema.fields.find(item=>item.schema.domain===domain);
+    assert.ok(field);
+    const {choices}=await tree.request(project,'metadata/propertyReferenceChoices',{objectId,path:field.path});
+    assert.deepEqual(choices.map(choice=>choice.value),values);
+    const result=await tree.request(project,'metadata/updateProperty',{objectId,path:field.path,snapshot:schema.snapshot,
+      contextSnapshot:schema.contextSnapshot,change:{kind:'references',values:[selected]}});
+    const after=editingSchema(result.editing);
+    assert.equal(await readFile(path,'utf8'),original.replace('</Item>',`<${tag} xmlns="${ns}"><CalculationType xmlns="${ns}">${selected}</CalculationType></${tag}></Item>`));
+    assert.equal(await readFile(related,'utf8'),header+item(3,'Больничный')+'</PredefinedData>');
+    await tree.request(project,'metadata/undoProperty',{objectId,snapshot:after.snapshot,direction:'undo'});
+    assert.equal(await readFile(path,'utf8'),original);
+  }
+});
