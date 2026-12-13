@@ -330,7 +330,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
         || entry.project.info.type !== "configuration" || !tree.projects.includes(entry.project)) return;
       return this.pictureImportEditor.run(tree, entry, state.pictureImport, () => this.tree === tree && !this.disposed, this.treeLanguage);
     }));
-    for (const mode of ["create", "replace"] as const) {
+    for (const mode of ["create", "replace", "restore"] as const) {
       this.disposables.push(vscode.commands.registerCommand(`eska.explorer.${mode}TextTemplate`, (selected?: Element) => {
         const tree = this.tree, state = this.connection.state, entry = selected ?? this.view.selection[0];
         if (!tree || state.kind !== "ready" || !state.textTemplateImport || !entry || !("node" in entry)

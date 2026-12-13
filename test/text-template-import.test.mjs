@@ -48,6 +48,7 @@ test("tree sends only one text-template apply even if an invalidation was observ
 
 function host(tree, project, selected, limits, mode, options = {}) {
   const calls = [], reviews = [], errors = [], infos = [];
+  let inputDialogs = 0;
   let receive, close, reviewed = false;
   const uri = fsPath => ({fsPath,scheme:'file'});
   const api = {
@@ -59,7 +60,7 @@ function host(tree, project, selected, limits, mode, options = {}) {
     ViewColumn: {Active:1},
     window: {
       showInputBox: async () => 'Памятка',
-      showOpenDialog: async () => [uri(selected)],
+      showOpenDialog: async () => { inputDialogs++; return [uri(selected)]; },
       showErrorMessage: async msg => errors.push(msg),
       showInformationMessage: async msg => infos.push(msg),
       createWebviewPanel: () => ({
@@ -71,6 +72,7 @@ function host(tree, project, selected, limits, mode, options = {}) {
             reviews.push(value);
             reviewed = true;
             if (options.changeFile) await writeFile(selected, Buffer.from('Другое содержимое'));
+            if (options.afterReview) await options.afterReview();
             queueMicrotask(() => receive({type: options.cancel ? 'cancel' : 'accept'}));
             return true;
           },
@@ -84,8 +86,17 @@ function host(tree, project, selected, limits, mode, options = {}) {
     node: mode === 'create' ? {id:{kind:'object',objectId:'configuration:Тест'},parent:null,metadataKind:'configuration'}
       : {id:{kind:'object',objectId:'common-template:Памятка'},parent:{kind:'object',objectId:'configuration:Тест'},metadataKind:'common-template'},
   };
-  const observe = {request: (p, method, args) => {calls.push(method); return tree.request(p,method,args);}};
-  return {calls,reviews,errors,infos,run:() => editor.run(observe,entry,mode,limits,()=>true,'ru-RU')};
+  const observe = {request: async (p, method, args) => {
+    calls.push(method);
+    const result = await tree.request(p,method,args);
+    if (options.loseReply && method.endsWith('Apply')) throw new ExplorerError('timeout');
+    return result;
+  }};
+  return {calls,reviews,errors,infos, get inputDialogs() { return inputDialogs; },
+    stale: () => editor.stale(), run:(kind = mode) => {
+      reviewed = false;
+      return editor.run(observe,entry,kind,limits,()=>true,'ru-RU');
+    }};
 }
 
 const executable = process.env.ESKA_TEST_BINARY;
@@ -149,5 +160,83 @@ for (const version of ['2.20','2.22']) {
     assert.equal(identical.reviews.length,0);
     assert.equal(identical.calls.filter(m=>m.endsWith('Apply')).length,0);
     assert.match(identical.infos[0],/уже совпадают/);
+
+    const options = {unrelated: module};
+    const restore = host(tree,project,selected,limits,'replace',options);
+    const applies = () => restore.calls.filter(method => method.endsWith('Apply')).length;
+    await writeFile(selected,withFinal);
+    await restore.run();
+    assert.deepEqual(await readFile(body),withFinal);
+    assert.equal(applies(),1);
+    options.cancel = true;
+    await restore.run('restore');
+    assert.equal(applies(),1);
+    assert.deepEqual(await readFile(body),withFinal);
+    options.cancel = false;
+    options.dirtyAfterReview = body;
+    await restore.run('restore');
+    assert.equal(applies(),1);
+    assert.match(restore.errors.at(-1),/Сохрани исходники/);
+    delete options.dirtyAfterReview;
+    await restore.run('restore');
+    assert.equal(applies(),2);
+    assert.equal(restore.inputDialogs,1);
+    assert.match(restore.reviews.at(-1).detail,/BOM: нет[\s\S]+BOM: есть/);
+    assert.equal(restore.reviews.at(-1).accept,'Восстановить');
+    assert.match(restore.infos.at(-1),/восстановлено/);
+    assert.deepEqual(await readFile(body),original);
+    assert.deepEqual(await readFile(module),originalModule);
+    assert.deepEqual(await readFile(descriptor),owner);
+    assert.deepEqual(await readFile(configuration),registered);
+    await restore.run('restore');
+    assert.equal(applies(),2);
+    assert.match(restore.infos.at(-1),/нет сохранённой замены/);
+
+    // An external source change before Restore must not be overwritten.
+    await restore.run();
+    const external = Buffer.from('Чужая правка');
+    await writeFile(body,external);
+    await restore.run('restore');
+    assert.equal(applies(),3);
+    assert.match(restore.errors.at(-1),/изменились после замены/);
+    assert.deepEqual(await readFile(body),external);
+    await restore.run('restore');
+    assert.match(restore.infos.at(-1),/нет сохранённой замены/);
+
+    // An edit to the descriptor after Restore preview must be caught by Rust.
+    await restore.run();
+    const changedOwner = Buffer.concat([owner,Buffer.from('\n')]);
+    options.afterReview = () => writeFile(descriptor,changedOwner);
+    await restore.run('restore');
+    assert.equal(applies(),5);
+    assert.match(restore.errors.at(-1),/изменился/);
+    assert.deepEqual(await readFile(body),withFinal);
+    assert.deepEqual(await readFile(descriptor),changedOwner);
+    delete options.afterReview;
+    await restore.run('restore');
+    assert.equal(applies(),5);
+    assert.match(restore.infos.at(-1),/нет сохранённой замены/);
+
+    await writeFile(selected,original);
+    await restore.run();
+    assert.equal(applies(),6);
+    restore.stale();
+    await restore.run('restore');
+    assert.equal(applies(),6);
+    assert.match(restore.infos.at(-1),/нет сохранённой замены/);
+    assert.deepEqual(await readFile(body),original);
+
+    // The backend committed Restore, but Explorer never received confirmation.
+    await writeFile(selected,withFinal);
+    await restore.run();
+    options.loseReply = true;
+    await restore.run('restore');
+    assert.equal(applies(),8);
+    assert.deepEqual(await readFile(body),original);
+    assert.match(restore.errors.at(-1),/Запись не подтверждена/);
+    delete options.loseReply;
+    await restore.run('restore');
+    assert.equal(applies(),8);
+    assert.match(restore.infos.at(-1),/нет сохранённой замены/);
   });
 }

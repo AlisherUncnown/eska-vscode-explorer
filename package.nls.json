@@ -1,6 +1,7 @@
 {
   "createTextTemplate": "Create common text template from file",
   "replaceTextTemplate": "Replace common text template contents",
+  "restoreTextTemplate": "Restore previous text template contents",
   "importCommonPicture": "Import PNG into common picture",
   "importWsdl": "Replace WS reference contract",
   "editXdto": "Edit XDTO types and elements",

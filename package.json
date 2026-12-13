@@ -494,6 +494,12 @@
         "enablement": "isWorkspaceTrusted"
       },
       {
+        "command": "eska.explorer.restoreTextTemplate",
+        "title": "%restoreTextTemplate%",
+        "category": "ESKA",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
         "command": "eska.explorer.importCommonPicture",
         "title": "%importCommonPicture%",
         "category": "ESKA",
@@ -847,6 +853,11 @@
           "group": "eskaMetadata@6"
         },
         {
+          "command": "eska.explorer.restoreTextTemplate",
+          "when": "view == eska.explorer.projects && viewItem =~ /^eskaMetadata(Creatable|Parent)?(File)?TextTemplate$/ && isWorkspaceTrusted",
+          "group": "eskaMetadata@7"
+        },
+        {
           "command": "eska.explorer.importCommonPicture",
           "when": "view == eska.explorer.projects && viewItem =~ /^eskaMetadata(Creatable|Parent)?(File)?Png$/ && isWorkspaceTrusted",
           "group": "eskaMetadata@6"
@@ -969,6 +980,10 @@
         },
         {
           "command": "eska.explorer.replaceTextTemplate",
+          "when": "false"
+        },
+        {
+          "command": "eska.explorer.restoreTextTemplate",
           "when": "false"
         },
         {
