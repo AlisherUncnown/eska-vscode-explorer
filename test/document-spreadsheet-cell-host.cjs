@@ -13,10 +13,10 @@ async function waitFor(get) {
   }
   throw new Error("Document spreadsheet test did not become ready");
 }
-async function find(explorer) {
+async function find(explorer, objectId = id) {
   let queue = await explorer.getChildren();
   for (let i = 0; i < 8 && queue.length; i++) {
-    const found = queue.find(entry => entry.node?.id.objectId === id);
+    const found = queue.find(entry => entry.node?.id.objectId === objectId);
     if (found) return found;
     queue = (await Promise.all(queue.map(entry => explorer.getChildren(entry)))).flat();
   }
@@ -80,5 +80,48 @@ exports.run = async () => {
     ? body.replace(">До<", ">После &amp; &lt;проба&gt;<") : body);
   for (const [file, text] of [[config, configXml], [owner, ownerXml], [descriptor, templateXml]])
     assert.equal(await fs.readFile(file, "utf8"), text);
-  await fs.writeFile(path.join(root, "host-result.json"), JSON.stringify({ passed: true, supported, version, editor: vscode.version }));
+  const creationSource = process.env.ESKA_HOST_SPREADSHEET_CREATE_SOURCE;
+  if (creationSource) {
+    assert.equal(version, "2.22");
+    const selected = path.join(root, "selected-spreadsheet.xml");
+    const sourceBytes = await fs.readFile(creationSource);
+    await fs.writeFile(selected, sourceBytes);
+    const doc = await waitFor(() => find(explorer, "document:Письмо"));
+    const configuration = (await explorer.getChildren()).find(node => node.node && !node.node.parent);
+    assert.ok(configuration);
+    const importer = explorer.textTemplateEditor;
+    const importerApi = importer.api, originalReview = importer.review.show;
+    const createdFiles = [
+      path.join(source, "CommonTemplates/НовыйОбщий/Ext/Template.xml"),
+      path.join(source, "Documents/Письмо/Templates/НовыйВложенный/Ext/Template.xml"),
+    ];
+    let name = "НовыйОбщий", reviewed = 0;
+    importer.api = { workspace: vscode.workspace, Uri: vscode.Uri, window: {
+      showInputBox: async () => name, showOpenDialog: async () => [vscode.Uri.file(selected)],
+      showInformationMessage: async () => {}, showErrorMessage: async message => errors.push(message),
+    } };
+    importer.review.show = async (_title, detail) => {
+      const expected = name === "НовыйОбщий" ? createdFiles[0] : createdFiles[1];
+      assert.match(detail, new RegExp(name));
+      await assert.rejects(fs.access(expected), { code: "ENOENT" });
+      reviewed++;
+      return true;
+    };
+    try {
+      await vscode.commands.executeCommand("eska.explorer.createSpreadsheetTemplate", configuration);
+      name = "НовыйВложенный";
+      await vscode.commands.executeCommand("eska.explorer.createDocumentSpreadsheetTemplate", doc);
+    } finally { importer.api = importerApi; importer.review.show = originalReview; }
+    assert.deepEqual(errors, []);
+    assert.equal(reviewed, 2);
+    for (const file of createdFiles) {
+      assert.deepEqual(await fs.readFile(file), sourceBytes);
+      const xml = await fs.readFile(path.join(path.dirname(path.dirname(file)) + ".xml"), "utf8");
+      assert.match(xml, /version="2[.]22">/);
+      assert.match(xml, /<TemplateType>SpreadsheetDocument<\/TemplateType>/);
+    }
+    assert.equal(await fs.readFile(descriptor, "utf8"), templateXml);
+    assert.equal(await fs.readFile(payload, "utf8"), body.replace(">До<", ">После &amp; &lt;проба&gt;<"));
+  }
+  await fs.writeFile(path.join(root, "host-result.json"), JSON.stringify({ passed: true, supported, version, creation: !!creationSource, editor: vscode.version }));
 };
