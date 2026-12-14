@@ -10,7 +10,7 @@ import type { WsImportLimits } from "./ws-import-protocol.js";
 
 type Language = "ru-RU" | "en-US";
 type T = (ru: string, en: string) => string;
-type Mode = "create" | "replace" | "restore" | "html" | "htmlCreate";
+type Mode = "create" | "replace" | "restore" | "html" | "htmlCreate" | "binary" | "binaryCreate" | "spreadsheet" | "spreadsheetCreate" | "documentSpreadsheet" | "documentSpreadsheetCreate";
 type Receipt = { projectId: string; objectId: string; snapshot: string; bytes: Buffer };
 const hash = (value: unknown): value is string => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 const count = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
@@ -32,6 +32,12 @@ function templateFacts(value: unknown, bytes: Buffer, t: T): string {
   ].join("\n");
 }
 
+function binaryFacts(value: unknown, bytes: Buffer, t: T): string {
+  if (!isRecord(value) || value.byteLength !== bytes.length || value.sha256 !== resourceDigest(bytes))
+    throw new ExplorerError("protocolInvalid");
+  return t("Байты: ", "Bytes: ") + value.byteLength + "\nSHA-256: " + value.sha256;
+}
+
 export class TextTemplateEditor {
   private active = false;
   private revision = 0;
@@ -47,14 +53,22 @@ export class TextTemplateEditor {
 
   async run(tree: MetadataTree, entry: TreeEntry, mode: Mode, limits: WsImportLimits, current: () => boolean, language: Language): Promise<void> {
     const node = entry.node;
-    const creating = mode === "create" || mode === "htmlCreate";
+    const creatingDocument = mode === "documentSpreadsheetCreate";
+    const creatingSpreadsheet = mode === "spreadsheetCreate" || creatingDocument;
+    const creating = creatingSpreadsheet || mode === "create" || mode === "htmlCreate" || mode === "binaryCreate";
+    const documentSpreadsheet = mode === "documentSpreadsheet" || creatingDocument;
     if (this.active || !this.api.workspace.isTrusted || entry.project.info.type !== "configuration" || node.id.kind !== "object"
-      || (creating ? node.parent !== null : node.metadataKind !== "common-template")) return;
+      || (creatingDocument ? node.metadataKind !== "document" || !/^document:[^/]+$/.test(node.id.objectId)
+        : creating ? node.parent !== null : node.metadataKind !== (documentSpreadsheet ? "template" : "common-template"))
+      || (mode === "documentSpreadsheet" && !/^document:[^/]+\/template:[^/]+$/.test(node.id.objectId))) return;
     this.active = true;
     const t: T = (ru, en) => language === "ru-RU" ? ru : en;
     const revision = this.revision, root = entry.project.info.sourcePath;
     const html = mode === "html" || mode === "htmlCreate";
-    const title = mode === "htmlCreate" ? t("Создать общий HTML-макет", "Create common HTML template") : html ? t("Заменить страницу HTML-макета", "Replace HTML template page") : mode === "create" ? t("Создать общий текстовый макет", "Create common text template")
+    const binary = mode === "binary" || mode === "binaryCreate";
+    const spreadsheet = mode === "spreadsheet" || creatingSpreadsheet || documentSpreadsheet;
+    const facts = binary ? binaryFacts : templateFacts;
+    const title = creatingDocument ? t("Создать табличный макет документа", "Create a document spreadsheet template") : creatingSpreadsheet ? t("Создать общий табличный макет", "Create a common spreadsheet template") : spreadsheet ? t("Заменить XML табличного макета", "Replace spreadsheet template XML") : mode === "binaryCreate" ? t("Создать общий двоичный макет", "Create common binary template") : binary ? t("Заменить содержимое двоичного макета", "Replace binary template contents") : mode === "htmlCreate" ? t("Создать общий HTML-макет", "Create common HTML template") : html ? t("Заменить страницу HTML-макета", "Replace HTML template page") : mode === "create" ? t("Создать общий текстовый макет", "Create common text template")
       : mode === "restore" ? t("Восстановить содержимое текстового макета", "Restore text template contents")
       : t("Заменить содержимое текстового макета", "Replace text template contents");
     const receipt = this.receipt?.projectId === entry.project.info.projectId && this.receipt.objectId === node.id.objectId
@@ -63,7 +77,7 @@ export class TextTemplateEditor {
       if (!current() || !this.api.workspace.isTrusted || this.revision !== revision) throw new ExplorerError("cancelled");
     };
     const request = (method: string, args: Record<string, unknown> = {}) => tree.request(entry.project, method, args);
-    const prefix = html ? "metadata/htmlTemplateImport" : "metadata/textTemplateImport";
+    const prefix = documentSpreadsheet ? "metadata/documentSpreadsheetTemplateImport" : spreadsheet ? "metadata/spreadsheetTemplateImport" : binary ? "metadata/binaryTemplateImport" : html ? "metadata/htmlTemplateImport" : "metadata/textTemplateImport";
     const upload = (action: string, args: Record<string, unknown>) => request(prefix + action, args);
     let paths: string[] = [], targets: string[] = [], listed: string[] = [];
     let uploadId: string | undefined, writing = false;
@@ -86,7 +100,7 @@ export class TextTemplateEditor {
         const name = (await this.api.window.showInputBox({ title, prompt: t("Имя макета в конфигурации 1С", "Template name in the 1C configuration"), ignoreFocusOut: true }))?.trim();
         check();
         if (!name) return;
-        destination = { name };
+        destination = creatingDocument ? { name, document: node.id.objectId } : { name };
         if (html) {
           const result = await request("metadata/htmlTemplateCreateLanguages");
           check();
@@ -109,7 +123,7 @@ export class TextTemplateEditor {
         }
       } else {
         const objectId = node.id.objectId;
-        const method = html ? "metadata/commonHtmlTemplate" : "metadata/commonTextTemplate";
+        const method = documentSpreadsheet ? "metadata/documentSpreadsheetTemplate" : spreadsheet ? "metadata/commonSpreadsheetTemplate" : binary ? "metadata/commonBinaryTemplate" : html ? "metadata/commonHtmlTemplate" : "metadata/commonTextTemplate";
         if (html) {
           const { languages } = await request(method, { objectId });
           check();
@@ -127,7 +141,7 @@ export class TextTemplateEditor {
         check();
         if (html && model.language !== pageLanguage) throw new ExplorerError("protocolInvalid");
         if (!hash(model.snapshot) || typeof model.writable !== "boolean" || !Array.isArray(model.paths)
-          || model.paths.length !== (html ? 4 : 3) || !model.paths.every(isWirePath)) throw new ExplorerError("protocolInvalid");
+          || model.paths.length !== (html || documentSpreadsheet ? 4 : 3) || !model.paths.every(isWirePath)) throw new ExplorerError("protocolInvalid");
         if (mode === "restore" && receipt && model.snapshot !== receipt.snapshot) {
           this.receipt = undefined;
           throw new ExplorerError("requestFailed", "template_restore_stale");
@@ -140,16 +154,16 @@ export class TextTemplateEditor {
         targets = [payload];
         await guard();
         old = await selectedBytes(payload, limits.maxBytes);
-        templateFacts(model.text, old, t);
+        facts(binary ? model.payload : model.text, old, t);
         destination = { objectId, snapshot: model.snapshot, ...(pageLanguage ? { language: pageLanguage } : {}) };
-        if (html) listed = [nativePath(payloadPath)];
+        if (html || binary || spreadsheet) listed = [nativePath(payloadPath)];
       }
       let candidate: Buffer, input: string | undefined;
       if (mode === "restore" && receipt) {
         candidate = receipt.bytes;
       } else {
-        const selected = (await this.api.window.showOpenDialog({ title, openLabel: html ? t("Выбрать HTML-файл", "Choose HTML file") : t("Выбрать текстовый файл", "Choose text file"),
-          canSelectFiles: true, canSelectFolders: false, canSelectMany: false, filters: { "UTF-8": html ? ["html", "htm"] : ["txt"] } }))?.[0];
+        const selected = (await this.api.window.showOpenDialog({ title, openLabel: binary ? t("Выбрать файл", "Choose file") : spreadsheet ? t("Выбрать XML табличного макета", "Choose spreadsheet template XML") : html ? t("Выбрать HTML-файл", "Choose HTML file") : t("Выбрать текстовый файл", "Choose text file"),
+          canSelectFiles: true, canSelectFolders: false, canSelectMany: false, ...(binary ? {} : { filters: { "UTF-8": html ? ["html", "htm"] : spreadsheet ? ["xml"] : ["txt"] } }) }))?.[0];
         check();
         if (!selected) return;
         if (selected.scheme !== "file") throw new ExplorerError("requestFailed", "resource_file");
@@ -171,31 +185,50 @@ export class TextTemplateEditor {
           || preview.paths.length !== (html ? 4 : 3) || !preview.paths.every(isWirePath)) throw new ExplorerError("protocolInvalid");
         paths = preview.paths.map(path => resolveSourcePath(root, path));
         targets = paths;
-        if (html) {
+        if (html || creatingDocument) {
           if (!Array.isArray(preview.inputs) || !preview.inputs.every(isWirePath)) throw new ExplorerError("protocolInvalid");
           paths = [...paths, ...preview.inputs.map(path => resolveSourcePath(root, path))];
         }
         listed = preview.paths.map(nativePath);
       } else if (preview.snapshot !== destination.snapshot || !hash(preview.resultSnapshot) || !old) throw new ExplorerError("protocolInvalid");
-      const summary = templateFacts(preview.after, candidate, t);
+      if ((spreadsheet) && !creating && (!Array.isArray(preview.paths)
+        || (preview.changed ? preview.paths.length !== 1 || preview.paths[0] !== listed[0] : preview.paths.length !== 0))) {
+        throw new ExplorerError("protocolInvalid");
+      }
+      const summary = facts(preview.after, candidate, t);
       if (!preview.changed) {
         if (!old || !old.equals(candidate)) throw new ExplorerError("protocolInvalid");
         void this.api.window.showInformationMessage(t("Байты макета уже совпадают с выбранным файлом.", "Template bytes already match the selected file."));
         return;
       }
       await guard(input);
-      const excerpts = textTemplateExcerpts(old, candidate);
-      const before = !old || !excerpts.before ? "" : [
-        versionSummary(t("До", "Before"), templateFacts(preview.before, old, t), excerpts.before, t), "",
-      ].join("\n\n");
+      let descriptions: string[];
+      if (binary) {
+        if (!creating && !old) throw new ExplorerError("protocolInvalid");
+        descriptions = [
+          t("Файл не распаковывается и не выполняется.", "The file is not unpacked or executed."),
+          "",
+          ...(old ? [t("До", "Before"), facts(preview.before, old, t), ""] : []),
+          t("После", "After"), summary,
+        ];
+      } else {
+        const excerpts = textTemplateExcerpts(old, candidate);
+        const before = !old || !excerpts.before ? "" : [
+          versionSummary(t("До", "Before"), facts(preview.before, old, t), excerpts.before, t), "",
+        ].join("\n\n");
+        descriptions = [before + versionSummary(t("После", "After"), summary, excerpts.after, t)];
+      }
       const detail = [
-        creating ? destination.name : destination.objectId,
+        creatingDocument ? `${destination.document} / ${destination.name}` : creating ? destination.name : destination.objectId,
         input ? basename(input) : t("Предыдущие байты из этой сессии", "Previous bytes from this session"),
+        ...(creatingDocument ? [t("Команда печати не создаётся.", "No print command is created.")] : []),
+        ...(creatingSpreadsheet ? [t("В новый макет записывается исходный XML без отрисовки или выполнения.", "The new template stores the original XML without rendering or execution.")]
+          : spreadsheet ? [t("Заменяется XML целиком. Табличный документ не открывается и не выполняется.", "This replaces the whole XML. It does not open or execute the spreadsheet.")] : []),
         ...(pageLanguage ? [t("Язык страницы: ", "Page language: ") + pageLanguage,
           t("Предпросмотр исходного HTML, без отрисовки.", "HTML source preview, without rendering.")] : []),
         ...listed,
         "",
-        before + versionSummary(t("После", "After"), summary, excerpts.after, t),
+        ...descriptions,
       ].join("\n");
       const action = creating ? t("Создать", "Create")
         : mode === "restore" ? t("Восстановить", "Restore") : t("Заменить", "Replace");
@@ -216,8 +249,13 @@ export class TextTemplateEditor {
         }
         void this.api.window.showInformationMessage(mode === "htmlCreate"
           ? t("Общий HTML-макет создан. Язык страницы: ", "Common HTML template created. Page language: ") + pageLanguage
+          : mode === "binaryCreate" ? t("Двоичный макет создан.", "Binary template created.")
           : mode === "create" ? t("Текстовый макет создан.", "Text template created.")
+          : binary ? t("Содержимое двоичного макета заменено.", "Binary template contents replaced.")
           : html ? t("Страница HTML-макета заменена: ", "HTML template page replaced: ") + pageLanguage
+          : creatingDocument ? t("Табличный макет документа создан.", "Document spreadsheet template created.")
+          : creatingSpreadsheet ? t("Общий табличный макет создан.", "Common spreadsheet template created.")
+          : spreadsheet ? t("XML табличного макета заменён.", "Spreadsheet template XML replaced.")
           : mode === "restore" ? t("Прежнее содержимое макета восстановлено.", "Previous template contents restored.")
           : t("Содержимое макета заменено. Предыдущую версию можно восстановить из меню макета.",
             "Template contents replaced. Restore the previous version from the template menu."));
@@ -226,11 +264,18 @@ export class TextTemplateEditor {
       if (problem instanceof ExplorerError && ["cancelled", "obsolete"].includes(problem.code) && !writing) return;
       const code = problem instanceof ExplorerError ? problem.domain ?? problem.code : undefined;
       const reason = problem instanceof ExplorerError && isRecord(problem.details) ? problem.details.reason : undefined;
-      const notice = reason === "unsupported_type" || reason === "unsupported_layout"
-        ? html ? t("Нужен общий HTML-макет с манифестом и объявленными страницами.",
+      const notice = reason === "invalid_spreadsheet_xml"
+        ? t("Нужен корректный XML SpreadsheetDocument без DTD.", "Use valid SpreadsheetDocument XML without a DTD.")
+        : reason === "unsupported_type" || reason === "unsupported_layout"
+        ? binary ? t("Нужен общий макет BinaryData с одним файлом содержимого.", "A common BinaryData template with a single payload is required.")
+          : documentSpreadsheet ? t("Нужен вложенный табличный макет документа с одним XML-файлом.", "A nested document spreadsheet with one XML file is required.")
+          : spreadsheet ? t("Нужен общий табличный макет с одним XML-файлом.", "A common spreadsheet template with one XML file is required.")
+          : html ? t("Нужен общий HTML-макет с манифестом и объявленными страницами.",
           "A common HTML template with a manifest and declared pages is required.")
           : t("Поддерживается общий текстовый макет с одним файлом содержимого.", "Only a common text template with a single payload is supported.")
-        : reason === "unsupported_version" ? html ? t("Для HTML нужна выгрузка XML 2.20.", "HTML requires an XML 2.20 export.")
+        : reason === "unsupported_version" ? binary ? t("Для двоичного макета нужна выгрузка XML 2.20.", "Binary templates require an XML 2.20 export.")
+          : spreadsheet ? t("Для табличного макета нужна выгрузка XML 2.20.", "Spreadsheet templates require an XML 2.20 export.")
+          : html ? t("Для HTML нужна выгрузка XML 2.20.", "HTML requires an XML 2.20 export.")
           : t("Нужна выгрузка XML 2.20 или 2.22.", "An XML 2.20 or 2.22 export is required.")
         : code === "template_no_languages" ? t("В конфигурации нет языка с подходящим кодом для HTML-макета.",
           "The configuration has no language with a supported code for an HTML template.")
@@ -239,6 +284,8 @@ export class TextTemplateEditor {
         : reason === "undeclared_language" ? t("Список языков изменился. Выбери страницу заново.", "The language list changed. Select a page again.")
         : code === "creation_collision" ? t("Макет с таким именем уже существует или его папка занята.", "A template with this name exists or its folder is occupied.")
         : code === "creation_invalid_name" ? t("Укажи допустимое имя объекта 1С.", "Enter a valid 1C object name.")
+        : binary && (reason === "invalid_binary_size" || code === "resource_empty" || code === "resource_size")
+          ? t("Выбери непустой файл размером до 4 МиБ.", "Choose a non-empty file up to 4 MiB.")
         : reason === "invalid_text" || code === "resource_empty" ? t("Нужен непустой текст UTF-8 без нулевых символов.", "Choose non-empty UTF-8 text without NUL characters.")
         : code === "resource_size" || reason === "too_large" ? t("Текстовый файл слишком большой.", "The text file exceeds the size limit.")
         : code === "template_dirty" ? t("Сохрани исходники и выбранный файл перед записью.", "Save the sources and selected file before applying.")
@@ -247,6 +294,7 @@ export class TextTemplateEditor {
           "The template sources changed after replacement. Restore did not write anything.")
         : code === "template_upload_stale" || code === "property_conflict" || code === "sourceChanged" ? t("Файл изменился. Повтори предпросмотр.", "A file has changed. Preview the operation again.")
         : writing ? t("Запись не подтверждена. Обнови дерево и проверь макет.", "Write not confirmed. Refresh the tree and check the template.")
+        : binary ? t("Не удалось подготовить двоичный макет.", "Could not prepare the binary template.")
         : html ? t("Не удалось подготовить страницу HTML-макета.", "Could not prepare the HTML template page.")
           : t("Не удалось подготовить текстовый макет.", "Could not prepare the text template.");
       if (current()) void this.api.window.showErrorMessage(notice);
