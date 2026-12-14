@@ -10,7 +10,7 @@ import type { WsImportLimits } from "./ws-import-protocol.js";
 
 type Language = "ru-RU" | "en-US";
 type T = (ru: string, en: string) => string;
-type Mode = "create" | "replace" | "restore" | "html" | "htmlCreate" | "binary" | "binaryCreate" | "spreadsheet" | "spreadsheetCreate" | "documentSpreadsheet" | "documentSpreadsheetCreate";
+type Mode = "create" | "replace" | "restore" | "html" | "htmlCreate" | "binary" | "binaryCreate" | "spreadsheet" | "spreadsheetCreate" | "documentSpreadsheet" | "documentSpreadsheetCreate" | "reportSpreadsheet" | "reportSpreadsheetCreate";
 type Receipt = { projectId: string; objectId: string; snapshot: string; bytes: Buffer };
 const hash = (value: unknown): value is string => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 const count = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
@@ -54,21 +54,27 @@ export class TextTemplateEditor {
   async run(tree: MetadataTree, entry: TreeEntry, mode: Mode, limits: WsImportLimits, current: () => boolean, language: Language): Promise<void> {
     const node = entry.node;
     const creatingDocument = mode === "documentSpreadsheetCreate";
-    const creatingSpreadsheet = mode === "spreadsheetCreate" || creatingDocument;
+    const creatingReport = mode === "reportSpreadsheetCreate";
+    const creatingNested = creatingDocument || creatingReport;
+    const reportSpreadsheet = mode === "reportSpreadsheet" || creatingReport;
+    const ownerKind = reportSpreadsheet ? "report" : "document";
+    const ownerPattern = reportSpreadsheet ? /^report:[^/]+$/ : /^document:[^/]+$/;
+    const templatePattern = reportSpreadsheet ? /^report:[^/]+\/template:[^/]+$/ : /^document:[^/]+\/template:[^/]+$/;
+    const creatingSpreadsheet = mode === "spreadsheetCreate" || creatingNested;
     const creating = creatingSpreadsheet || mode === "create" || mode === "htmlCreate" || mode === "binaryCreate";
-    const documentSpreadsheet = mode === "documentSpreadsheet" || creatingDocument;
+    const nestedSpreadsheet = mode === "documentSpreadsheet" || mode === "reportSpreadsheet" || creatingNested;
     if (this.active || !this.api.workspace.isTrusted || entry.project.info.type !== "configuration" || node.id.kind !== "object"
-      || (creatingDocument ? node.metadataKind !== "document" || !/^document:[^/]+$/.test(node.id.objectId)
-        : creating ? node.parent !== null : node.metadataKind !== (documentSpreadsheet ? "template" : "common-template"))
-      || (mode === "documentSpreadsheet" && !/^document:[^/]+\/template:[^/]+$/.test(node.id.objectId))) return;
+      || (creatingNested ? node.metadataKind !== ownerKind || !ownerPattern.test(node.id.objectId)
+        : creating ? node.parent !== null : node.metadataKind !== (nestedSpreadsheet ? "template" : "common-template"))
+      || (!creating && nestedSpreadsheet && !templatePattern.test(node.id.objectId))) return;
     this.active = true;
     const t: T = (ru, en) => language === "ru-RU" ? ru : en;
     const revision = this.revision, root = entry.project.info.sourcePath;
     const html = mode === "html" || mode === "htmlCreate";
     const binary = mode === "binary" || mode === "binaryCreate";
-    const spreadsheet = mode === "spreadsheet" || creatingSpreadsheet || documentSpreadsheet;
+    const spreadsheet = mode === "spreadsheet" || creatingSpreadsheet || nestedSpreadsheet;
     const facts = binary ? binaryFacts : templateFacts;
-    const title = creatingDocument ? t("Создать табличный макет документа", "Create a document spreadsheet template") : creatingSpreadsheet ? t("Создать общий табличный макет", "Create a common spreadsheet template") : spreadsheet ? t("Заменить XML табличного макета", "Replace spreadsheet template XML") : mode === "binaryCreate" ? t("Создать общий двоичный макет", "Create common binary template") : binary ? t("Заменить содержимое двоичного макета", "Replace binary template contents") : mode === "htmlCreate" ? t("Создать общий HTML-макет", "Create common HTML template") : html ? t("Заменить страницу HTML-макета", "Replace HTML template page") : mode === "create" ? t("Создать общий текстовый макет", "Create common text template")
+    const title = creatingReport ? t("Создать табличный макет отчёта", "Create a report spreadsheet template") : creatingDocument ? t("Создать табличный макет документа", "Create a document spreadsheet template") : creatingSpreadsheet ? t("Создать общий табличный макет", "Create a common spreadsheet template") : spreadsheet ? t("Заменить XML табличного макета", "Replace spreadsheet template XML") : mode === "binaryCreate" ? t("Создать общий двоичный макет", "Create common binary template") : binary ? t("Заменить содержимое двоичного макета", "Replace binary template contents") : mode === "htmlCreate" ? t("Создать общий HTML-макет", "Create common HTML template") : html ? t("Заменить страницу HTML-макета", "Replace HTML template page") : mode === "create" ? t("Создать общий текстовый макет", "Create common text template")
       : mode === "restore" ? t("Восстановить содержимое текстового макета", "Restore text template contents")
       : t("Заменить содержимое текстового макета", "Replace text template contents");
     const receipt = this.receipt?.projectId === entry.project.info.projectId && this.receipt.objectId === node.id.objectId
@@ -77,7 +83,7 @@ export class TextTemplateEditor {
       if (!current() || !this.api.workspace.isTrusted || this.revision !== revision) throw new ExplorerError("cancelled");
     };
     const request = (method: string, args: Record<string, unknown> = {}) => tree.request(entry.project, method, args);
-    const prefix = documentSpreadsheet ? "metadata/documentSpreadsheetTemplateImport" : spreadsheet ? "metadata/spreadsheetTemplateImport" : binary ? "metadata/binaryTemplateImport" : html ? "metadata/htmlTemplateImport" : "metadata/textTemplateImport";
+    const prefix = reportSpreadsheet ? "metadata/reportSpreadsheetTemplateImport" : nestedSpreadsheet ? "metadata/documentSpreadsheetTemplateImport" : spreadsheet ? "metadata/spreadsheetTemplateImport" : binary ? "metadata/binaryTemplateImport" : html ? "metadata/htmlTemplateImport" : "metadata/textTemplateImport";
     const upload = (action: string, args: Record<string, unknown>) => request(prefix + action, args);
     let paths: string[] = [], targets: string[] = [], listed: string[] = [];
     let uploadId: string | undefined, writing = false;
@@ -100,7 +106,7 @@ export class TextTemplateEditor {
         const name = (await this.api.window.showInputBox({ title, prompt: t("Имя макета в конфигурации 1С", "Template name in the 1C configuration"), ignoreFocusOut: true }))?.trim();
         check();
         if (!name) return;
-        destination = creatingDocument ? { name, document: node.id.objectId } : { name };
+        destination = creatingNested ? { name, [ownerKind]: node.id.objectId } : { name };
         if (html) {
           const result = await request("metadata/htmlTemplateCreateLanguages");
           check();
@@ -123,7 +129,7 @@ export class TextTemplateEditor {
         }
       } else {
         const objectId = node.id.objectId;
-        const method = documentSpreadsheet ? "metadata/documentSpreadsheetTemplate" : spreadsheet ? "metadata/commonSpreadsheetTemplate" : binary ? "metadata/commonBinaryTemplate" : html ? "metadata/commonHtmlTemplate" : "metadata/commonTextTemplate";
+        const method = reportSpreadsheet ? "metadata/reportSpreadsheetTemplate" : nestedSpreadsheet ? "metadata/documentSpreadsheetTemplate" : spreadsheet ? "metadata/commonSpreadsheetTemplate" : binary ? "metadata/commonBinaryTemplate" : html ? "metadata/commonHtmlTemplate" : "metadata/commonTextTemplate";
         if (html) {
           const { languages } = await request(method, { objectId });
           check();
@@ -141,7 +147,7 @@ export class TextTemplateEditor {
         check();
         if (html && model.language !== pageLanguage) throw new ExplorerError("protocolInvalid");
         if (!hash(model.snapshot) || typeof model.writable !== "boolean" || !Array.isArray(model.paths)
-          || model.paths.length !== (html || documentSpreadsheet ? 4 : 3) || !model.paths.every(isWirePath)) throw new ExplorerError("protocolInvalid");
+          || model.paths.length !== (html || nestedSpreadsheet ? 4 : 3) || !model.paths.every(isWirePath)) throw new ExplorerError("protocolInvalid");
         if (mode === "restore" && receipt && model.snapshot !== receipt.snapshot) {
           this.receipt = undefined;
           throw new ExplorerError("requestFailed", "template_restore_stale");
@@ -185,7 +191,7 @@ export class TextTemplateEditor {
           || preview.paths.length !== (html ? 4 : 3) || !preview.paths.every(isWirePath)) throw new ExplorerError("protocolInvalid");
         paths = preview.paths.map(path => resolveSourcePath(root, path));
         targets = paths;
-        if (html || creatingDocument) {
+        if (html || creatingNested) {
           if (!Array.isArray(preview.inputs) || !preview.inputs.every(isWirePath)) throw new ExplorerError("protocolInvalid");
           paths = [...paths, ...preview.inputs.map(path => resolveSourcePath(root, path))];
         }
@@ -219,8 +225,9 @@ export class TextTemplateEditor {
         descriptions = [before + versionSummary(t("После", "After"), summary, excerpts.after, t)];
       }
       const detail = [
-        creatingDocument ? `${destination.document} / ${destination.name}` : creating ? destination.name : destination.objectId,
+        creatingNested ? `${destination[ownerKind]} / ${destination.name}` : creating ? destination.name : destination.objectId,
         input ? basename(input) : t("Предыдущие байты из этой сессии", "Previous bytes from this session"),
+        ...(creatingReport ? [t("Основная схема компоновки отчёта не меняется.", "The report’s main data composition schema is unchanged.")] : []),
         ...(creatingDocument ? [t("Команда печати не создаётся.", "No print command is created.")] : []),
         ...(creatingSpreadsheet ? [t("В новый макет записывается исходный XML без отрисовки или выполнения.", "The new template stores the original XML without rendering or execution.")]
           : spreadsheet ? [t("Заменяется XML целиком. Табличный документ не открывается и не выполняется.", "This replaces the whole XML. It does not open or execute the spreadsheet.")] : []),
@@ -253,6 +260,7 @@ export class TextTemplateEditor {
           : mode === "create" ? t("Текстовый макет создан.", "Text template created.")
           : binary ? t("Содержимое двоичного макета заменено.", "Binary template contents replaced.")
           : html ? t("Страница HTML-макета заменена: ", "HTML template page replaced: ") + pageLanguage
+          : creatingReport ? t("Табличный макет отчёта создан.", "Report spreadsheet template created.")
           : creatingDocument ? t("Табличный макет документа создан.", "Document spreadsheet template created.")
           : creatingSpreadsheet ? t("Общий табличный макет создан.", "Common spreadsheet template created.")
           : spreadsheet ? t("XML табличного макета заменён.", "Spreadsheet template XML replaced.")
@@ -268,7 +276,7 @@ export class TextTemplateEditor {
         ? t("Нужен корректный XML SpreadsheetDocument без DTD.", "Use valid SpreadsheetDocument XML without a DTD.")
         : reason === "unsupported_type" || reason === "unsupported_layout"
         ? binary ? t("Нужен общий макет BinaryData с одним файлом содержимого.", "A common BinaryData template with a single payload is required.")
-          : documentSpreadsheet ? t("Нужен вложенный табличный макет документа с одним XML-файлом.", "A nested document spreadsheet with one XML file is required.")
+          : nestedSpreadsheet ? t("Нужен вложенный табличный макет с одним XML-файлом.", "A nested spreadsheet template with one XML file is required.")
           : spreadsheet ? t("Нужен общий табличный макет с одним XML-файлом.", "A common spreadsheet template with one XML file is required.")
           : html ? t("Нужен общий HTML-макет с манифестом и объявленными страницами.",
           "A common HTML template with a manifest and declared pages is required.")

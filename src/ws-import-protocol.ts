@@ -30,6 +30,10 @@ export function documentSpreadsheetTemplateImportLimits(response: unknown): WsIm
   return resourceLimits(response, "documentSpreadsheetTemplateImport", 84, 8_388_608);
 }
 
+export function reportSpreadsheetTemplateImportLimits(response: unknown): WsImportLimits | undefined {
+  return resourceLimits(response, "reportSpreadsheetTemplateImport", 89, 8_388_608);
+}
+
 function resourceLimits(response: unknown, capability: string, version: number, ceiling = 4_194_304): WsImportLimits | undefined {
   if (!isRecord(response) || !isRecord(response.capabilities) || !isRecord(response.apiVersion)
     || response.apiVersion.major !== 1 || typeof response.apiVersion.minor !== "number" || response.apiVersion.minor < version) return;

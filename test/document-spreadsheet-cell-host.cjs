@@ -93,12 +93,14 @@ exports.run = async () => {
     if (reportFixture && supported) {
       // A server without the negotiated capability may still return the report tree.
       state.reportSpreadsheetCellEditing = false;
+      const limits = state.reportSpreadsheetTemplateImport;
+      state.reportSpreadsheetTemplateImport = undefined;
       try {
         assert.equal(menuShown(), false);
         await vscode.commands.executeCommand("eska.explorer.editSpreadsheetCell", entry);
         assert.equal(confirmations, 0);
         assert.equal(await fs.readFile(payload, "utf8"), body);
-      } finally { state.reportSpreadsheetCellEditing = true; }
+      } finally { state.reportSpreadsheetCellEditing = true; state.reportSpreadsheetTemplateImport = limits; }
     }
     await vscode.commands.executeCommand("eska.explorer.editSpreadsheetCell", entry);
     assert.equal(await fs.readFile(payload, "utf8"), body);
@@ -111,6 +113,9 @@ exports.run = async () => {
     ? edited : body);
   for (const [file, text] of [[config, configXml], [owner, ownerXml], [descriptor, templateXml]])
     assert.equal(await fs.readFile(file, "utf8"), text);
+  const reportAuthoring = Boolean(reportFixture && supported && state.reportSpreadsheetTemplateImport);
+  if (process.env.ESKA_HOST_EXPECT_REPORT_AUTHORING === "1") assert.equal(reportAuthoring, true);
+  if (reportAuthoring) await checkReportAuthoring(explorer, extension, source, root, owner, payload, body);
   const creationSource = process.env.ESKA_HOST_SPREADSHEET_CREATE_SOURCE;
   if (creationSource) {
     assert.equal(version, "2.22");
@@ -154,5 +159,54 @@ exports.run = async () => {
     assert.equal(await fs.readFile(descriptor, "utf8"), templateXml);
     assert.equal(await fs.readFile(payload, "utf8"), body.replace(">До<", ">После &amp; &lt;проба&gt;<"));
   }
-  await fs.writeFile(path.join(root, "host-result.json"), JSON.stringify({ passed: true, supported, version, creation: !!creationSource, editor: vscode.version }));
+  await fs.writeFile(path.join(root, "host-result.json"), JSON.stringify({ passed: true, supported, version, creation: !!creationSource, reportAuthoring, editor: vscode.version }));
 };
+
+
+async function checkReportAuthoring(explorer, extension, source, root, owner, payload, original) {
+  const report = await waitFor(() => find(explorer, "report:АнализВерсийОбъектов"));
+  const menu = extension.packageJSON.contributes.menus["view/item/context"].find(row => row.command === "eska.explorer.createReportSpreadsheetTemplate");
+  assert.ok([...menu.when.matchAll(/=~ \/([^/]+)\//g)].some(([, regex]) =>
+    new RegExp(regex).test(explorer.getTreeItem(report).contextValue)));
+  const selected = path.join(root, "report-template.xml");
+  await fs.writeFile(selected, original);
+  const target = path.join(source, "Reports/АнализВерсийОбъектов/Templates/НовыйМакет/Ext/Template.xml");
+  const ownerBefore = await fs.readFile(owner, "utf8");
+  const dcs = path.join(source, "Reports/АнализВерсийОбъектов/Templates/ОсновнаяСхемаКомпоновкиДанных/Ext/Template.xml");
+  const dcsBefore = await fs.readFile(dcs);
+  const importer = explorer.textTemplateEditor;
+  const api = importer.api, review = importer.review.show;
+  const errors = [];
+  let reviews = 0;
+  importer.api = { workspace: vscode.workspace, Uri: vscode.Uri, window: {
+    showInputBox: async () => "НовыйМакет", showOpenDialog: async () => [vscode.Uri.file(selected)],
+    showInformationMessage: async () => {}, showErrorMessage: async message => errors.push(message),
+  } };
+  importer.review.show = async (_title, detail) => {
+    if (++reviews <= 2) {
+      assert.match(detail, /НовыйМакет/);
+      assert.match(detail, /main data composition schema|Основная схема компоновки/i);
+      await assert.rejects(fs.access(target), { code: "ENOENT" });
+      assert.equal(await fs.readFile(owner, "utf8"), ownerBefore);
+      return reviews === 2;
+    }
+    assert.match(detail, /replaces the whole XML|Заменяется XML целиком/i);
+    assert.notEqual(await fs.readFile(payload, "utf8"), original);
+    return true;
+  };
+  try {
+    await vscode.commands.executeCommand("eska.explorer.createReportSpreadsheetTemplate", report);
+    await assert.rejects(fs.access(target), { code: "ENOENT" });
+    await vscode.commands.executeCommand("eska.explorer.createReportSpreadsheetTemplate", report);
+    assert.equal(await fs.readFile(target, "utf8"), original);
+    const ownerAfter = await fs.readFile(owner, "utf8");
+    assert.equal(ownerAfter.replace(/^[ \t]*<Template>НовыйМакет<\/Template>\r?\n/m, ""), ownerBefore);
+    const sheet = await waitFor(() => find(explorer));
+    await vscode.commands.executeCommand("eska.explorer.replaceSpreadsheetTemplate", sheet);
+    assert.equal(await fs.readFile(payload, "utf8"), original);
+    assert.equal(await fs.readFile(owner, "utf8"), ownerAfter);
+    assert.deepEqual(await fs.readFile(dcs), dcsBefore);
+  } finally { importer.api = api; importer.review.show = review; }
+  assert.deepEqual(errors, []);
+  assert.equal(reviews, 3);
+}

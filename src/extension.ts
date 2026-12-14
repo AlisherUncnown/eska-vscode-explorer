@@ -368,9 +368,10 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
         || entry.project.info.type !== "configuration" || !tree.projects.includes(entry.project)) return;
       const nested = entry.node.metadataKind === "template" && entry.node.id.kind === "object"
         && /^document:[^/]+\/template:[^/]+$/.test(entry.node.id.objectId);
-      const limits = nested ? state.documentSpreadsheetTemplateImport : state.spreadsheetTemplateImport;
+      const report = isReportSpreadsheetCellTarget(entry);
+      const limits = report ? state.reportSpreadsheetTemplateImport : nested ? state.documentSpreadsheetTemplateImport : state.spreadsheetTemplateImport;
       if (!limits) return;
-      return this.textTemplateEditor.run(tree, entry, nested ? "documentSpreadsheet" : "spreadsheet", limits,
+      return this.textTemplateEditor.run(tree, entry, report ? "reportSpreadsheet" : nested ? "documentSpreadsheet" : "spreadsheet", limits,
         () => this.tree === tree && !this.disposed, this.treeLanguage);
     }));
     this.disposables.push(vscode.commands.registerCommand("eska.explorer.replaceBinaryTemplate", (selected?: Element) => {
@@ -393,6 +394,14 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
         || !entry || !("node" in entry) || entry.project.info.type !== "configuration"
         || !tree.projects.includes(entry.project)) return;
       return this.textTemplateEditor.run(tree, entry, "documentSpreadsheetCreate", state.documentSpreadsheetTemplateImport,
+        () => this.tree === tree && !this.disposed, this.treeLanguage);
+    }));
+    this.disposables.push(vscode.commands.registerCommand("eska.explorer.createReportSpreadsheetTemplate", (selected?: Element) => {
+      const tree = this.tree, state = this.connection.state, entry = selected ?? this.view.selection[0];
+      if (!tree || state.kind !== "ready" || !state.reportSpreadsheetTemplateImport
+        || !entry || !("node" in entry) || entry.project.info.type !== "configuration"
+        || !tree.projects.includes(entry.project)) return;
+      return this.textTemplateEditor.run(tree, entry, "reportSpreadsheetCreate", state.reportSpreadsheetTemplateImport,
         () => this.tree === tree && !this.disposed, this.treeLanguage);
     }));
     this.disposables.push(vscode.commands.registerCommand("eska.explorer.createSpreadsheetTemplate", (selected?: Element) => {
@@ -783,6 +792,11 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
       && this.connection.state.documentSpreadsheetTemplateCreate && this.connection.state.documentSpreadsheetTemplateImport) {
       item.contextValue += "NewDocumentSpreadsheetTemplate";
     }
+    if (node.metadataKind === "report" && node.id.kind === "object" && /^report:[^/]+$/.test(node.id.objectId)
+      && entry.project.info.type === "configuration" && this.connection.state.kind === "ready"
+      && this.connection.state.reportSpreadsheetTemplateImport) {
+      item.contextValue += "NewReportSpreadsheetTemplate";
+    }
     if (node.metadataKind === "template" && node.id.kind === "object" && /^document:[^/]+\/template:[^/]+$/.test(node.id.objectId)
       && entry.project.info.type === "configuration" && this.connection.state.kind === "ready"
       && this.connection.state.documentSpreadsheetTemplateImport) {
@@ -807,7 +821,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
     if (state.kind !== "ready" || !vscode.workspace.isTrusted || entry.project.info.type !== "configuration" || node.id.kind !== "object") return false;
     return node.metadataKind === "common-template"
       ? !!(state.textTemplateImport || state.htmlTemplateImport || state.binaryTemplateImport || state.spreadsheetTemplateImport)
-      : isReportSpreadsheetCellTarget(entry) ? !!state.reportSpreadsheetCellEditing
+      : isReportSpreadsheetCellTarget(entry) ? !!(state.reportSpreadsheetCellEditing || state.reportSpreadsheetTemplateImport)
         : isDocumentSpreadsheetCellTarget(entry) && !!state.documentSpreadsheetTemplateImport;
   }
 
@@ -838,7 +852,8 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
           if (common && state.binaryTemplateImport) add("replaceBinaryTemplate", "Заменить двоичное содержимое", "Replace binary contents");
           break;
         case "SpreadsheetDocument":
-          if (common ? state.spreadsheetTemplateImport : isDocumentSpreadsheetCellTarget(entry) && state.documentSpreadsheetTemplateImport)
+          if (common ? state.spreadsheetTemplateImport : isReportSpreadsheetCellTarget(entry)
+            ? state.reportSpreadsheetTemplateImport : state.documentSpreadsheetTemplateImport)
             add("replaceSpreadsheetTemplate", "Заменить табличный макет из XML", "Replace spreadsheet template from XML");
           if (common ? state.spreadsheetCellEditing : isReportSpreadsheetCellTarget(entry)
             ? state.reportSpreadsheetCellEditing : state.documentSpreadsheetCellEditing)
