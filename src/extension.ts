@@ -364,7 +364,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
     this.disposables.push(vscode.commands.registerCommand("eska.explorer.replaceSpreadsheetTemplate", (selected?: Element) => {
       const tree = this.tree, state = this.connection.state, entry = selected ?? this.view.selection[0];
       if (!tree || state.kind !== "ready" || !entry || !("node" in entry)
-        || entry.project.info.type !== "configuration" || !tree.projects.includes(entry.project)) return;
+        || !tree.projects.includes(entry.project)) return;
       const replacement = this.spreadsheetReplacement(entry, state);
       if (!replacement?.limits) return;
       return this.textTemplateEditor.run(tree, entry, replacement.mode, replacement.limits,
@@ -835,6 +835,8 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
   }
 
   private spreadsheetReplacement(entry: TreeEntry, state: Extract<ConnectionState, { kind: "ready" }>) {
+    if (isExternalSpreadsheetCellTarget(entry))
+      return { mode: "externalSpreadsheet", limits: state.externalSpreadsheetTemplateImport } as const;
     if (entry.project.info.type !== "configuration") return;
     if (isDataProcessorSpreadsheetCellTarget(entry))
       return { mode: "dataProcessorSpreadsheet", limits: state.dataProcessorSpreadsheetTemplateImport } as const;
@@ -849,7 +851,8 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
   private canChooseTemplateContents(entry: TreeEntry): boolean {
     const state = this.connection.state, node = entry.node;
     if (state.kind !== "ready" || !vscode.workspace.isTrusted || node.id.kind !== "object") return false;
-    if (entry.project.info.type !== "configuration") return this.canEditSpreadsheetCell(entry, state);
+    if (entry.project.info.type !== "configuration")
+      return !!this.spreadsheetReplacement(entry, state)?.limits || this.canEditSpreadsheetCell(entry, state);
     return node.metadataKind === "common-template"
       ? !!(state.textTemplateImport || state.htmlTemplateImport || state.binaryTemplateImport || state.spreadsheetTemplateImport)
       : !!this.spreadsheetReplacement(entry, state)?.limits || this.canEditSpreadsheetCell(entry, state);

@@ -38,6 +38,10 @@ export function dataProcessorSpreadsheetTemplateImportLimits(response: unknown):
   return resourceLimits(response, "dataProcessorSpreadsheetTemplateImport", 91, 8_388_608);
 }
 
+export function externalSpreadsheetTemplateImportLimits(response: unknown): WsImportLimits | undefined {
+  return resourceLimits(response, "externalSpreadsheetTemplateImport", 93, 8_388_608);
+}
+
 function resourceLimits(response: unknown, capability: string, version: number, ceiling = 4_194_304): WsImportLimits | undefined {
   if (!isRecord(response) || !isRecord(response.capabilities) || !isRecord(response.apiVersion)
     || response.apiVersion.major !== 1 || typeof response.apiVersion.minor !== "number" || response.apiVersion.minor < version) return;

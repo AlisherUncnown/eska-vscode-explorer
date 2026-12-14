@@ -31,7 +31,7 @@ async function snapshot(root, dir = "") {
   return paths;
 }
 
-exports.run = async () => {
+async function externalFixture() {
   const { root } = JSON.parse(process.env.ESKA_HOST_FIXTURE);
   const kind = process.env.ESKA_HOST_EXTERNAL_SPREADSHEET_KIND;
   const fixture = process.env.ESKA_HOST_EXTERNAL_SPREADSHEET;
@@ -53,9 +53,6 @@ exports.run = async () => {
   await fs.writeFile(path.join(root, "eska.toml"), `[project]\ntype="${type}"\nsource="external-src"\n[analysis.configuration]\nsource="../reference"\n`);
   const original = await snapshot(source);
   const originalRef = await snapshot(reference);
-  const before = original[relative].toString();
-  const after = before.replace(">Примечание<", ">Проба &amp; &lt;1&gt;<");
-  assert.notEqual(after, before);
   await vscode.commands.executeCommand("eska.explorer.connect");
   const { entry, state } = await waitFor(async () => {
     const tree = explorer.tree;
@@ -71,9 +68,21 @@ exports.run = async () => {
     .some(([, regex]) => new RegExp(regex).test(explorer.getTreeItem(entry).contextValue));
   assert.equal(menuShown(), true);
 
+  return { root, kind, profile, source, reference, relative, original, originalRef, explorer, entry, state, menuShown };
+}
+
+exports.externalFixture = externalFixture;
+exports.snapshot = snapshot;
+
+exports.run = async () => {
+  const { root, kind, profile, source, reference, relative, original, originalRef, explorer, entry, state, menuShown } = await externalFixture();
+  const before = original[relative].toString();
+  const after = before.replace(">Примечание<", ">Проба &amp; &lt;1&gt;<");
+  assert.notEqual(after, before);
   const editor = explorer.spreadsheetCellEditor, api = editor.api, review = editor.review.show;
   const errors = [];
   let reviews = 0;
+  const importLimits = state.externalSpreadsheetTemplateImport;
   editor.api = { workspace: vscode.workspace, Uri: vscode.Uri, window: {
     showQuickPick: async choices => {
       assert.ok(!choices.some(item => item.choice === "cell" && item.cell.row === 0 && item.cell.column === 3));
@@ -90,6 +99,8 @@ exports.run = async () => {
   };
   try {
     state.externalSpreadsheetCellEditing = false;
+    assert.equal(menuShown(), !!importLimits);
+    state.externalSpreadsheetTemplateImport = undefined;
     assert.equal(menuShown(), false);
     await vscode.commands.executeCommand("eska.explorer.editSpreadsheetCell", entry);
     assert.equal(reviews, 0);
@@ -100,7 +111,7 @@ exports.run = async () => {
     assert.deepEqual(errors, []);
     assert.deepEqual(await snapshot(source), { ...original, [relative]: Buffer.from(after) });
     assert.deepEqual(await snapshot(reference), originalRef);
-  } finally { state.externalSpreadsheetCellEditing = true; editor.api = api; editor.review.show = review; }
+  } finally { state.externalSpreadsheetCellEditing = true; state.externalSpreadsheetTemplateImport = importLimits; editor.api = api; editor.review.show = review; }
   assert.equal(reviews, 2);
   await fs.writeFile(path.join(root, "host-result.json"), JSON.stringify({ passed: true, externalSpreadsheetCell: kind, xmlProfile: profile, editor: vscode.version }));
 };
