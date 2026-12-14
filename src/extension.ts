@@ -1,6 +1,6 @@
 import { RoleRightsEditor, roleRightsTarget } from "./role-rights-editor.js";
 import { SpreadsheetCellEditor, isDataProcessorSpreadsheetCellTarget, isDocumentSpreadsheetCellTarget, isExternalSpreadsheetCellTarget, isReportSpreadsheetCellTarget } from "./spreadsheet-cell-editor.js";
-import { TextTemplateEditor } from "./text-template-import.js";
+import { TextTemplateEditor, isExternalSpreadsheetOwner } from "./text-template-import.js";
 import { PictureImportEditor } from "./picture-import.js";
 import { WsImportEditor } from "./ws-import.js";
 import { XdtoEditor } from "./xdto-editor.js";
@@ -398,6 +398,14 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
         || !entry || !("node" in entry) || entry.project.info.type !== "configuration"
         || !tree.projects.includes(entry.project)) return;
       return this.textTemplateEditor.run(tree, entry, "reportSpreadsheetCreate", state.reportSpreadsheetTemplateImport,
+        () => this.tree === tree && !this.disposed, this.treeLanguage);
+    }));
+    this.disposables.push(vscode.commands.registerCommand("eska.explorer.createExternalSpreadsheetTemplate", (selected?: Element) => {
+      const tree = this.tree, state = this.connection.state, entry = selected ?? this.view.selection[0];
+      if (!tree || state.kind !== "ready" || !state.externalSpreadsheetTemplateCreate
+        || !entry || !("node" in entry) || !isExternalSpreadsheetOwner(entry)
+        || !tree.projects.includes(entry.project)) return;
+      return this.textTemplateEditor.run(tree, entry, "externalSpreadsheetCreate", state.externalSpreadsheetTemplateCreate,
         () => this.tree === tree && !this.disposed, this.treeLanguage);
     }));
     this.disposables.push(vscode.commands.registerCommand("eska.explorer.createDataProcessorSpreadsheetTemplate", (selected?: Element) => {
@@ -810,6 +818,9 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
       && entry.project.info.type === "configuration" && this.connection.state.kind === "ready"
       && this.connection.state.documentSpreadsheetTemplateImport) {
       item.contextValue += "SpreadsheetTemplate";
+    }
+    if (isExternalSpreadsheetOwner(entry) && this.connection.state.kind === "ready" && this.connection.state.externalSpreadsheetTemplateCreate) {
+      item.contextValue += "NewExternalSpreadsheetTemplate";
     }
     if (this.canChooseTemplateContents(entry)) item.contextValue += "TemplateContents";
     if (this.connection.state.kind === "ready" && this.connection.state.roleRightsEditor && roleRightsTarget(entry)) {

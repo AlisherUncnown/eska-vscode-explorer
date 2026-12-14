@@ -503,6 +503,11 @@
         "category": "ESKA"
       },
       {
+        "command": "eska.explorer.createExternalSpreadsheetTemplate",
+        "title": "%createExternalSpreadsheetTemplate%",
+        "category": "ESKA"
+      },
+      {
         "command": "eska.explorer.createSpreadsheetTemplate",
         "title": "%createSpreadsheetTemplate%",
         "category": "ESKA",
@@ -945,6 +950,11 @@
           "group": "eskaMetadata@13"
         },
         {
+          "command": "eska.explorer.createExternalSpreadsheetTemplate",
+          "when": "view == eska.explorer.projects && viewItem =~ /^eskaRoot(Filtered|Unfiltered)?(Sorted)?(Creatable)?NewExternalSpreadsheetTemplate$/ && isWorkspaceTrusted",
+          "group": "eskaMetadata@13"
+        },
+        {
           "command": "eska.explorer.templateContents",
           "when": "view == eska.explorer.projects && viewItem =~ /TemplateContents$/ && isWorkspaceTrusted",
           "group": "eskaMetadata@6"
@@ -1101,6 +1111,10 @@
         },
         {
           "command": "eska.explorer.createDataProcessorSpreadsheetTemplate",
+          "when": "false"
+        },
+        {
+          "command": "eska.explorer.createExternalSpreadsheetTemplate",
           "when": "false"
         },
         {

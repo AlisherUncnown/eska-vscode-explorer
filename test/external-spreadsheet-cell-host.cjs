@@ -72,6 +72,7 @@ async function externalFixture() {
 }
 
 exports.externalFixture = externalFixture;
+exports.find = find;
 exports.snapshot = snapshot;
 
 exports.run = async () => {

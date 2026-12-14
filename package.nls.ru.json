@@ -2,6 +2,7 @@
   "templateContents": "Содержимое макета…",
   "roleRights": "Роли и права",
   "editSpreadsheetCell": "Изменить текст ячейки табличного макета",
+  "createExternalSpreadsheetTemplate": "Создать табличный макет внешнего объекта из XML",
   "createDataProcessorSpreadsheetTemplate": "Создать табличный макет обработки из XML",
   "createReportSpreadsheetTemplate": "Создать табличный макет отчёта из XML",
   "createDocumentSpreadsheetTemplate": "Создать табличный макет документа из XML",
