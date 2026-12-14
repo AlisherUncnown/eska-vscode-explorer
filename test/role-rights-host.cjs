@@ -97,8 +97,28 @@ exports.run = async () => {
           assert.equal(await ui.evaluate("document.querySelector('h1')?.textContent"), "Роли и права");
           assert.equal(await ui.evaluate("document.querySelector('.segmented button')?.textContent"), "По объектам");
         }
-        await click(`[data-permission-row="${roleId}"] [data-permission="Read"]`);
+        const permissionSelector = `[data-permission-row="${roleId}"] [data-permission="Read"]`;
+        const measurePermission = () => ui.evaluate(`(() => {
+          const button = document.querySelector(${JSON.stringify(permissionSelector)});
+          if (!button) return null;
+          const mark = button.querySelector(".permission-mark");
+          return {
+            width: mark.getBoundingClientRect().width, height: mark.getBoundingClientRect().height,
+            hitWidth: button.getBoundingClientRect().width, hitHeight: button.getBoundingClientRect().height,
+            pressed: button.getAttribute("aria-pressed"), mark: mark.textContent,
+          };
+        })()`);
+        const initialPermission = await until(measurePermission, "permission not rendered");
+        assert.deepEqual([initialPermission.width, initialPermission.height], [14, 14]);
+        assert.ok(initialPermission.hitWidth >= 26 && initialPermission.hitHeight >= 28);
+        assert.equal(initialPermission.pressed, "false");
+        await click(permissionSelector);
         await until(() => view.draft.size === 1, "DOM click did not enter the role draft");
+        const granted = await until(async () => {
+          const measured = await measurePermission();
+          return measured?.pressed === "true" && measured;
+        }, "checked state did not render");
+        assert.equal(granted.mark, "✓");
         await ui.screenshot("roles-draft.png");
         await click('[data-action="preview"]');
         await until(() => !view.busy && view.plan?.changes.length === 1, "DOM review did not publish the exact plan");

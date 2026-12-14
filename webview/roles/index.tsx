@@ -132,7 +132,7 @@ function App() {
                       onClick={() => {
                         setSelected(name);
                         send(unlocked(row, r()) ? "toggle" : "focus", { id: row.id, name });
-                      }}><span aria-hidden="true">{granted() ? "✓" : "−"}</span><Show when={r().restricted}><span class="rls" aria-hidden="true">RLS</span></Show></button>
+                      }}><span class="permission-mark" aria-hidden="true">{granted() ? "✓" : "−"}</span><Show when={r().restricted}><span class="rls" aria-hidden="true">RLS</span></Show></button>
                   }</Show></td>;
                 }}</For>
               </tr>

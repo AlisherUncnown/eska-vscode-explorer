@@ -47,14 +47,22 @@ thead { background: var(--side); }
 th { font-weight: 500; text-align: center; }
 th,td { border-bottom: 1px solid var(--line); padding: 5px 6px; }
 th:first-child { text-align: left; }
-tbody th { min-width: 150px; max-width: 185px; }
+tbody th { padding-block: 3px; min-width: 150px; max-width: 185px; }
 tbody th button { text-align: left; max-width: 176px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-td { text-align: center; }
+td { padding-block: 3px; text-align: center; }
 tr.focused { background: var(--vscode-list-inactiveSelectionBackground); }
-.permission { min-width: 26px; padding: 2px 6px; white-space: nowrap; }
+.permission {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 26px; padding: 2px 5px; border-color: transparent; white-space: nowrap;
+}
+.permission-mark {
+  display: inline-grid; place-items: center; width: 14px; height: 14px;
+  border: 1px solid var(--vscode-checkbox-border, var(--line)); border-radius: 2px;
+  font-size: 11px; line-height: 1;
+}
 .permission.granted { color: var(--vscode-gitDecoration-addedResourceForeground, var(--vscode-editor-foreground)); }
 .permission.locked { color: var(--muted); }
-.permission.changed { background: var(--vscode-editor-selectionBackground); border-color: var(--accent); }
+.permission.changed .permission-mark { background: var(--vscode-editor-selectionBackground); border-color: var(--accent); }
 .missing { color: var(--muted); }
 .rls { font-size: 9px; margin-left: 4px; color: var(--vscode-textLink-foreground); }
 .pagination,.matrix p { margin-top: 8px; }
