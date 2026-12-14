@@ -1,5 +1,5 @@
 import { RoleRightsEditor, roleRightsTarget } from "./role-rights-editor.js";
-import { SpreadsheetCellEditor, isDataProcessorSpreadsheetCellTarget, isDocumentSpreadsheetCellTarget, isReportSpreadsheetCellTarget } from "./spreadsheet-cell-editor.js";
+import { SpreadsheetCellEditor, isDataProcessorSpreadsheetCellTarget, isDocumentSpreadsheetCellTarget, isExternalSpreadsheetCellTarget, isReportSpreadsheetCellTarget } from "./spreadsheet-cell-editor.js";
 import { TextTemplateEditor } from "./text-template-import.js";
 import { PictureImportEditor } from "./picture-import.js";
 import { WsImportEditor } from "./ws-import.js";
@@ -356,7 +356,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
     this.disposables.push(vscode.commands.registerCommand("eska.explorer.editSpreadsheetCell", (selected?: Element) => {
       const tree = this.tree, state = this.connection.state, entry = selected ?? this.view.selection[0];
       if (!tree || state.kind !== "ready" || !entry || !("node" in entry)
-        || entry.project.info.type !== "configuration" || !tree.projects.includes(entry.project)) return;
+        || !tree.projects.includes(entry.project)) return;
       if (!this.canEditSpreadsheetCell(entry, state)) return;
       const nested = entry.node.metadataKind !== "common-template";
       return this.spreadsheetCellEditor.run(tree, entry, () => this.tree === tree && !this.disposed, this.treeLanguage, nested || state.spreadsheetCells);
@@ -826,6 +826,8 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
   }
 
   private canEditSpreadsheetCell(entry: TreeEntry, state: Extract<ConnectionState, { kind: "ready" }>): boolean {
+    if (isExternalSpreadsheetCellTarget(entry)) return state.externalSpreadsheetCellEditing === true;
+    if (entry.project.info.type !== "configuration") return false;
     if (isDataProcessorSpreadsheetCellTarget(entry)) return state.dataProcessorSpreadsheetCellEditing === true;
     if (isReportSpreadsheetCellTarget(entry)) return state.reportSpreadsheetCellEditing === true;
     if (isDocumentSpreadsheetCellTarget(entry)) return state.documentSpreadsheetCellEditing === true;
@@ -833,6 +835,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
   }
 
   private spreadsheetReplacement(entry: TreeEntry, state: Extract<ConnectionState, { kind: "ready" }>) {
+    if (entry.project.info.type !== "configuration") return;
     if (isDataProcessorSpreadsheetCellTarget(entry))
       return { mode: "dataProcessorSpreadsheet", limits: state.dataProcessorSpreadsheetTemplateImport } as const;
     if (isReportSpreadsheetCellTarget(entry))
@@ -845,7 +848,8 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
 
   private canChooseTemplateContents(entry: TreeEntry): boolean {
     const state = this.connection.state, node = entry.node;
-    if (state.kind !== "ready" || !vscode.workspace.isTrusted || entry.project.info.type !== "configuration" || node.id.kind !== "object") return false;
+    if (state.kind !== "ready" || !vscode.workspace.isTrusted || node.id.kind !== "object") return false;
+    if (entry.project.info.type !== "configuration") return this.canEditSpreadsheetCell(entry, state);
     return node.metadataKind === "common-template"
       ? !!(state.textTemplateImport || state.htmlTemplateImport || state.binaryTemplateImport || state.spreadsheetTemplateImport)
       : !!this.spreadsheetReplacement(entry, state)?.limits || this.canEditSpreadsheetCell(entry, state);

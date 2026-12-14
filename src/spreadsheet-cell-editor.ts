@@ -47,6 +47,11 @@ export function isDataProcessorSpreadsheetCellTarget(entry: TreeEntry): boolean 
     && /^data-processor:[^/]+\/template:[^/]+$/.test(entry.node.id.objectId);
 }
 
+export function isExternalSpreadsheetCellTarget(entry: TreeEntry): boolean {
+  return (entry.project.info.type === "processing" && isDataProcessorSpreadsheetCellTarget(entry))
+    || (entry.project.info.type === "report" && isReportSpreadsheetCellTarget(entry));
+}
+
 export class SpreadsheetCellEditor {
   private active = false;
   private revision = 0;
@@ -60,7 +65,8 @@ export class SpreadsheetCellEditor {
 
   async run(tree: MetadataTree, entry: TreeEntry, current: () => boolean, locale: "ru-RU" | "en-US", listing = false): Promise<void> {
     const nested = isDocumentSpreadsheetCellTarget(entry) || isReportSpreadsheetCellTarget(entry) || isDataProcessorSpreadsheetCellTarget(entry);
-    if (this.active || !this.api.workspace.isTrusted || entry.project.info.type !== "configuration"
+    const external = isExternalSpreadsheetCellTarget(entry);
+    if (this.active || !this.api.workspace.isTrusted || (!external && entry.project.info.type !== "configuration")
       || (!nested && entry.node.metadataKind !== "common-template") || entry.node.id.kind !== "object") return;
     this.active = true;
     const t = (ru: string, en: string) => locale === "ru-RU" ? ru : en;
@@ -70,7 +76,8 @@ export class SpreadsheetCellEditor {
       if (!current() || !this.api.workspace.isTrusted || this.revision !== revision)
         throw new ExplorerError("cancelled");
     };
-    const request = (method: string, args: Record<string, unknown>) => tree.request(entry.project, method, args);
+    const prefix = external ? "metadata/externalSpreadsheetCell" : "metadata/spreadsheetCell";
+    const request = (suffix: string, args: Record<string, unknown>) => tree.request(entry.project, prefix + suffix, args);
     let writing = false;
     try {
       check();
@@ -80,10 +87,10 @@ export class SpreadsheetCellEditor {
       const cell = selection.kind === "cell" ? selection.cell : await this.manualAddress(title, t, check);
       if (!cell) return;
       const target = { objectId: entry.node.id.objectId, cell };
-      const info = await request("metadata/spreadsheetCell", target);
+      const info = await request("", target);
       check();
       if (!digest(info.snapshot) || typeof info.text !== "string" || typeof info.writable !== "boolean"
-        || !Array.isArray(info.paths) || info.paths.length !== (nested ? 4 : 3) || !info.paths.every(isWirePath)
+        || !Array.isArray(info.paths) || info.paths.length !== (nested && !external ? 4 : 3) || !info.paths.every(isWirePath)
         || Buffer.byteLength(info.text) > maxTextBytes) throw new ExplorerError("protocolInvalid");
       if (selection.kind === "cell" && info.snapshot !== selection.snapshot)
         throw new ExplorerError("requestFailed", "spreadsheet_listing_stale");
@@ -112,7 +119,7 @@ export class SpreadsheetCellEditor {
       if (Buffer.byteLength(text) > maxTextBytes || /[\r\n\t]/.test(text)) throw new ExplorerError("protocolInvalid");
       await guard();
       const args = { ...target, snapshot: info.snapshot, text };
-      const plan = await request("metadata/spreadsheetCellPreview", args);
+      const plan = await request("Preview", args);
       check();
       const relative = info.paths[2];
       if (!relative || plan.changed !== true || plan.snapshot !== info.snapshot || plan.before !== info.text
@@ -128,7 +135,7 @@ export class SpreadsheetCellEditor {
       if (!await this.review.show(title, detail, t("Применить", "Apply"), t("Отмена", "Cancel"))) return;
       await guard();
       writing = true;
-      const result = await request("metadata/spreadsheetCellApply", { ...args, outputSnapshot: plan.outputSnapshot });
+      const result = await request("Apply", { ...args, outputSnapshot: plan.outputSnapshot });
       if (result.changed !== true || result.outputSnapshot !== plan.outputSnapshot || result.resultSnapshot !== plan.resultSnapshot)
         throw new ExplorerError("protocolInvalid");
       if (current() && this.revision === revision) void this.api.window.showInformationMessage(t("Текст ячейки сохранён.", "Cell text saved."));
@@ -139,7 +146,9 @@ export class SpreadsheetCellEditor {
       const notice = reason === "unsupported_spreadsheet_cell"
         ? t("Нет существующего обычного текста на этом языке, либо адрес внутри объединения.", "No existing plain text in that language, or the address is inside a merged cell.")
         : reason === "unsupported_type" || reason === "unsupported_layout" || reason === "unsupported_version"
-        ? t("Нужен поддерживаемый табличный макет Designer XML 2.20.", "A supported spreadsheet template in Designer XML 2.20 is required.")
+        ? external
+          ? t("Нужен табличный макет внешнего объекта в XML 2.20, 2.21 или 2.22 с совпадающими дескрипторами.", "External spreadsheets require matching Designer XML 2.20, 2.21, or 2.22 descriptors.")
+          : t("Нужен табличный макет в XML 2.20 или 2.22 с совпадающими дескрипторами.", "Spreadsheets require matching Designer XML 2.20 or 2.22 descriptors.")
         : code === "spreadsheet_listing_stale"
         ? t("Макет изменился после загрузки списка. Открой список заново.", "The template changed after listing. Open the list again.")
         : code === "template_dirty"
@@ -179,7 +188,7 @@ export class SpreadsheetCellEditor {
     while (true) {
       let page: Record<string, unknown>;
       try {
-        page = await request("metadata/spreadsheetCells", { objectId, ...(cursor && { cursor }) });
+        page = await request("s", { objectId, ...(cursor && { cursor }) });
       } catch (problem) {
         check();
         if (problem instanceof ExplorerError && isRecord(problem.details)
