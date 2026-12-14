@@ -36,8 +36,10 @@ exports.run = async () => {
   const md = 'xmlns="http://v8.1c.ru/8.3/MDClasses" version="2.20"';
   const ownerXml = `<MetaDataObject ${md}><Document uuid="11111111-1111-4111-8111-111111111111"><Properties><Name>Письмо</Name></Properties><ChildObjects><Template>Лист</Template></ChildObjects></Document></MetaDataObject>`;
   const templateXml = `<MetaDataObject ${md}><Template uuid="22222222-2222-4222-8222-222222222222"><Properties><Name>Лист</Name><TemplateType>SpreadsheetDocument</TemplateType></Properties></Template></MetaDataObject>`;
+  const columnSet = "ec5659fd-ece2-4768-986a-fec291d05381";
   const body = '\uFEFF<document xmlns="http://v8.1c.ru/8.2/data/spreadsheet" xmlns:v8="http://v8.1c.ru/8.1/data/core">\r\n'
-    + '<rowsItem><index>9</index><row><c><i>1</i><c><tl><v8:item><v8:lang>ru</v8:lang><v8:content>До</v8:content></v8:item></tl></c></c></row></rowsItem>\r\n</document>\r\n';
+    + `<columns><size>4</size></columns><columns><id>${columnSet}</id><size>2</size></columns>\r\n`
+    + `<rowsItem><index>9</index><row><columnsID>${columnSet}</columnsID><c><i>1</i><c><tl><v8:item><v8:lang>ru</v8:lang><v8:content>До</v8:content></v8:item></tl></c></c></row></rowsItem>\r\n</document>\r\n`;
   await fs.mkdir(path.dirname(payload), { recursive: true });
   for (const [file, text] of [[config, configXml], [owner, ownerXml], [descriptor, templateXml], [payload, body]])
     await fs.writeFile(file, text);
