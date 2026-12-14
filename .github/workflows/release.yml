@@ -115,6 +115,7 @@ jobs:
         run: |
           export ESKA_TEST_VSIX="$(realpath "eska-explorer-$(node -p 'require("./package.json").version').vsix")"
           timeout 180s xvfb-run -a node test/run-host.mjs test/language-host.cjs
+          timeout 180s xvfb-run -a node test/run-host.mjs test/role-rights-host.cjs
       - name: Publish the prepared version
         id: publish
         if: steps.plan.outputs.version != ''

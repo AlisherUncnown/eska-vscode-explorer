@@ -7,7 +7,7 @@ import { Connection } from '../out/connection.js';
 import { ExplorerError } from '../out/protocol.js';
 import { MetadataTree } from '../out/tree.js';
 import { TextTemplateEditor } from '../out/text-template-import.js';
-import { htmlTemplateImportLimits, textTemplateImportLimits } from '../out/ws-import-protocol.js';
+import { binaryTemplateImportLimits, htmlTemplateImportLimits, textTemplateImportLimits } from '../out/ws-import-protocol.js';
 import { createTreeProject, descriptor as sourceDescriptor } from './fixture.mjs';
 import { deferCleanup } from './cleanup.mjs';
 
@@ -90,8 +90,8 @@ function host(tree, project, selected, limits, mode, options = {}) {
   const editor = new TextTemplateEditor(api,()=>false);
   const entry = {
     project,
-    node: ['create','htmlCreate'].includes(mode) ? {id:{kind:'object',objectId:'configuration:Тест'},parent:null,metadataKind:'configuration'}
-      : {id:{kind:'object',objectId:'common-template:Памятка'},parent:{kind:'object',objectId:'configuration:Тест'},metadataKind:'common-template'},
+    node: options.node ?? (['create','htmlCreate','binaryCreate'].includes(mode) ? {id:{kind:'object',objectId:'configuration:Тест'},parent:null,metadataKind:'configuration'}
+      : {id:{kind:'object',objectId:'common-template:Памятка'},parent:{kind:'object',objectId:'configuration:Тест'},metadataKind:'common-template'}),
   };
   const observe = {request: async (p, method, args) => {
     calls.push(method);
@@ -384,4 +384,240 @@ test('Explorer creates an HTML template for the confirmed registered language',{
   assert.deepEqual(await readFile(path),sourceHtml);
   assert.equal(await readFile(english,'utf8'),en);
   assert.equal(await readFile(russian,'utf8'),ru);
+});
+
+test('binary template replacement is gated and previews only byte counts and digests', {skip:!executable}, async t => {
+  const limits = {maxBytes:4_194_304,chunkBytes:131_072};
+  const hello = minor => ({apiVersion:{major:1,minor},capabilities:{binaryTemplateImport:limits}});
+  assert.equal(binaryTemplateImportLimits(hello(73)),undefined);
+  assert.deepEqual(binaryTemplateImportLimits(hello(74)),limits);
+  const root = await mkdtemp(join(tmpdir(),'eska-binary-template-'));
+  deferCleanup(t,()=>rm(root,{recursive:true,force:true}));
+  const {source,module} = await createTreeProject(root);
+  const configuration = join(source,'Configuration.xml');
+  const registration = (await readFile(configuration,'utf8')).replace('</ChildObjects>', '<CommonTemplate>Памятка</CommonTemplate></ChildObjects>');
+  await writeFile(configuration,registration);
+  const descriptor = join(source,'CommonTemplates','Памятка.xml');
+  const body = join(source,'CommonTemplates','Памятка','Ext','Template.bin');
+  const selected = join(root,'replacement.data');
+  const object = sourceDescriptor('CommonTemplate','Памятка','','<TemplateType>BinaryData</TemplateType>');
+  const originalBinary = Buffer.from([255,0,254,13,10]), replacement = Buffer.alloc(140_000, 253);
+  await mkdir(join(source,'CommonTemplates','Памятка','Ext'),{recursive:true});
+  await writeFile(descriptor,object);
+  await writeFile(body,originalBinary);
+  const connection = new Connection('test',()=>{},()=>{});
+  deferCleanup(t,()=>connection.dispose());
+  await connection.connect({executable,path:root,locale:'ru-RU',name:'binary-template'});
+  const state = connection.state;
+  assert.equal(state.kind,'ready');
+  assert.deepEqual(state.binaryTemplateImport,limits);
+  const tree = new MetadataTree(connection,state.session,()=>{},()=>{});
+  deferCleanup(t,()=>tree.dispose());
+  const project = tree.projects[0], untouched = await readFile(module);
+
+  for (const options of [{cancel:true},{changeFile:true},{dirtyAfterReview:body}]) {
+    await writeFile(selected,replacement);
+    const rejected = host(tree,project,selected,limits,'binary',options);
+    await rejected.run();
+    assert.equal(rejected.calls.filter(m=>m.endsWith('Apply')).length,0);
+    assert.deepEqual(await readFile(body),originalBinary);
+    assert.equal(rejected.errors.length, options.cancel ? 0 : 1);
+  }
+  await writeFile(selected,replacement);
+  const done = host(tree,project,selected,limits,'binary',{unrelated:module});
+  await done.run();
+  assert.deepEqual(done.errors,[]);
+  assert.equal(done.calls.filter(m=>m.endsWith('Chunk')).length,2);
+  assert.equal(done.calls.filter(m=>m.endsWith('Apply')).length,1);
+  assert.match(done.reviews[0].detail,/Байты: 5\nSHA-256: [a-f0-9]{64}/);
+  assert.match(done.reviews[0].detail,/Байты: 140000\nSHA-256: [a-f0-9]{64}/);
+  assert.doesNotMatch(done.reviews[0].detail,/BOM|Фрагмент|�/);
+  assert.deepEqual(await readFile(body),replacement);
+  assert.equal(await readFile(descriptor,'utf8'),object);
+  assert.equal(await readFile(configuration,'utf8'),registration);
+  assert.deepEqual(await readFile(module),untouched);
+});
+
+test('Explorer creates BinaryData via reviewed bytes and single Rust plan', {skip:!executable}, async t => {
+  const root = await mkdtemp(join(tmpdir(),'eska-binary-create-'));
+  deferCleanup(t,()=>rm(root,{recursive:true,force:true}));
+  const {source,module} = await createTreeProject(root);
+  const configuration = join(source,'Configuration.xml');
+  const descriptor = join(source,'CommonTemplates','Памятка.xml');
+  const body = join(source,'CommonTemplates','Памятка','Ext','Template.bin');
+  const selected = join(root,'candidate.dat');
+  const content = Buffer.alloc(140_000, 254);
+  const configBefore = await readFile(configuration);
+  const moduleBefore = await readFile(module);
+  const connection = new Connection('test',()=>{},()=>{});
+  deferCleanup(t,()=>connection.dispose());
+  await connection.connect({executable,path:root,locale:'ru-RU',name:'binary-create'});
+  const state = connection.state;
+  assert.equal(state.kind,'ready');
+  assert.equal(state.binaryTemplateCreate,true);
+  assert.ok(state.binaryTemplateImport);
+  const tree = new MetadataTree(connection,state.session,()=>{},()=>{});
+  deferCleanup(t,()=>tree.dispose());
+  const project = tree.projects[0];
+  for (const options of [{cancel:true},{changeFile:true},{dirtyAfterReview:configuration}]) {
+    await writeFile(selected,content);
+    const rejected = host(tree,project,selected,state.binaryTemplateImport,'binaryCreate',options);
+    await rejected.run();
+    assert.equal(rejected.calls.filter(m=>m.endsWith('Apply')).length,0);
+    assert.deepEqual(await readFile(configuration),configBefore);
+    await assert.rejects(readFile(descriptor),{code:'ENOENT'});
+    assert.equal(rejected.errors.length, options.cancel ? 0 : 1);
+  }
+  await writeFile(selected,content);
+  const done = host(tree,project,selected,state.binaryTemplateImport,'binaryCreate',{unrelated:module});
+  await done.run();
+  assert.deepEqual(done.errors,[]);
+  assert.equal(done.calls.filter(m=>m.endsWith('Chunk')).length,2);
+  assert.equal(done.calls.filter(m=>m.endsWith('Apply')).length,1);
+  assert.match(done.reviews[0].detail,/Байты: 140000\nSHA-256: [a-f0-9]{64}/);
+  assert.match(done.reviews[0].detail,/Template\.bin/);
+  assert.doesNotMatch(done.reviews[0].detail,/BOM|Фрагмент|�|\nДо\n/);
+  assert.deepEqual(await readFile(body),content);
+  assert.match(await readFile(descriptor,'utf8'), /<TemplateType>BinaryData<\/TemplateType>/);
+  assert.match(await readFile(configuration,'utf8'), /<CommonTemplate>Памятка<\/CommonTemplate>/);
+  assert.deepEqual(await readFile(module),moduleBefore);
+});
+
+test('Explorer reviews a large common spreadsheet XML as a whole-file replacement', {skip:!executable}, async t => {
+  const root=await mkdtemp(join(tmpdir(),'eska-spreadsheet-replace-'));
+  deferCleanup(t,()=>rm(root,{recursive:true,force:true}));
+  const {source}=await createTreeProject(root);
+  const config=join(source,'Configuration.xml');
+  const registration=(await readFile(config,'utf8')).replace('</ChildObjects>', '<CommonTemplate>Памятка</CommonTemplate></ChildObjects>');
+  const descriptor=join(source,'CommonTemplates','Памятка.xml');
+  const metadata=sourceDescriptor('CommonTemplate','Памятка','','<TemplateType>SpreadsheetDocument</TemplateType>');
+  const payload=join(source,'CommonTemplates','Памятка','Ext','Template.xml');
+  const selected=join(root,'new.xml');
+  const before=Buffer.from('\uFEFF<document xmlns="http://v8.1c.ru/8.2/data/spreadsheet"/>\r\n');
+  const bytes=Buffer.concat([before,Buffer.from('<!--'+'x'.repeat(5*1024*1024)+'-->\r\n')]);
+  await mkdir(join(source,'CommonTemplates','Памятка','Ext'),{recursive:true});
+  await writeFile(config,registration);
+  await writeFile(descriptor,metadata);
+  await writeFile(payload,before);
+  await writeFile(selected,bytes);
+  const connection=new Connection('test',()=>{},()=>{});
+  deferCleanup(t,()=>connection.dispose());
+  await connection.connect({executable,path:root,locale:'ru-RU',name:'spreadsheet-replace'});
+  const state=connection.state;
+  assert.equal(state.kind,'ready');
+  assert.deepEqual(state.spreadsheetTemplateImport,{maxBytes:8*1024*1024,chunkBytes:131072});
+  const tree=new MetadataTree(connection,state.session,()=>{},()=>{});
+  deferCleanup(t,()=>tree.dispose());
+  const project=tree.projects[0], limits=state.spreadsheetTemplateImport;
+  const rejected=host(tree,project,selected,limits,'spreadsheet',{dirtyAfterReview:descriptor});
+  await rejected.run();
+  assert.equal(rejected.errors.length,1);
+  assert.deepEqual(await readFile(payload),before);
+  assert.ok(!rejected.calls.includes('metadata/spreadsheetTemplateImportApply'));
+  const done=host(tree,project,selected,limits,'spreadsheet');
+  await done.run();
+  assert.deepEqual(done.errors,[]);
+  assert.equal(done.calls.filter(m=>m.endsWith('Chunk')).length,Math.ceil(bytes.length/limits.chunkBytes));
+  assert.match(done.reviews[0].detail,/Заменяется XML целиком/);
+  assert.ok(done.reviews[0].detail.length<8192);
+  assert.deepEqual(await readFile(payload),bytes);
+  assert.equal(await readFile(descriptor,'utf8'),metadata);
+  assert.equal(await readFile(config,'utf8'),registration);
+});
+
+test('Explorer creates a common spreadsheet template from reviewed XML above 5 MB', {skip:!executable}, async t => {
+  const root=await mkdtemp(join(tmpdir(),'eska-spreadsheet-create-'));
+  deferCleanup(t,()=>rm(root,{recursive:true,force:true}));
+  const {source}=await createTreeProject(root);
+  const config=join(source,'Configuration.xml');
+  const registration=await readFile(config);
+  const descriptor=join(source,'CommonTemplates','Памятка.xml');
+  const payload=join(source,'CommonTemplates','Памятка','Ext','Template.xml');
+  const selected=join(root,'new.xml');
+  const bytes=Buffer.from('\uFEFF<document xmlns="http://v8.1c.ru/8.2/data/spreadsheet"/>\r\n<!--'+'x'.repeat(5*1024*1024)+'-->\r\n');
+  await writeFile(selected,bytes);
+  const connection=new Connection('test',()=>{},()=>{});
+  deferCleanup(t,()=>connection.dispose());
+  await connection.connect({executable,path:root,locale:'ru-RU',name:'spreadsheet-create'});
+  const state=connection.state;
+  assert.equal(state.kind,'ready');
+  assert.equal(state.spreadsheetTemplateCreate,true);
+  const tree=new MetadataTree(connection,state.session,()=>{},()=>{});
+  deferCleanup(t,()=>tree.dispose());
+  const project=tree.projects[0], limits=state.spreadsheetTemplateImport;
+  const node={id:{kind:'object',objectId:'configuration:Тест'},parent:null,metadataKind:'configuration'};
+  const rejected=host(tree,project,selected,limits,'spreadsheetCreate',{node,dirtyAfterReview:config});
+  await rejected.run();
+  assert.equal(rejected.errors.length,1);
+  assert.deepEqual(await readFile(config),registration);
+  assert.ok(!rejected.calls.includes('metadata/spreadsheetTemplateImportApply'));
+  await assert.rejects(readFile(descriptor),{code:'ENOENT'});
+  const done=host(tree,project,selected,limits,'spreadsheetCreate',{node});
+  await done.run();
+  assert.deepEqual(done.errors,[]);
+  assert.equal(done.calls.filter(m=>m.endsWith('Chunk')).length,Math.ceil(bytes.length/limits.chunkBytes));
+  assert.match(done.reviews[0].detail,/без отрисовки или выполнения/);
+  assert.match(done.reviews[0].detail,/Configuration\.xml/);
+  assert.match(done.infos[0],/Общий табличный макет создан/);
+  assert.deepEqual(await readFile(payload),bytes);
+  assert.match(await readFile(descriptor,'utf8'),/<TemplateType>SpreadsheetDocument<\/TemplateType>/);
+  assert.match(await readFile(config,'utf8'),/<CommonTemplate>Памятка<\/CommonTemplate>/);
+});
+
+test('Explorer replaces a nested document spreadsheet only after a clean owner and explicit review', {skip:!executable}, async t => {
+  const root=await mkdtemp(join(tmpdir(),'eska-document-spreadsheet-'));
+  deferCleanup(t,()=>rm(root,{recursive:true,force:true}));
+  const {source}=await createTreeProject(root);
+  const config=join(source,'Configuration.xml');
+  const registration=(await readFile(config,'utf8')).replace('</ChildObjects>', '<Document>Заявка</Document></ChildObjects>');
+  const owner=join(source,'Documents','Заявка.xml');
+  const template=join(source,'Documents','Заявка','Templates','Печать.xml');
+  const folder=join(source,'Documents','Заявка','Templates','Печать','Ext');
+  const payload=join(folder,'Template.xml'), selected=join(root,'new.xml');
+  const metadata=sourceDescriptor('Template','Печать','','<TemplateType>SpreadsheetDocument</TemplateType>');
+  const document=sourceDescriptor('Document','Заявка','<Template>Печать</Template>');
+  const before=Buffer.from('<document xmlns="http://v8.1c.ru/8.2/data/spreadsheet"/>');
+  const after=Buffer.concat([Buffer.from('\uFEFF'),before,Buffer.from('\r\n')]);
+  await mkdir(folder,{recursive:true});
+  for(const [path,data] of [[config,registration],[owner,document],[template,metadata],[payload,before],[selected,after]]) await writeFile(path,data);
+  const connection=new Connection('test',()=>{},()=>{});
+  deferCleanup(t,()=>connection.dispose());
+  await connection.connect({executable,path:root,locale:'ru-RU',name:'document-spreadsheet'});
+  const state=connection.state;
+  assert.equal(state.kind,'ready');
+  assert.equal(state.documentSpreadsheetTemplateCreate,true);
+  assert.deepEqual(state.documentSpreadsheetTemplateImport,{maxBytes:8*1024*1024,chunkBytes:131072});
+  const tree=new MetadataTree(connection,state.session,()=>{},()=>{});
+  deferCleanup(t,()=>tree.dispose());
+  const node={id:{kind:'object',objectId:'document:Заявка/template:Печать'},parent:{kind:'object',objectId:'document:Заявка'},metadataKind:'template'};
+  const run=options=>host(tree,tree.projects[0],selected,state.documentSpreadsheetTemplateImport,'documentSpreadsheet',{node,...options});
+  const dirty=run({dirtyAfterReview:owner});
+  await dirty.run();
+  assert.equal(dirty.errors.length,1);
+  assert.equal(dirty.calls.filter(method=>method.endsWith('Apply')).length,0);
+  assert.deepEqual(await readFile(payload),before);
+  const done=run({});
+  await done.run();
+  assert.deepEqual(done.errors,[]);
+  assert.equal(done.calls.filter(method=>method==='metadata/documentSpreadsheetTemplateImportApply').length,1);
+  assert.match(done.reviews[0].detail,/Заменяется XML целиком/);
+  assert.deepEqual(await readFile(payload),after);
+  for(const [path,data] of [[config,registration],[owner,document],[template,metadata]]) assert.equal(await readFile(path,'utf8'),data);
+  const parent={id:{kind:'object',objectId:'document:Заявка'},metadataKind:'document'};
+  const create=options=>host(tree,tree.projects[0],selected,state.documentSpreadsheetTemplateImport,
+    'documentSpreadsheetCreate',{node:parent,...options});
+  const newPath=join(source,'Documents','Заявка','Templates','Памятка','Ext','Template.xml');
+  const stale=create({dirtyAfterReview:owner});
+  await stale.run();
+  assert.equal(stale.calls.filter(method=>method.endsWith('Apply')).length,0);
+  await assert.rejects(readFile(newPath),{code:'ENOENT'});
+  const fresh=create({});
+  await fresh.run();
+  assert.deepEqual(fresh.errors,[]);
+  assert.equal(fresh.calls.filter(method=>method==='metadata/documentSpreadsheetTemplateImportApply').length,1);
+  assert.match(fresh.reviews[0].detail,/Команда печати не создаётся/);
+  assert.deepEqual(await readFile(newPath),after);
+  assert.deepEqual(await readFile(payload),after);
+  assert.equal(await readFile(config,'utf8'),registration);
+  assert.match(await readFile(owner,'utf8'),/<Template>Памятка<\/Template>/);
 });

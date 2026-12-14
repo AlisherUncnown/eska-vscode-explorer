@@ -18,12 +18,24 @@ export function htmlTemplateImportLimits(response: unknown): WsImportLimits | un
   return resourceLimits(response, "htmlTemplateImport", 72);
 }
 
-function resourceLimits(response: unknown, capability: string, version: number): WsImportLimits | undefined {
+export function binaryTemplateImportLimits(response: unknown): WsImportLimits | undefined {
+  return resourceLimits(response, "binaryTemplateImport", 74);
+}
+
+export function spreadsheetTemplateImportLimits(response: unknown): WsImportLimits | undefined {
+  return resourceLimits(response, "spreadsheetTemplateImport", 80, 8_388_608);
+}
+
+export function documentSpreadsheetTemplateImportLimits(response: unknown): WsImportLimits | undefined {
+  return resourceLimits(response, "documentSpreadsheetTemplateImport", 84, 8_388_608);
+}
+
+function resourceLimits(response: unknown, capability: string, version: number, ceiling = 4_194_304): WsImportLimits | undefined {
   if (!isRecord(response) || !isRecord(response.capabilities) || !isRecord(response.apiVersion)
     || response.apiVersion.major !== 1 || typeof response.apiVersion.minor !== "number" || response.apiVersion.minor < version) return;
   const limits = response.capabilities[capability];
   if (!isRecord(limits) || typeof limits.maxBytes !== "number" || typeof limits.chunkBytes !== "number"
     || !Number.isSafeInteger(limits.maxBytes) || !Number.isSafeInteger(limits.chunkBytes)
     || limits.maxBytes < 1 || limits.chunkBytes < 1 || limits.chunkBytes > limits.maxBytes) return;
-  return { maxBytes: Math.min(limits.maxBytes, 4_194_304), chunkBytes: Math.min(limits.chunkBytes, 131_072) };
+  return { maxBytes: Math.min(limits.maxBytes, ceiling), chunkBytes: Math.min(limits.chunkBytes, 131_072) };
 }
