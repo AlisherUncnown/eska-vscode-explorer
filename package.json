@@ -498,6 +498,11 @@
         "category": "ESKA"
       },
       {
+        "command": "eska.explorer.createDataProcessorSpreadsheetTemplate",
+        "title": "%createDataProcessorSpreadsheetTemplate%",
+        "category": "ESKA"
+      },
+      {
         "command": "eska.explorer.createSpreadsheetTemplate",
         "title": "%createSpreadsheetTemplate%",
         "category": "ESKA",
@@ -935,6 +940,11 @@
           "group": "eskaMetadata@13"
         },
         {
+          "command": "eska.explorer.createDataProcessorSpreadsheetTemplate",
+          "when": "view == eska.explorer.projects && viewItem =~ /^eskaMetadata(Creatable|Parent)?(File)?NewDataProcessorSpreadsheetTemplate(TemplateContents)?(RoleRights)?$/ && isWorkspaceTrusted",
+          "group": "eskaMetadata@13"
+        },
+        {
           "command": "eska.explorer.templateContents",
           "when": "view == eska.explorer.projects && viewItem =~ /TemplateContents$/ && isWorkspaceTrusted",
           "group": "eskaMetadata@6"
@@ -1087,6 +1097,10 @@
         },
         {
           "command": "eska.explorer.createReportSpreadsheetTemplate",
+          "when": "false"
+        },
+        {
+          "command": "eska.explorer.createDataProcessorSpreadsheetTemplate",
           "when": "false"
         },
         {

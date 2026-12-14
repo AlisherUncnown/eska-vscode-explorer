@@ -48,6 +48,7 @@ exports.run = async () => {
   await vscode.commands.executeCommand("eska.explorer.connect");
   const state = await waitFor(() => explorer.connection.state.kind === "ready" && explorer.connection.state);
   assert.equal(state.dataProcessorSpreadsheetCellEditing, true);
+  const importLimits = state.dataProcessorSpreadsheetTemplateImport;
   const entry = await waitFor(() => find(explorer));
   const menu = extension.packageJSON.contributes.menus["view/item/context"].find(row => row.command === "eska.explorer.templateContents");
   const menuShown = () => [...menu.when.matchAll(/=~ \/([^/]+)\//g)]
@@ -72,6 +73,8 @@ exports.run = async () => {
   };
   try {
     state.dataProcessorSpreadsheetCellEditing = false;
+    assert.equal(menuShown(), !!importLimits);
+    state.dataProcessorSpreadsheetTemplateImport = undefined;
     assert.equal(menuShown(), false);
     await vscode.commands.executeCommand("eska.explorer.editSpreadsheetCell", entry);
     assert.equal(reviews, 0);
@@ -80,7 +83,7 @@ exports.run = async () => {
     assert.equal(await fs.readFile(body, "utf8"), before);
     await vscode.commands.executeCommand("eska.explorer.editSpreadsheetCell", entry);
     assert.equal(await fs.readFile(body, "utf8"), expected);
-  } finally { state.dataProcessorSpreadsheetCellEditing = true; editor.api = api; editor.review.show = review; }
+  } finally { state.dataProcessorSpreadsheetCellEditing = true; state.dataProcessorSpreadsheetTemplateImport = importLimits; editor.api = api; editor.review.show = review; }
   assert.equal(reviews, 2);
   assert.deepEqual(errors, []);
   assert.equal(await fs.readFile(config, "utf8"), compact);

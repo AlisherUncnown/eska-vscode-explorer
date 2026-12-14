@@ -365,12 +365,9 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
       const tree = this.tree, state = this.connection.state, entry = selected ?? this.view.selection[0];
       if (!tree || state.kind !== "ready" || !entry || !("node" in entry)
         || entry.project.info.type !== "configuration" || !tree.projects.includes(entry.project)) return;
-      const nested = entry.node.metadataKind === "template" && entry.node.id.kind === "object"
-        && /^document:[^/]+\/template:[^/]+$/.test(entry.node.id.objectId);
-      const report = isReportSpreadsheetCellTarget(entry);
-      const limits = report ? state.reportSpreadsheetTemplateImport : nested ? state.documentSpreadsheetTemplateImport : state.spreadsheetTemplateImport;
-      if (!limits) return;
-      return this.textTemplateEditor.run(tree, entry, report ? "reportSpreadsheet" : nested ? "documentSpreadsheet" : "spreadsheet", limits,
+      const replacement = this.spreadsheetReplacement(entry, state);
+      if (!replacement?.limits) return;
+      return this.textTemplateEditor.run(tree, entry, replacement.mode, replacement.limits,
         () => this.tree === tree && !this.disposed, this.treeLanguage);
     }));
     this.disposables.push(vscode.commands.registerCommand("eska.explorer.replaceBinaryTemplate", (selected?: Element) => {
@@ -401,6 +398,14 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
         || !entry || !("node" in entry) || entry.project.info.type !== "configuration"
         || !tree.projects.includes(entry.project)) return;
       return this.textTemplateEditor.run(tree, entry, "reportSpreadsheetCreate", state.reportSpreadsheetTemplateImport,
+        () => this.tree === tree && !this.disposed, this.treeLanguage);
+    }));
+    this.disposables.push(vscode.commands.registerCommand("eska.explorer.createDataProcessorSpreadsheetTemplate", (selected?: Element) => {
+      const tree = this.tree, state = this.connection.state, entry = selected ?? this.view.selection[0];
+      if (!tree || state.kind !== "ready" || !state.dataProcessorSpreadsheetTemplateImport
+        || !entry || !("node" in entry) || entry.project.info.type !== "configuration"
+        || !tree.projects.includes(entry.project)) return;
+      return this.textTemplateEditor.run(tree, entry, "dataProcessorSpreadsheetCreate", state.dataProcessorSpreadsheetTemplateImport,
         () => this.tree === tree && !this.disposed, this.treeLanguage);
     }));
     this.disposables.push(vscode.commands.registerCommand("eska.explorer.createSpreadsheetTemplate", (selected?: Element) => {
@@ -796,6 +801,11 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
       && this.connection.state.reportSpreadsheetTemplateImport) {
       item.contextValue += "NewReportSpreadsheetTemplate";
     }
+    if (node.metadataKind === "data-processor" && node.id.kind === "object" && /^data-processor:[^/]+$/.test(node.id.objectId)
+      && entry.project.info.type === "configuration" && this.connection.state.kind === "ready"
+      && this.connection.state.dataProcessorSpreadsheetTemplateImport) {
+      item.contextValue += "NewDataProcessorSpreadsheetTemplate";
+    }
     if (node.metadataKind === "template" && node.id.kind === "object" && /^document:[^/]+\/template:[^/]+$/.test(node.id.objectId)
       && entry.project.info.type === "configuration" && this.connection.state.kind === "ready"
       && this.connection.state.documentSpreadsheetTemplateImport) {
@@ -822,14 +832,23 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
     return entry.node.metadataKind === "common-template" && state.spreadsheetCellEditing === true;
   }
 
+  private spreadsheetReplacement(entry: TreeEntry, state: Extract<ConnectionState, { kind: "ready" }>) {
+    if (isDataProcessorSpreadsheetCellTarget(entry))
+      return { mode: "dataProcessorSpreadsheet", limits: state.dataProcessorSpreadsheetTemplateImport } as const;
+    if (isReportSpreadsheetCellTarget(entry))
+      return { mode: "reportSpreadsheet", limits: state.reportSpreadsheetTemplateImport } as const;
+    if (isDocumentSpreadsheetCellTarget(entry))
+      return { mode: "documentSpreadsheet", limits: state.documentSpreadsheetTemplateImport } as const;
+    if (entry.node.metadataKind === "common-template")
+      return { mode: "spreadsheet", limits: state.spreadsheetTemplateImport } as const;
+  }
+
   private canChooseTemplateContents(entry: TreeEntry): boolean {
     const state = this.connection.state, node = entry.node;
     if (state.kind !== "ready" || !vscode.workspace.isTrusted || entry.project.info.type !== "configuration" || node.id.kind !== "object") return false;
     return node.metadataKind === "common-template"
       ? !!(state.textTemplateImport || state.htmlTemplateImport || state.binaryTemplateImport || state.spreadsheetTemplateImport)
-      : isDataProcessorSpreadsheetCellTarget(entry) ? !!state.dataProcessorSpreadsheetCellEditing
-        : isReportSpreadsheetCellTarget(entry) ? !!(state.reportSpreadsheetCellEditing || state.reportSpreadsheetTemplateImport)
-        : isDocumentSpreadsheetCellTarget(entry) && !!state.documentSpreadsheetTemplateImport;
+      : !!this.spreadsheetReplacement(entry, state)?.limits || this.canEditSpreadsheetCell(entry, state);
   }
 
   private async chooseTemplateContents(entry: TreeEntry): Promise<void> {
@@ -859,8 +878,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
           if (common && state.binaryTemplateImport) add("replaceBinaryTemplate", "Заменить двоичное содержимое", "Replace binary contents");
           break;
         case "SpreadsheetDocument":
-          if (common ? state.spreadsheetTemplateImport : isReportSpreadsheetCellTarget(entry)
-            ? state.reportSpreadsheetTemplateImport : isDocumentSpreadsheetCellTarget(entry) && state.documentSpreadsheetTemplateImport)
+          if (this.spreadsheetReplacement(entry, state)?.limits)
             add("replaceSpreadsheetTemplate", "Заменить табличный макет из XML", "Replace spreadsheet template from XML");
           if (this.canEditSpreadsheetCell(entry, state))
             add("editSpreadsheetCell", "Изменить текст ячейки", "Edit cell text");

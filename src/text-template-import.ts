@@ -10,7 +10,7 @@ import type { WsImportLimits } from "./ws-import-protocol.js";
 
 type Language = "ru-RU" | "en-US";
 type T = (ru: string, en: string) => string;
-type Mode = "create" | "replace" | "restore" | "html" | "htmlCreate" | "binary" | "binaryCreate" | "spreadsheet" | "spreadsheetCreate" | "documentSpreadsheet" | "documentSpreadsheetCreate" | "reportSpreadsheet" | "reportSpreadsheetCreate";
+type Mode = "create" | "replace" | "restore" | "html" | "htmlCreate" | "binary" | "binaryCreate" | "spreadsheet" | "spreadsheetCreate" | "documentSpreadsheet" | "documentSpreadsheetCreate" | "reportSpreadsheet" | "reportSpreadsheetCreate" | "dataProcessorSpreadsheet" | "dataProcessorSpreadsheetCreate";
 type Receipt = { projectId: string; objectId: string; snapshot: string; bytes: Buffer };
 const hash = (value: unknown): value is string => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 const count = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
@@ -55,14 +55,17 @@ export class TextTemplateEditor {
     const node = entry.node;
     const creatingDocument = mode === "documentSpreadsheetCreate";
     const creatingReport = mode === "reportSpreadsheetCreate";
-    const creatingNested = creatingDocument || creatingReport;
+    const creatingProcessor = mode === "dataProcessorSpreadsheetCreate";
+    const creatingNested = creatingDocument || creatingReport || creatingProcessor;
     const reportSpreadsheet = mode === "reportSpreadsheet" || creatingReport;
-    const ownerKind = reportSpreadsheet ? "report" : "document";
-    const ownerPattern = reportSpreadsheet ? /^report:[^/]+$/ : /^document:[^/]+$/;
-    const templatePattern = reportSpreadsheet ? /^report:[^/]+\/template:[^/]+$/ : /^document:[^/]+\/template:[^/]+$/;
+    const processorSpreadsheet = mode === "dataProcessorSpreadsheet" || creatingProcessor;
+    const ownerField = processorSpreadsheet ? "dataProcessor" : reportSpreadsheet ? "report" : "document";
+    const ownerKind = processorSpreadsheet ? "data-processor" : ownerField;
+    const ownerPattern = new RegExp(`^${ownerKind}:[^/]+$`);
+    const templatePattern = new RegExp(`^${ownerKind}:[^/]+/template:[^/]+$`);
     const creatingSpreadsheet = mode === "spreadsheetCreate" || creatingNested;
     const creating = creatingSpreadsheet || mode === "create" || mode === "htmlCreate" || mode === "binaryCreate";
-    const nestedSpreadsheet = mode === "documentSpreadsheet" || mode === "reportSpreadsheet" || creatingNested;
+    const nestedSpreadsheet = mode === "documentSpreadsheet" || reportSpreadsheet || processorSpreadsheet || creatingNested;
     if (this.active || !this.api.workspace.isTrusted || entry.project.info.type !== "configuration" || node.id.kind !== "object"
       || (creatingNested ? node.metadataKind !== ownerKind || !ownerPattern.test(node.id.objectId)
         : creating ? node.parent !== null : node.metadataKind !== (nestedSpreadsheet ? "template" : "common-template"))
@@ -74,7 +77,7 @@ export class TextTemplateEditor {
     const binary = mode === "binary" || mode === "binaryCreate";
     const spreadsheet = mode === "spreadsheet" || creatingSpreadsheet || nestedSpreadsheet;
     const facts = binary ? binaryFacts : templateFacts;
-    const title = creatingReport ? t("Создать табличный макет отчёта", "Create a report spreadsheet template") : creatingDocument ? t("Создать табличный макет документа", "Create a document spreadsheet template") : creatingSpreadsheet ? t("Создать общий табличный макет", "Create a common spreadsheet template") : spreadsheet ? t("Заменить XML табличного макета", "Replace spreadsheet template XML") : mode === "binaryCreate" ? t("Создать общий двоичный макет", "Create common binary template") : binary ? t("Заменить содержимое двоичного макета", "Replace binary template contents") : mode === "htmlCreate" ? t("Создать общий HTML-макет", "Create common HTML template") : html ? t("Заменить страницу HTML-макета", "Replace HTML template page") : mode === "create" ? t("Создать общий текстовый макет", "Create common text template")
+    const title = creatingProcessor ? t("Создать табличный макет обработки", "Create a data processor spreadsheet template") : creatingReport ? t("Создать табличный макет отчёта", "Create a report spreadsheet template") : creatingDocument ? t("Создать табличный макет документа", "Create a document spreadsheet template") : creatingSpreadsheet ? t("Создать общий табличный макет", "Create a common spreadsheet template") : spreadsheet ? t("Заменить XML табличного макета", "Replace spreadsheet template XML") : mode === "binaryCreate" ? t("Создать общий двоичный макет", "Create common binary template") : binary ? t("Заменить содержимое двоичного макета", "Replace binary template contents") : mode === "htmlCreate" ? t("Создать общий HTML-макет", "Create common HTML template") : html ? t("Заменить страницу HTML-макета", "Replace HTML template page") : mode === "create" ? t("Создать общий текстовый макет", "Create common text template")
       : mode === "restore" ? t("Восстановить содержимое текстового макета", "Restore text template contents")
       : t("Заменить содержимое текстового макета", "Replace text template contents");
     const receipt = this.receipt?.projectId === entry.project.info.projectId && this.receipt.objectId === node.id.objectId
@@ -83,7 +86,7 @@ export class TextTemplateEditor {
       if (!current() || !this.api.workspace.isTrusted || this.revision !== revision) throw new ExplorerError("cancelled");
     };
     const request = (method: string, args: Record<string, unknown> = {}) => tree.request(entry.project, method, args);
-    const prefix = reportSpreadsheet ? "metadata/reportSpreadsheetTemplateImport" : nestedSpreadsheet ? "metadata/documentSpreadsheetTemplateImport" : spreadsheet ? "metadata/spreadsheetTemplateImport" : binary ? "metadata/binaryTemplateImport" : html ? "metadata/htmlTemplateImport" : "metadata/textTemplateImport";
+    const prefix = processorSpreadsheet ? "metadata/dataProcessorSpreadsheetTemplateImport" : reportSpreadsheet ? "metadata/reportSpreadsheetTemplateImport" : nestedSpreadsheet ? "metadata/documentSpreadsheetTemplateImport" : spreadsheet ? "metadata/spreadsheetTemplateImport" : binary ? "metadata/binaryTemplateImport" : html ? "metadata/htmlTemplateImport" : "metadata/textTemplateImport";
     const upload = (action: string, args: Record<string, unknown>) => request(prefix + action, args);
     let paths: string[] = [], targets: string[] = [], listed: string[] = [];
     let uploadId: string | undefined, writing = false;
@@ -106,7 +109,7 @@ export class TextTemplateEditor {
         const name = (await this.api.window.showInputBox({ title, prompt: t("Имя макета в конфигурации 1С", "Template name in the 1C configuration"), ignoreFocusOut: true }))?.trim();
         check();
         if (!name) return;
-        destination = creatingNested ? { name, [ownerKind]: node.id.objectId } : { name };
+        destination = creatingNested ? { name, [ownerField]: node.id.objectId } : { name };
         if (html) {
           const result = await request("metadata/htmlTemplateCreateLanguages");
           check();
@@ -129,7 +132,7 @@ export class TextTemplateEditor {
         }
       } else {
         const objectId = node.id.objectId;
-        const method = reportSpreadsheet ? "metadata/reportSpreadsheetTemplate" : nestedSpreadsheet ? "metadata/documentSpreadsheetTemplate" : spreadsheet ? "metadata/commonSpreadsheetTemplate" : binary ? "metadata/commonBinaryTemplate" : html ? "metadata/commonHtmlTemplate" : "metadata/commonTextTemplate";
+        const method = processorSpreadsheet ? "metadata/dataProcessorSpreadsheetTemplate" : reportSpreadsheet ? "metadata/reportSpreadsheetTemplate" : nestedSpreadsheet ? "metadata/documentSpreadsheetTemplate" : spreadsheet ? "metadata/commonSpreadsheetTemplate" : binary ? "metadata/commonBinaryTemplate" : html ? "metadata/commonHtmlTemplate" : "metadata/commonTextTemplate";
         if (html) {
           const { languages } = await request(method, { objectId });
           check();
@@ -225,9 +228,10 @@ export class TextTemplateEditor {
         descriptions = [before + versionSummary(t("После", "After"), summary, excerpts.after, t)];
       }
       const detail = [
-        creatingNested ? `${destination[ownerKind]} / ${destination.name}` : creating ? destination.name : destination.objectId,
+        creatingNested ? `${destination[ownerField]} / ${destination.name}` : creating ? destination.name : destination.objectId,
         input ? basename(input) : t("Предыдущие байты из этой сессии", "Previous bytes from this session"),
         ...(creatingReport ? [t("Основная схема компоновки отчёта не меняется.", "The report’s main data composition schema is unchanged.")] : []),
+        ...(creatingProcessor ? [t("Формы, модули и соседние макеты не меняются.", "Forms, modules, and other templates are unchanged.")] : []),
         ...(creatingDocument ? [t("Команда печати не создаётся.", "No print command is created.")] : []),
         ...(creatingSpreadsheet ? [t("В новый макет записывается исходный XML без отрисовки или выполнения.", "The new template stores the original XML without rendering or execution.")]
           : spreadsheet ? [t("Заменяется XML целиком. Табличный документ не открывается и не выполняется.", "This replaces the whole XML. It does not open or execute the spreadsheet.")] : []),
@@ -261,6 +265,7 @@ export class TextTemplateEditor {
           : binary ? t("Содержимое двоичного макета заменено.", "Binary template contents replaced.")
           : html ? t("Страница HTML-макета заменена: ", "HTML template page replaced: ") + pageLanguage
           : creatingReport ? t("Табличный макет отчёта создан.", "Report spreadsheet template created.")
+          : creatingProcessor ? t("Табличный макет обработки создан.", "Data processor spreadsheet template created.")
           : creatingDocument ? t("Табличный макет документа создан.", "Document spreadsheet template created.")
           : creatingSpreadsheet ? t("Общий табличный макет создан.", "Common spreadsheet template created.")
           : spreadsheet ? t("XML табличного макета заменён.", "Spreadsheet template XML replaced.")

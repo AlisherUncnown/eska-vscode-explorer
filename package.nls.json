@@ -2,6 +2,7 @@
   "templateContents": "Template Contents…",
   "roleRights": "Roles and Permissions",
   "editSpreadsheetCell": "Edit spreadsheet cell text",
+  "createDataProcessorSpreadsheetTemplate": "Create data processor spreadsheet template from XML",
   "createReportSpreadsheetTemplate": "Create report spreadsheet template from XML",
   "createDocumentSpreadsheetTemplate": "Create document spreadsheet template from XML",
   "createSpreadsheetTemplate": "Create a common spreadsheet template from XML",
