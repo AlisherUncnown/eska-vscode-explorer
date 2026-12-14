@@ -31,9 +31,11 @@ exports.run = async () => {
   const owner = path.join(source, "Documents", "Письмо.xml");
   const descriptor = path.join(source, "Documents", "Письмо", "Templates", "Лист.xml");
   const payload = path.join(source, "Documents", "Письмо", "Templates", "Лист", "Ext", "Template.xml");
+  const version = process.env.ESKA_HOST_SPREADSHEET_XML ?? "2.20";
   const configXml = (await fs.readFile(config, "utf8"))
+    .replace('version="2.20"', `version="${version}"`)
     .replace("</ChildObjects>", "<Document>Письмо</Document></ChildObjects>");
-  const md = 'xmlns="http://v8.1c.ru/8.3/MDClasses" version="2.20"';
+  const md = `xmlns="http://v8.1c.ru/8.3/MDClasses" version="${version}"`;
   const ownerXml = `<MetaDataObject ${md}><Document uuid="11111111-1111-4111-8111-111111111111"><Properties><Name>Письмо</Name></Properties><ChildObjects><Template>Лист</Template></ChildObjects></Document></MetaDataObject>`;
   const templateXml = `<MetaDataObject ${md}><Template uuid="22222222-2222-4222-8222-222222222222"><Properties><Name>Лист</Name><TemplateType>SpreadsheetDocument</TemplateType></Properties></Template></MetaDataObject>`;
   const columnSet = "ec5659fd-ece2-4768-986a-fec291d05381";
@@ -78,5 +80,5 @@ exports.run = async () => {
     ? body.replace(">До<", ">После &amp; &lt;проба&gt;<") : body);
   for (const [file, text] of [[config, configXml], [owner, ownerXml], [descriptor, templateXml]])
     assert.equal(await fs.readFile(file, "utf8"), text);
-  await fs.writeFile(path.join(root, "host-result.json"), JSON.stringify({ passed: true, supported, editor: vscode.version }));
+  await fs.writeFile(path.join(root, "host-result.json"), JSON.stringify({ passed: true, supported, version, editor: vscode.version }));
 };
