@@ -10,6 +10,7 @@ import zipfile
 
 MIB = 1024 * 1024
 SIZE_LIMITS = {'archive': 5 * MIB, 'installed': 10 * MIB, 'javascript': 7 * MIB // 2}
+ROLE_BUNDLES = ('out/role-rights.js', 'out/role-rights.css')
 SETTINGS_BUNDLE = 'out/project-settings.js'
 SCM_BUNDLES = {
     'eska.explorer.scm.commit': ('out/scm-view.js', 'out/scm-view.css'),
@@ -49,6 +50,9 @@ def form_runtime_assets(root, manifest):
     if contributes_command(manifest, 'eska.explorer.configureProject'):
         outputs.discard(SETTINGS_BUNDLE)
     outputs.difference_update(scm_assets(manifest))
+    if contributes_command(manifest, 'eska.explorer.roleRights'):
+        assert set(ROLE_BUNDLES) <= outputs, 'Missing role browser output metadata'
+        outputs.difference_update(ROLE_BUNDLES)
     entrypoints = {'out/query-designer.js', 'out/form-preview.js'}
     required = entrypoints | {'out/form-preview.css'}
     assert required <= outputs, 'Missing form browser output metadata'
@@ -89,6 +93,8 @@ def check(archive, source=None):
         if contributes_command(manifest, 'eska.explorer.configureProject'):
             required += [SETTINGS_BUNDLE, 'resources/settings/settings.css']
         required += scm_assets(manifest)
+        if contributes_command(manifest, 'eska.explorer.roleRights'):
+            required += ROLE_BUNDLES
         # vsce publishes a LICENSE without an extension as LICENSE.txt.
         packaged = {name: 'extension/' + ('LICENSE.txt' if name == 'LICENSE' else name) for name in required}
         expected = set(packaged.values()) | {'extension.vsixmanifest', '[Content_Types].xml'}

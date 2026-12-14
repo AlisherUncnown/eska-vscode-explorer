@@ -1,5 +1,5 @@
 import type * as vscode from "vscode";
-import { ApplyReview } from "./apply-review.js";
+import { randomBytes } from "node:crypto";
 import { ExplorerError, isRecord, isWirePath, type WirePath } from "./protocol.js";
 import { hasDirtySource, nativePath, resolveSourcePath } from "./source.js";
 import type { MetadataTree, TreeEntry } from "./tree.js";
@@ -7,14 +7,7 @@ import type { MetadataTree, TreeEntry } from "./tree.js";
 type Language = "ru-RU" | "en-US";
 type Identity = { id: string; name: string };
 type Right = { objectId: string; roleId: string; name: string; enabled: boolean; editable: boolean; restricted: boolean };
-type Pick = vscode.QuickPickItem & { right: Right; locked: boolean };
 const hash = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
-const rightsLabels: ReadonlyMap<string, [string, string]> = new Map([
-  ["Read", ["Чтение", "Read"]], ["View", ["Просмотр", "View"]],
-  ["Update", ["Изменение", "Update"]], ["Edit", ["Редактирование", "Edit"]],
-  ["Insert", ["Добавление", "Insert"]], ["InteractiveInsert", ["Интерактивное добавление", "Interactive insert"]],
-]);
-
 export function roleRightsTarget(entry: TreeEntry): { roleId: string } | { objectId: string } | undefined {
   if (entry.project.info.type !== "configuration" || entry.node.id.kind !== "object") return;
   const id = entry.node.id.objectId;
@@ -49,107 +42,242 @@ function sourcePaths(value: unknown): WirePath[] {
   return value;
 }
 
-/** The host keeps the original rights and snapshot; selections cannot create new identifiers. */
-export class RoleRightsEditor {
-  private active = false;
-  private disposed = false;
-  private readonly review: ApplyReview;
-  constructor(private readonly api: typeof vscode, private readonly policyReadOnly: (uri: vscode.Uri) => boolean) {
-    this.review = new ApplyReview(api);
-  }
+type Target = NonNullable<ReturnType<typeof roleRightsTarget>>;
+type Mode = "object" | "role";
+type Pair = { roleId: string; objectId: string };
+type Row = { id: string; name: string; pair: Pair; snapshot: string; paths: WirePath[]; writable: boolean; rights: Right[] };
+type Change = { name: string; enabled: boolean };
+type Plan = { row: Row; changes: Change[]; outputSnapshot: string; paths: WirePath[] };
+type View = {
+  panel: vscode.WebviewPanel; tree: MetadataTree; project: TreeEntry["project"]; language: Language; current: () => boolean;
+  mode: Mode; anchor: string; focus: string; revision: number;
+  objects: Identity[]; roles: Identity[]; rows: Row[]; unavailable: string[]; busy: boolean;
+  search: string; offset: number; total: number; draft: Map<string, boolean>; plan?: Plan;
+  notice: string; needsRefresh: boolean; loaded: boolean;
+};
+const PAGE = 8;
+const numberOf = (value: unknown) => typeof value === "number" && Number.isSafeInteger(value) ? value : -1;
+const modeOf = (target: Target): Mode => "roleId" in target ? "role" : "object";
+const idOf = (target: Target) => "roleId" in target ? target.roleId : target.objectId;
+function expected(mode: Mode, id: string): Target { return mode === "role" ? { roleId: id } : { objectId: id }; }
 
-  dispose(): void { this.disposed = true; this.review.dispose(); }
+/** One editor tab per project. Only the extension host can authorize XML writes. */
+export class RoleRightsEditor {
+  private readonly views = new Map<TreeEntry["project"], View>();
+  private disposed = false;
+  constructor(private readonly api: typeof vscode, private readonly policyReadOnly: (uri: vscode.Uri) => boolean, private readonly extensionUri: vscode.Uri) {}
+
+  stale(): void { for (const view of this.views.values()) view.panel.dispose(); this.views.clear(); }
+  dispose(): void { this.disposed = true; this.stale(); }
 
   async run(tree: MetadataTree, entry: TreeEntry, current: () => boolean, language: Language): Promise<void> {
     const target = roleRightsTarget(entry);
-    if (!target || this.active || this.disposed || !this.api.workspace.isTrusted) return;
-    this.active = true;
-    const t = (ru: string, en: string) => language === "ru-RU" ? ru : en;
-    const title = t("Роли и права", "Roles and Permissions");
-    const valid = () => current() && !this.disposed && this.api.workspace.isTrusted;
-    const check = () => { if (!valid()) throw new ExplorerError("cancelled"); };
-    let writing = false;
+    if (!target || this.disposed || !this.api.workspace.isTrusted) return;
+    let view = this.views.get(entry.project);
+    if (view && !this.valid(view)) { view.panel.dispose(); view = undefined; }
+    if (view) {
+      view.panel.reveal();
+      if (view.busy || view.mode === modeOf(target) && view.anchor === idOf(target)) return;
+      if (view.draft.size) { view.notice = this.t(view,"Сначала примени или сбрось черновик.", "Apply or discard the draft first."); await this.publish(view); return; }
+      await this.action(view, () => this.navigate(view, target), false);
+      return;
+    }
+    const assets = this.api.Uri.joinPath(this.extensionUri, "out");
+    const panel = this.api.window.createWebviewPanel("eska.roleRights", language === "ru-RU" ? "Роли и права 1С" : "1C Roles and Permissions",
+      this.api.ViewColumn.Active, { enableScripts: true, localResourceRoots: [assets] });
+    const newView: View = { panel, tree, project: entry.project, current, language, mode: modeOf(target), anchor: idOf(target), focus: "", revision: 0,
+      objects: [], roles: [], rows: [], unavailable: [], busy: false, search: "", offset: 0, total: 0, draft: new Map(), notice: "", needsRefresh: false, loaded: false };
+    this.views.set(entry.project, newView);
+    panel.onDidDispose(() => { if (this.views.get(entry.project) === newView) this.views.delete(entry.project); });
+    panel.webview.onDidReceiveMessage(message => { void this.receive(newView, message).catch(() => undefined); });
+    const nonce = randomBytes(18).toString("base64");
+    const uri = (name: string) => panel.webview.asWebviewUri(this.api.Uri.joinPath(assets, name));
+    panel.webview.html = `<!DOCTYPE html><html lang="${language}"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}'; style-src ${panel.webview.cspSource}"><link rel="stylesheet" href="${uri("role-rights.css")}"></head><body><main id="root"></main><script nonce="${nonce}" src="${uri("role-rights.js")}"></script></body></html>`;
+    await this.action(newView, () => this.refresh(newView), false);
+  }
+
+  private valid(v: View): boolean {
+    return !this.disposed && this.views.get(v.project) === v && v.current() && this.api.workspace.isTrusted;
+  }
+  private check(v: View): void { if (!this.valid(v)) throw new ExplorerError("cancelled"); }
+  private t(v: View, ru: string, en: string): string { return v.language === "ru-RU" ? ru : en; }
+  private own(v: View): Identity[] { return v.mode === "object" ? v.objects : v.roles; }
+  private other(v: View): Identity[] { return v.mode === "object" ? v.roles : v.objects; }
+  private request(v: View, method: string, args: Record<string, unknown> = {}) {
+    this.check(v);
+    return v.tree.request(v.project, method, args);
+  }
+
+  private async refresh(v: View): Promise<void> {
+    const directory = await this.request(v, "metadata/roleRights");
+    this.check(v);
+    v.objects = identities(directory.objects);
+    v.roles = identities(directory.roles);
+    if (!this.own(v).some(item => item.id === v.anchor)) v.anchor = this.own(v)[0]?.id ?? "";
+    v.needsRefresh = false;
+    await this.publish(v, true);
+    await this.load(v);
+  }
+
+  private async navigate(v: View, target: Target, focus = ""): Promise<void> {
+    const mode = modeOf(target), id = idOf(target);
+    if (!(mode === "object" ? v.objects : v.roles).some(item => item.id === id)) return;
+    v.mode = mode; v.anchor = id; v.focus = focus; v.offset = 0; v.search = "";
+    await this.load(v);
+  }
+
+  private async load(v: View): Promise<void> {
+    const query = v.search.toLocaleLowerCase(v.language);
+    const relevant = this.other(v).filter(item => item.name.toLocaleLowerCase(v.language).includes(query) || item.id.toLocaleLowerCase(v.language).includes(query));
+    v.total = relevant.length;
+    v.offset = Math.max(0, Math.min(v.offset, Math.floor(Math.max(v.total - 1, 0) / PAGE) * PAGE));
+    const page = v.anchor ? relevant.slice(v.offset, v.offset + PAGE) : [];
+    v.rows = []; v.unavailable = []; v.revision++;
+    await this.publish(v);
+    const fixed = v.anchor, mode = v.mode;
+    for (let offset = 0; offset < page.length; offset += 2) {
+      this.check(v);
+      const slice = await Promise.all(page.slice(offset, offset + 2).map(async item => {
+        const pair = mode === "object" ? { objectId: fixed, roleId: item.id } : { roleId: fixed, objectId: item.id };
+        try {
+          const info = await this.request(v, "metadata/roleRights", pair);
+          if (!hash(info.snapshot) || typeof info.writable !== "boolean") throw new ExplorerError("protocolInvalid");
+          return { id: item.id, name: item.name, pair, snapshot: info.snapshot, paths: sourcePaths(info.paths),
+            writable: info.writable, rights: readRights(info.rights, pair.objectId, pair.roleId) };
+        } catch { return item.id; }
+      }));
+      this.check(v);
+      for (const row of slice) if (typeof row === "string") v.unavailable.push(row); else v.rows.push(row);
+      await this.publish(v);
+    }
+    if (!v.rows.some(row => row.id === v.focus)) v.focus = v.rows[0]?.id ?? "";
+  }
+
+  private async publish(v: View, directory = false): Promise<void> {
+    if (!this.valid(v)) return;
+    await v.panel.webview.postMessage({ type: "roleState", language: v.language, mode: v.mode, anchor: v.anchor, focus: v.focus, revision: v.revision,
+      ...(directory ? { objects: v.objects, roles: v.roles } : {}),
+      rows: v.rows.map(row => ({ id: row.id, name: row.name, writable: row.writable,
+        rights: row.rights.map(({ name, enabled, editable, restricted }) => ({ name, enabled, editable, restricted })) })),
+      busy: v.busy, unavailable: v.unavailable.map(id => this.other(v).find(entry => entry.id === id)?.name ?? id),
+      query: v.search, offset: v.offset, total: v.total, pageSize: PAGE, notice: v.notice, needsRefresh: v.needsRefresh,
+      draft: [...v.draft].map(([name, enabled]) => ({ name, enabled })),
+      review: v.plan ? { paths: v.plan.paths.map(nativePath), changes: v.plan.changes } : null,
+    });
+  }
+
+  private async guard(v: View, row: Row, paths = row.paths): Promise<void> {
+    this.check(v);
+    const root = v.project.info.sourcePath;
+    if (paths.some(path => this.policyReadOnly(this.api.Uri.file(resolveSourcePath(root, path)))))
+      throw new ExplorerError("requestFailed", "role_read_only");
+    if (await hasDirtySource(row.paths.map(path => resolveSourcePath(root, path)), this.api.workspace.textDocuments))
+      throw new ExplorerError("requestFailed", "role_dirty");
+    this.check(v);
+  }
+
+  private async preview(v: View): Promise<void> {
+    const row = v.rows.find(r => r.id === v.focus);
+    if (!row?.writable || !v.draft.size || v.needsRefresh) return;
+    const changes = [...v.draft].map(([name, enabled]) => ({ name, enabled }));
+    await this.guard(v, row, []);
+    const plan = await this.request(v, "metadata/roleRightsPreview", { ...row.pair, snapshot: row.snapshot, changes });
+    const paths = sourcePaths(plan.paths), original = new Set(row.paths.map(nativePath));
+    if (plan.snapshot !== row.snapshot || !hash(plan.outputSnapshot) || plan.changed !== true ||
+      paths.some(path => !original.has(nativePath(path)))) throw new ExplorerError("protocolInvalid");
+    await this.guard(v, row, paths);
+    v.plan = { row, changes, outputSnapshot: plan.outputSnapshot, paths };
+  }
+
+  private async apply(v: View): Promise<void> {
+    const plan = v.plan;
+    if (!plan || v.needsRefresh) return;
+    await this.guard(v, plan.row, plan.paths);
+    delete v.plan; v.needsRefresh = true;
+    const applied = await this.request(v, "metadata/roleRightsApply", { ...plan.row.pair, snapshot: plan.row.snapshot,
+      changes: plan.changes, outputSnapshot: plan.outputSnapshot });
+    if (applied.changed !== true || applied.outputSnapshot !== plan.outputSnapshot) throw new ExplorerError("protocolInvalid");
+    v.draft.clear(); v.needsRefresh = false;
+    await this.load(v);
+    v.notice = this.t(v,"Права роли сохранены.", "Role permissions saved.");
+  }
+
+  private async action(v: View, work: () => Promise<void>, writing: boolean): Promise<void> {
+    if (!this.valid(v) || v.busy) return;
+    v.busy = true; v.notice = "";
     try {
-      const request = (method: string, args: Record<string, unknown>) => tree.request(entry.project, method, args);
-      const catalog = await request("metadata/roleRights", target);
-      check();
-      const byRole = "roleId" in target;
-      const candidates = identities(byRole ? catalog.objects : catalog.roles);
-      if (!candidates.length) {
-        void this.api.window.showInformationMessage(t("Нет объектов или ролей, доступных для просмотра.", "No objects or roles are available."));
-        return;
-      }
-      const choice = await this.api.window.showQuickPick(candidates.map(item => ({ label: item.name, description: item.id, id: item.id })),
-        { title, placeHolder: byRole ? t("Выбрать справочник или документ", "Choose a catalog or document") : t("Выбрать роль", "Choose a role"),
-          matchOnDescription: true, ignoreFocusOut: true });
-      check();
-      if (!choice) return;
-      const objectId = byRole ? choice.id : target.objectId;
-      const roleId = byRole ? target.roleId : choice.id;
-      const pair = { objectId, roleId };
-      const info = await request("metadata/roleRights", pair);
-      check();
-      const originalPaths = sourcePaths(info.paths);
-      const paths = originalPaths.map(path => resolveSourcePath(entry.project.info.sourcePath, path));
-      if (!hash(info.snapshot) || typeof info.writable !== "boolean") throw new ExplorerError("protocolInvalid");
-      const rights = readRights(info.rights, objectId, roleId);
-      const picks: Pick[] = rights.map(right => {
-        const label = rightsLabels.get(right.name)?.[language === "ru-RU" ? 0 : 1] ?? right.name;
-        const locked = !info.writable || !right.editable || right.restricted;
-        const restriction = right.restricted ? t(" · ограничение доступа (RLS)", " · data access restriction (RLS)") : "";
-        return { label: locked ? `$(lock) ${label}` : label, description: locked
-          ? `${right.enabled ? t("разрешено", "granted") : t("выключено", "not granted")}${restriction}` : right.name,
-          picked: right.enabled && !locked, right, locked };
-      });
-      const selected = await this.api.window.showQuickPick(picks, {
-        title: `${title} · ${choice.label}`, canPickMany: true, ignoreFocusOut: true,
-        placeHolder: t("Отметь права. Строки с замком не изменяются.", "Select permissions. Locked entries cannot be changed."),
-      });
-      check();
-      if (!selected) return;
-      const enabled = new Set(selected.map(item => item.right.name));
-      const changes = picks.filter(item => !item.locked && item.right.enabled !== enabled.has(item.right.name))
-        .map(item => ({ name: item.right.name, enabled: enabled.has(item.right.name) }));
-      if (!changes.length) return;
-      const guard = async (changed: string[] = []) => {
-        check();
-        if (changed.some(path => this.policyReadOnly(this.api.Uri.file(path))))
-          throw new ExplorerError("requestFailed", "role_read_only");
-        if (await hasDirtySource(paths, this.api.workspace.textDocuments))
-          throw new ExplorerError("requestFailed", "role_dirty");
-        check();
-      };
-      await guard();
-      const args = { ...pair, snapshot: info.snapshot, changes };
-      const plan = await request("metadata/roleRightsPreview", args);
-      check();
-      const changedPaths = sourcePaths(plan.paths);
-      const checkedPaths = new Set(originalPaths.map(nativePath));
-      if (plan.snapshot !== info.snapshot || !hash(plan.outputSnapshot) || plan.changed !== true
-        || changedPaths.some(path => !checkedPaths.has(nativePath(path)))) throw new ExplorerError("protocolInvalid");
-      const resolved = changedPaths.map(path => resolveSourcePath(entry.project.info.sourcePath, path));
-      await guard(resolved);
-      const detail = [
-        `${objectId} · ${roleId}`, ...changedPaths.map(nativePath), "",
-        ...changes.map(change => `${change.enabled ? "+" : "−"} ${rightsLabels.get(change.name)?.[language === "ru-RU" ? 0 : 1] ?? change.name}`),
-        "", t("Изменяются только указанные декларации. Эффективный доступ пользователей здесь не вычисляется.",
-          "Only the listed declarations change. Effective user permissions are not calculated here."),
-      ].join("\n");
-      if (!await this.review.show(title, detail, t("Применить", "Apply"), t("Отмена", "Cancel"))) return;
-      await guard(resolved);
-      writing = true;
-      const applied = await request("metadata/roleRightsApply", { ...args, outputSnapshot: plan.outputSnapshot });
-      if (applied.changed !== true || applied.outputSnapshot !== plan.outputSnapshot)
-        throw new ExplorerError("protocolInvalid");
-      if (valid()) void this.api.window.showInformationMessage(t("Права роли сохранены.", "Role permissions saved."));
+      await this.publish(v);
+      await work();
     } catch (problem) {
-      if (!writing && problem instanceof ExplorerError && ["cancelled", "obsolete"].includes(problem.code)) return;
       const code = problem instanceof ExplorerError ? problem.domain ?? problem.code : undefined;
-      const notice = writing ? t("Не удалось подтвердить запись. Перед повтором перечитай права.", "Could not confirm the write. Read the permissions before retrying.")
-        : code === "role_dirty" ? t("Сохрани открытые файлы роли и конфигурации, затем повтори.", "Save the open role and configuration files, then try again.")
-        : code === "role_read_only" ? t("Файл прав доступен только для чтения.", "The rights file is read-only.")
-        : t("Не удалось открыть или проверить правку прав роли.", "Could not open or review the role permissions.");
-      if (valid()) void this.api.window.showErrorMessage(notice);
-    } finally { this.active = false; }
+      v.notice = code === "role_dirty" ? this.t(v,"Сохрани открытые файлы роли и конфигурации, затем повтори.", "Save the open role and configuration files, then try again.")
+        : code === "role_read_only" ? this.t(v,"Файл прав доступен только для чтения.", "The rights file is read-only.")
+        : writing && v.needsRefresh ? this.t(v,"Не удалось подтвердить запись. Обнови данные перед повтором.", "Write could not be confirmed. Refresh before retrying.")
+        : this.t(v,"Не удалось проверить изменения. Проверь зависимости прав и актуальность файлов.", "Could not review the changes. Check permission dependencies and file freshness.");
+    } finally { v.busy = false; await this.publish(v); }
+  }
+
+  private async receive(v: View, value: unknown): Promise<void> {
+    if (!isRecord(value) || !this.valid(v)) return;
+    if (value.type === "ready") { v.loaded = true; await this.publish(v, true); return; }
+    if (v.busy || value.revision !== v.revision) return;
+    const noDraft = () => {
+      if (!v.draft.size) return true;
+      v.notice = this.t(v,"Сначала примени или сбрось черновик.", "Apply or discard the draft first.");
+      return false;
+    };
+    switch (value.type) {
+      case "select":
+        if (typeof value.id === "string" && v.anchor !== value.id && noDraft()) {
+          const id = value.id;
+          await this.action(v, () => this.navigate(v, expected(v.mode, id)), false); return;
+        }
+        break;
+      case "mode":
+        if ((value.mode === "object" || value.mode === "role") && value.mode !== v.mode && noDraft()) {
+          const mode = value.mode, anchor = v.rows.find(row => row.id === v.focus)?.id ?? this.other(v)[0]?.id;
+          if (anchor) await this.action(v, () => this.navigate(v, expected(mode, anchor), v.anchor), false);
+          return;
+        }
+        break;
+      case "page":
+        if (noDraft() && (value.delta === -1 || value.delta === 1)) {
+          v.offset += numberOf(value.delta) * PAGE;
+          await this.action(v, () => this.load(v), false); return;
+        }
+        break;
+      case "search":
+        if (typeof value.query === "string" && value.query.length <= 128 && value.query !== v.search && noDraft()) {
+          v.search = value.query; v.offset = 0;
+          await this.action(v, () => this.load(v), false); return;
+        }
+        break;
+      case "refresh":
+        if (noDraft() || v.needsRefresh) {
+          v.draft.clear(); delete v.plan;
+          await this.action(v, () => this.refresh(v), false); return;
+        }
+        break;
+      case "focus":
+        if (v.focus !== value.id && typeof value.id === "string" && v.rows.some(row => row.id === value.id) && noDraft()) { v.focus = value.id; v.notice = ""; }
+        break;
+      case "toggle": {
+        const row = v.rows.find(r => r.id === value.id);
+        const right = row?.rights.find(r => r.name === value.name);
+        if (!row?.writable || !right?.editable || right.restricted || v.plan || v.needsRefresh) break;
+        if (v.focus !== row.id && !noDraft()) break;
+        v.focus = row.id;
+        if (v.draft.has(right.name)) v.draft.delete(right.name);
+        else v.draft.set(right.name, !right.enabled);
+        v.notice = "";
+        break;
+      }
+      case "reset": v.draft.clear(); delete v.plan; v.notice = ""; break;
+      case "preview": if (v.draft.size && !v.plan && !v.needsRefresh) await this.action(v, () => this.preview(v), false); return;
+      case "cancelReview": delete v.plan; break;
+      case "apply": if (v.plan && !v.needsRefresh) await this.action(v, () => this.apply(v), true); return;
+      default: return;
+    }
+    await this.publish(v);
   }
 }

@@ -104,7 +104,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
   private readonly projectCheck: ProjectCheck;
   private readonly projectRuntime: ProjectRuntime;
   private readonly projects = new WorkspaceProjects();
-  private readonly roleRightsEditor = new RoleRightsEditor(vscode, configuredReadOnlyResource);
+  private readonly roleRightsEditor: RoleRightsEditor;
   private readonly runDebug = new RunDebugView(this.projects);
   private readonly legacyNotices = new Set<string>();
   private readonly view: vscode.TreeView<Element>;
@@ -157,6 +157,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
   private supportContextsPending: Promise<void> = Promise.resolve();
 
   constructor(private readonly context: vscode.ExtensionContext) {
+    this.roleRightsEditor = new RoleRightsEditor(vscode, configuredReadOnlyResource, context.extensionUri);
     this.git.configureScm(context, (key, ...values) => this.text(key, ...values), text => this.output.warn(text));
     this.scm = new MetadataChanges(context, this.git, () => this.treeLanguage, async () => {
       await this.projects.settled();
@@ -1764,6 +1765,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
     this.pictureImportEditor.stale();
     this.textTemplateEditor.stale();
     this.spreadsheetCellEditor.stale();
+    this.roleRightsEditor.stale();
     this.queries.stale();
     this.formPreview.changed(undefined);
     this.supportContextsPending = this.supportContexts.stop(); this.supportContextsKey = undefined;

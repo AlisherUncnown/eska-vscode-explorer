@@ -22,6 +22,9 @@ async function find(explorer, objectId) {
 }
 exports.run = async () => {
   const { root, source } = JSON.parse(process.env.ESKA_HOST_FIXTURE);
+  if (process.env.ESKA_HOST_ROLE_LOCALE === "ru-RU") {
+    await vscode.workspace.getConfiguration("eska.explorer").update("treeLanguage", "ru-RU", vscode.ConfigurationTarget.Workspace);
+  }
   const extension = vscode.extensions.all.find(e => e.packageJSON.name === "eska-explorer");
   const explorer = await extension.activate();
   await vscode.commands.executeCommand("eska.explorer.disconnect");
@@ -58,31 +61,59 @@ exports.run = async () => {
   }
   if (isNew) {
     await pause(850);
-    const editor = explorer.roleRightsEditor, api = editor.api, review = editor.review.show;
-    const notices = [], errors = [];
-    editor.api = { workspace: vscode.workspace, Uri: vscode.Uri, window: {
-      showQuickPick: async (items, options) => {
-        if (!options.canPickMany) return items.find(item => item.id === roleId || item.id === objectId);
-        return items.filter(item => item.picked || item.right.name === "Read");
-      },
-      showInformationMessage: async message => notices.push(message),
-      showErrorMessage: async message => errors.push(message),
-    } };
-    let confirmed = 0;
-    editor.review.show = async (_title, body) => {
-      assert.match(body, /Rights\.xml/);
-      assert.match(body, /\+ (Чтение|Read)/);
-      assert.equal(await fs.readFile(rights, "utf8"), initial);
-      return ++confirmed === 2;
-    };
-    try {
-      await vscode.commands.executeCommand("eska.explorer.roleRights", roleEntry);
-      assert.equal(await fs.readFile(rights, "utf8"), initial);
-      await vscode.commands.executeCommand("eska.explorer.roleRights", objectEntry);
-    } finally { editor.api = api; editor.review.show = review; }
-    assert.deepEqual(errors, []);
-    assert.equal(notices.length, 1);
-    assert.equal(confirmed, 2);
+    const editor = explorer.roleRightsEditor;
+    await vscode.commands.executeCommand("eska.explorer.roleRights", roleEntry);
+    const view = await until(() => [...editor.views.values()].find(v => v.loaded && !v.busy), "role tab did not load");
+    assert.equal(view.panel.viewType, "eska.roleRights");
+    assert.equal(view.anchor, roleId);
+    assert.equal(view.mode, "role");
+    assert.match(view.panel.webview.html, /role-rights\.css/);
+    const post = (type, extra = {}) => editor.receive(view, { type, revision: view.revision, ...extra });
+    assert.ok(view.rows.some(row => row.pair.objectId === objectId));
+    await post("toggle", { id: objectId, name: "Read" });
+    await post("preview");
+    assert.equal(view.plan?.paths.at(-1).value, "Roles/" + role + "/Ext/Rights.xml");
+    assert.equal(await fs.readFile(rights, "utf8"), initial);
+    await post("cancelReview");
+    assert.equal(view.draft.size, 1);
+    assert.equal(await fs.readFile(rights, "utf8"), initial);
+    await post("reset");
+    await vscode.commands.executeCommand("eska.explorer.roleRights", objectEntry);
+    assert.equal([...editor.views.values()][0], view);
+    assert.equal(view.anchor, objectId);
+    assert.equal(view.mode, "object");
+    if (process.env.ESKA_HOST_DEBUG_PORT) {
+      await vscode.commands.executeCommand("workbench.action.closeSidebar");
+      await vscode.commands.executeCommand("workbench.action.closeAuxiliaryBar");
+      const ui = await require("./webview-host.cjs").frame({ selector: ".workspace .inspector", state: { title: view.panel.title } });
+      const click = async selector => {
+        await until(() => ui.evaluate(`(() => { const button = document.querySelector(${JSON.stringify(selector)}); if (!button || button.disabled) return false; button.click(); return true; })()`), selector);
+      };
+      try {
+        if (process.env.ESKA_HOST_RIGHTS_WIDE === "1") {
+          await until(() => ui.evaluate("innerWidth > 1000 && getComputedStyle(document.querySelector('.workspace')).gridTemplateColumns.split(' ').length === 3"), "three-pane desktop layout");
+        }
+        if (process.env.ESKA_HOST_ROLE_LOCALE === "ru-RU") {
+          assert.equal(await ui.evaluate("document.querySelector('h1')?.textContent"), "Роли и права");
+          assert.equal(await ui.evaluate("document.querySelector('.segmented button')?.textContent"), "По объектам");
+        }
+        await click(`[data-permission-row="${roleId}"] [data-permission="Read"]`);
+        await until(() => view.draft.size === 1, "DOM click did not enter the role draft");
+        await ui.screenshot("roles-draft.png");
+        await click('[data-action="preview"]');
+        await until(() => !view.busy && view.plan?.changes.length === 1, "DOM review did not publish the exact plan");
+        assert.equal(await fs.readFile(rights, "utf8"), initial);
+        await ui.screenshot("roles-review.png");
+        await click('[data-action="apply"]');
+        await until(() => !view.busy && view.draft.size === 0, "DOM apply did not finish");
+      } finally { ui.close(); }
+    } else {
+      await post("toggle", { id: roleId, name: "Read" });
+      await post("preview");
+      assert.equal(view.plan?.changes.length, 1);
+      await post("apply");
+    }
+    assert.equal(view.draft.size, 0);
     assert.equal(await fs.readFile(rights, "utf8"), initial.replace("<value>false</value>", "<value>true</value>"));
     assert.equal(await fs.readFile(config, "utf8"), configXml);
     assert.equal(await fs.readFile(cat, "utf8"), catXml);

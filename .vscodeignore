@@ -11,6 +11,8 @@
 !out/scm-view.css
 !out/scm-history.js
 !out/scm-history.css
+!out/role-rights.js
+!out/role-rights.css
 !out/form-preview.js
 !out/THIRD-PARTY-NOTICES.txt
 !resources/analyzer-notices/*
