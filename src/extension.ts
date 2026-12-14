@@ -1,5 +1,5 @@
 import { RoleRightsEditor, roleRightsTarget } from "./role-rights-editor.js";
-import { SpreadsheetCellEditor, isDocumentSpreadsheetCellTarget } from "./spreadsheet-cell-editor.js";
+import { SpreadsheetCellEditor, isDocumentSpreadsheetCellTarget, isReportSpreadsheetCellTarget } from "./spreadsheet-cell-editor.js";
 import { TextTemplateEditor } from "./text-template-import.js";
 import { PictureImportEditor } from "./picture-import.js";
 import { WsImportEditor } from "./ws-import.js";
@@ -358,8 +358,9 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
       if (!tree || state.kind !== "ready" || !entry || !("node" in entry)
         || entry.project.info.type !== "configuration" || !tree.projects.includes(entry.project)) return;
       const nested = isDocumentSpreadsheetCellTarget(entry);
-      if (nested ? !state.documentSpreadsheetCellEditing : !state.spreadsheetCellEditing) return;
-      return this.spreadsheetCellEditor.run(tree, entry, () => this.tree === tree && !this.disposed, this.treeLanguage, nested || state.spreadsheetCells);
+      const report = isReportSpreadsheetCellTarget(entry);
+      if (report ? !state.reportSpreadsheetCellEditing : nested ? !state.documentSpreadsheetCellEditing : !state.spreadsheetCellEditing) return;
+      return this.spreadsheetCellEditor.run(tree, entry, () => this.tree === tree && !this.disposed, this.treeLanguage, nested || report || state.spreadsheetCells);
     }));
     this.disposables.push(vscode.commands.registerCommand("eska.explorer.replaceSpreadsheetTemplate", (selected?: Element) => {
       const tree = this.tree, state = this.connection.state, entry = selected ?? this.view.selection[0];
@@ -806,8 +807,8 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
     if (state.kind !== "ready" || !vscode.workspace.isTrusted || entry.project.info.type !== "configuration" || node.id.kind !== "object") return false;
     return node.metadataKind === "common-template"
       ? !!(state.textTemplateImport || state.htmlTemplateImport || state.binaryTemplateImport || state.spreadsheetTemplateImport)
-      : node.metadataKind === "template" && /^document:[^/]+\/template:[^/]+$/.test(node.id.objectId)
-        && !!state.documentSpreadsheetTemplateImport;
+      : isReportSpreadsheetCellTarget(entry) ? !!state.reportSpreadsheetCellEditing
+        : isDocumentSpreadsheetCellTarget(entry) && !!state.documentSpreadsheetTemplateImport;
   }
 
   private async chooseTemplateContents(entry: TreeEntry): Promise<void> {
@@ -837,9 +838,10 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
           if (common && state.binaryTemplateImport) add("replaceBinaryTemplate", "Заменить двоичное содержимое", "Replace binary contents");
           break;
         case "SpreadsheetDocument":
-          if (common ? state.spreadsheetTemplateImport : state.documentSpreadsheetTemplateImport)
+          if (common ? state.spreadsheetTemplateImport : isDocumentSpreadsheetCellTarget(entry) && state.documentSpreadsheetTemplateImport)
             add("replaceSpreadsheetTemplate", "Заменить табличный макет из XML", "Replace spreadsheet template from XML");
-          if (common ? state.spreadsheetCellEditing : state.documentSpreadsheetCellEditing)
+          if (common ? state.spreadsheetCellEditing : isReportSpreadsheetCellTarget(entry)
+            ? state.reportSpreadsheetCellEditing : state.documentSpreadsheetCellEditing)
             add("editSpreadsheetCell", "Изменить текст ячейки", "Edit cell text");
           break;
       }

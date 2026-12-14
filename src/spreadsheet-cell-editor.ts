@@ -37,6 +37,11 @@ export function isDocumentSpreadsheetCellTarget(entry: TreeEntry): boolean {
     && /^document:[^/]+\/template:[^/]+$/.test(entry.node.id.objectId);
 }
 
+export function isReportSpreadsheetCellTarget(entry: TreeEntry): boolean {
+  return entry.node.metadataKind === "template" && entry.node.id.kind === "object"
+    && /^report:[^/]+\/template:[^/]+$/.test(entry.node.id.objectId);
+}
+
 export class SpreadsheetCellEditor {
   private active = false;
   private revision = 0;
@@ -49,9 +54,9 @@ export class SpreadsheetCellEditor {
   dispose(): void { this.stale(); }
 
   async run(tree: MetadataTree, entry: TreeEntry, current: () => boolean, locale: "ru-RU" | "en-US", listing = false): Promise<void> {
-    const document = isDocumentSpreadsheetCellTarget(entry);
+    const nested = isDocumentSpreadsheetCellTarget(entry) || isReportSpreadsheetCellTarget(entry);
     if (this.active || !this.api.workspace.isTrusted || entry.project.info.type !== "configuration"
-      || (!document && entry.node.metadataKind !== "common-template") || entry.node.id.kind !== "object") return;
+      || (!nested && entry.node.metadataKind !== "common-template") || entry.node.id.kind !== "object") return;
     this.active = true;
     const t = (ru: string, en: string) => locale === "ru-RU" ? ru : en;
     const title = t("Изменить текст ячейки табличного макета", "Edit spreadsheet cell text");
@@ -73,7 +78,7 @@ export class SpreadsheetCellEditor {
       const info = await request("metadata/spreadsheetCell", target);
       check();
       if (!digest(info.snapshot) || typeof info.text !== "string" || typeof info.writable !== "boolean"
-        || !Array.isArray(info.paths) || info.paths.length !== (document ? 4 : 3) || !info.paths.every(isWirePath)
+        || !Array.isArray(info.paths) || info.paths.length !== (nested ? 4 : 3) || !info.paths.every(isWirePath)
         || Buffer.byteLength(info.text) > maxTextBytes) throw new ExplorerError("protocolInvalid");
       if (selection.kind === "cell" && info.snapshot !== selection.snapshot)
         throw new ExplorerError("requestFailed", "spreadsheet_listing_stale");
