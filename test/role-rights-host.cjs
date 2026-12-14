@@ -59,10 +59,13 @@ exports.run = async () => {
     assert.equal(matches(entry, "roleRights"), isNew);
     assert.equal(matches(entry, "properties"), true);
   }
+  const roleCommand = explorer.getTreeItem(roleEntry).command;
+  assert.equal(roleCommand?.command, isNew ? "eska.explorer.roleRights" : "eska.explorer.openSource");
+  assert.equal(explorer.getTreeItem(objectEntry).command?.command, "eska.explorer.openSource");
   if (isNew) {
     await pause(850);
     const editor = explorer.roleRightsEditor;
-    await vscode.commands.executeCommand("eska.explorer.roleRights", roleEntry);
+    await vscode.commands.executeCommand(roleCommand.command, ...roleCommand.arguments);
     const view = await until(() => [...editor.views.values()].find(v => v.loaded && !v.busy), "role tab did not load");
     assert.equal(view.panel.viewType, "eska.roleRights");
     assert.equal(view.anchor, roleId);

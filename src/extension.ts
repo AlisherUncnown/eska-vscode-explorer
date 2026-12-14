@@ -868,16 +868,18 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
       if (entry.project.info.type === "processing" && this.connection.state.externalHtmlTemplateCreate) item.contextValue += "NewExternalHtmlTemplate";
     }
     if (this.canChooseTemplateContents(entry)) item.contextValue += "TemplateContents";
-    if (this.connection.state.kind === "ready" && this.connection.state.roleRightsEditor && roleRightsTarget(entry)) {
-      item.contextValue += "RoleRights";
-    }
+    const rightsTarget = this.connection.state.kind === "ready" && this.connection.state.roleRightsEditor
+      ? roleRightsTarget(entry) : undefined;
+    if (rightsTarget) item.contextValue += "RoleRights";
     item.accessibilityInformation = { label: support ? `${label}. ${this.support.explanation(entry)}` : label };
     item.iconPath = node.state === "error" ? new vscode.ThemeIcon("warning") : this.metadataIcon(entry);
     if (!node.parent) item.description = entry.project.info.scope.kind === "member"
       ? `${entry.project.info.scope.name} · ${this.text(entry.project.info.type)}` : this.text(entry.project.info.type);
     // A command on the form branch would limit native expansion to the chevron.
     if (node.id.kind === "standardAttribute") item.command = { command: "eska.explorer.properties", title: this.text("properties"), arguments: [entry] };
-    else if (node.id.kind !== "collection" && !formBranch) item.command = { command: "eska.explorer.openSource", title: this.text("openSource"), arguments: [entry] };
+    else if (rightsTarget && "roleId" in rightsTarget && vscode.workspace.isTrusted) {
+      item.command = { command: "eska.explorer.roleRights", title: this.text("roleRights"), arguments: [entry] };
+    } else if (node.id.kind !== "collection" && !formBranch) item.command = { command: "eska.explorer.openSource", title: this.text("openSource"), arguments: [entry] };
     return item;
   }
 
