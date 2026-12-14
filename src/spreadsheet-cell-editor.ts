@@ -32,6 +32,11 @@ const compare = (left: Address, right: Address) => left.row - right.row || left.
   || (left.language < right.language ? -1 : left.language === right.language ? 0 : 1);
 const formatAddress = (cell: Address) => `R${cell.row + 1}C${cell.column + 1} · ${cell.language}`;
 
+export function isDocumentSpreadsheetCellTarget(entry: TreeEntry): boolean {
+  return entry.node.metadataKind === "template" && entry.node.id.kind === "object"
+    && /^document:[^/]+\/template:[^/]+$/.test(entry.node.id.objectId);
+}
+
 export class SpreadsheetCellEditor {
   private active = false;
   private revision = 0;
@@ -44,8 +49,9 @@ export class SpreadsheetCellEditor {
   dispose(): void { this.stale(); }
 
   async run(tree: MetadataTree, entry: TreeEntry, current: () => boolean, locale: "ru-RU" | "en-US", listing = false): Promise<void> {
+    const document = isDocumentSpreadsheetCellTarget(entry);
     if (this.active || !this.api.workspace.isTrusted || entry.project.info.type !== "configuration"
-      || entry.node.metadataKind !== "common-template" || entry.node.id.kind !== "object") return;
+      || (!document && entry.node.metadataKind !== "common-template") || entry.node.id.kind !== "object") return;
     this.active = true;
     const t = (ru: string, en: string) => locale === "ru-RU" ? ru : en;
     const title = t("Изменить текст ячейки табличного макета", "Edit spreadsheet cell text");
@@ -67,7 +73,7 @@ export class SpreadsheetCellEditor {
       const info = await request("metadata/spreadsheetCell", target);
       check();
       if (!digest(info.snapshot) || typeof info.text !== "string" || typeof info.writable !== "boolean"
-        || !Array.isArray(info.paths) || info.paths.length !== 3 || !info.paths.every(isWirePath)
+        || !Array.isArray(info.paths) || info.paths.length !== (document ? 4 : 3) || !info.paths.every(isWirePath)
         || Buffer.byteLength(info.text) > maxTextBytes) throw new ExplorerError("protocolInvalid");
       if (selection.kind === "cell" && info.snapshot !== selection.snapshot)
         throw new ExplorerError("requestFailed", "spreadsheet_listing_stale");
@@ -123,11 +129,11 @@ export class SpreadsheetCellEditor {
       const notice = reason === "unsupported_spreadsheet_cell"
         ? t("Нет существующего обычного текста на этом языке, либо адрес внутри объединения.", "No existing plain text in that language, or the address is inside a merged cell.")
         : reason === "unsupported_type" || reason === "unsupported_layout" || reason === "unsupported_version"
-        ? t("Нужен общий табличный макет Designer XML 2.20.", "A common spreadsheet template in Designer XML 2.20 is required.")
+        ? t("Нужен поддерживаемый табличный макет Designer XML 2.20.", "A supported spreadsheet template in Designer XML 2.20 is required.")
         : code === "spreadsheet_listing_stale"
         ? t("Макет изменился после загрузки списка. Открой список заново.", "The template changed after listing. Open the list again.")
         : code === "template_dirty"
-        ? t("Сохрани открытые файлы макета и конфигурации и повтори.", "Save the open template and configuration files, then try again.")
+        ? t("Сохрани открытые файлы макета, владельца и конфигурации и повтори.", "Save the open template, owner and configuration files, then try again.")
         : code === "property_read_only"
         ? t("Макет доступен только для чтения.", "The template is read-only.")
         : writing

@@ -1,5 +1,5 @@
 import { RoleRightsEditor, roleRightsTarget } from "./role-rights-editor.js";
-import { SpreadsheetCellEditor } from "./spreadsheet-cell-editor.js";
+import { SpreadsheetCellEditor, isDocumentSpreadsheetCellTarget } from "./spreadsheet-cell-editor.js";
 import { TextTemplateEditor } from "./text-template-import.js";
 import { PictureImportEditor } from "./picture-import.js";
 import { WsImportEditor } from "./ws-import.js";
@@ -355,9 +355,11 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
     }));
     this.disposables.push(vscode.commands.registerCommand("eska.explorer.editSpreadsheetCell", (selected?: Element) => {
       const tree = this.tree, state = this.connection.state, entry = selected ?? this.view.selection[0];
-      if (!tree || state.kind !== "ready" || !state.spreadsheetCellEditing || !entry || !("node" in entry)
+      if (!tree || state.kind !== "ready" || !entry || !("node" in entry)
         || entry.project.info.type !== "configuration" || !tree.projects.includes(entry.project)) return;
-      return this.spreadsheetCellEditor.run(tree, entry, () => this.tree === tree && !this.disposed, this.treeLanguage, state.spreadsheetCells);
+      const nested = isDocumentSpreadsheetCellTarget(entry);
+      if (nested ? !state.documentSpreadsheetCellEditing : !state.spreadsheetCellEditing) return;
+      return this.spreadsheetCellEditor.run(tree, entry, () => this.tree === tree && !this.disposed, this.treeLanguage, nested || state.spreadsheetCells);
     }));
     this.disposables.push(vscode.commands.registerCommand("eska.explorer.replaceSpreadsheetTemplate", (selected?: Element) => {
       const tree = this.tree, state = this.connection.state, entry = selected ?? this.view.selection[0];
@@ -837,7 +839,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
         case "SpreadsheetDocument":
           if (common ? state.spreadsheetTemplateImport : state.documentSpreadsheetTemplateImport)
             add("replaceSpreadsheetTemplate", "Заменить табличный макет из XML", "Replace spreadsheet template from XML");
-          if (common && state.spreadsheetCellEditing)
+          if (common ? state.spreadsheetCellEditing : state.documentSpreadsheetCellEditing)
             add("editSpreadsheetCell", "Изменить текст ячейки", "Edit cell text");
           break;
       }
