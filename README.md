@@ -7,6 +7,30 @@
 
 Проект в активной разработке. [Установить из Open VSX](https://open-vsx.org/extension/1c-tooling/eska-explorer) · [Скачать VSIX](https://github.com/odineska/eska-vscode-explorer/releases) · [Пошаговое руководство](https://odineska.tech/eska/docs/explorer/)
 
+## RSCode на Linux (экспериментально)
+
+Для [RSCode 1.150.0.1](https://github.com/rokartur/rscode/releases/tag/v1.150.0.1) можно установить Explorer без открытия карточки расширения:
+
+```sh
+rscode --install-extension 1c-tooling.eska-explorer
+```
+
+Если RSCode завершает работу с `GDK is not able to create a GL context`, закройте
+его и запустите из терминала так:
+
+```sh
+WEBKIT_DISABLE_DMABUF_RENDERER=1 rscode
+```
+
+Если RSCode распакован из архива и не добавлен в PATH, в каталоге редактора
+используйте `./bin/rscode` для установки и `WEBKIT_DISABLE_DMABUF_RENDERER=1 ./rscode`
+для запуска. Переменная действует только для этого запуска, отключает DMA-BUF
+в WebKitGTK и не меняет настройки VS Code. Это обход
+[сбоя WebView RSCode](https://github.com/rokartur/rscode/issues/369),
+а не настройка ESKA. Если Explorer просит бэкенд, установите компонент Project
+через **ESKA → Управление компонентами** или укажите существующий `eska-project`.
+Этот режим не заменяет проверку полного набора функций в VS Code.
+
 ## Скринкасты
 
 На демоконфигурациях 1С показаны действия в VS Code. В новых роликах видны курсор и клики. Нажмите на превью, чтобы открыть видео с паузой и перемоткой.
