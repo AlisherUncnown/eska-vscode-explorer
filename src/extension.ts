@@ -1,5 +1,5 @@
 import { RoleRightsEditor, roleRightsTarget } from "./role-rights-editor.js";
-import { SpreadsheetCellEditor, isDataProcessorSpreadsheetCellTarget, isDocumentSpreadsheetCellTarget, isExternalSpreadsheetCellTarget, isReportSpreadsheetCellTarget } from "./spreadsheet-cell-editor.js";
+import { SpreadsheetCellEditor, isDataProcessorSpreadsheetCellTarget, isDocumentSpreadsheetCellTarget, isExternalTemplateTarget, isReportSpreadsheetCellTarget } from "./spreadsheet-cell-editor.js";
 import { TextTemplateEditor, isExternalSpreadsheetOwner } from "./text-template-import.js";
 import { PictureImportEditor } from "./picture-import.js";
 import { WsImportEditor } from "./ws-import.js";
@@ -337,9 +337,12 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
     for (const mode of ["create", "replace", "restore"] as const) {
       this.disposables.push(vscode.commands.registerCommand(`eska.explorer.${mode}TextTemplate`, (selected?: Element) => {
         const tree = this.tree, state = this.connection.state, entry = selected ?? this.view.selection[0];
-        if (!tree || state.kind !== "ready" || !state.textTemplateImport || !entry || !("node" in entry)
-          || entry.project.info.type !== "configuration" || !tree.projects.includes(entry.project)) return;
-        return this.textTemplateEditor.run(tree, entry, mode, state.textTemplateImport,
+        if (!tree || state.kind !== "ready" || !entry || !("node" in entry)
+          || !tree.projects.includes(entry.project)) return;
+        const external = mode === "replace" && isExternalTemplateTarget(entry);
+        const limits = external ? state.externalTextTemplateImport : entry.project.info.type === "configuration" ? state.textTemplateImport : undefined;
+        if (!limits) return;
+        return this.textTemplateEditor.run(tree, entry, external ? "externalText" : mode, limits,
           () => this.tree === tree && !this.disposed, this.treeLanguage);
       }));
     }
@@ -837,7 +840,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
   }
 
   private canEditSpreadsheetCell(entry: TreeEntry, state: Extract<ConnectionState, { kind: "ready" }>): boolean {
-    if (isExternalSpreadsheetCellTarget(entry)) return state.externalSpreadsheetCellEditing === true;
+    if (isExternalTemplateTarget(entry)) return state.externalSpreadsheetCellEditing === true;
     if (entry.project.info.type !== "configuration") return false;
     if (isDataProcessorSpreadsheetCellTarget(entry)) return state.dataProcessorSpreadsheetCellEditing === true;
     if (isReportSpreadsheetCellTarget(entry)) return state.reportSpreadsheetCellEditing === true;
@@ -846,7 +849,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
   }
 
   private spreadsheetReplacement(entry: TreeEntry, state: Extract<ConnectionState, { kind: "ready" }>) {
-    if (isExternalSpreadsheetCellTarget(entry))
+    if (isExternalTemplateTarget(entry))
       return { mode: "externalSpreadsheet", limits: state.externalSpreadsheetTemplateImport } as const;
     if (entry.project.info.type !== "configuration") return;
     if (isDataProcessorSpreadsheetCellTarget(entry))
@@ -863,7 +866,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
     const state = this.connection.state, node = entry.node;
     if (state.kind !== "ready" || !vscode.workspace.isTrusted || node.id.kind !== "object") return false;
     if (entry.project.info.type !== "configuration")
-      return !!this.spreadsheetReplacement(entry, state)?.limits || this.canEditSpreadsheetCell(entry, state);
+      return (isExternalTemplateTarget(entry) && !!state.externalTextTemplateImport) || !!this.spreadsheetReplacement(entry, state)?.limits || this.canEditSpreadsheetCell(entry, state);
     return node.metadataKind === "common-template"
       ? !!(state.textTemplateImport || state.htmlTemplateImport || state.binaryTemplateImport || state.spreadsheetTemplateImport)
       : !!this.spreadsheetReplacement(entry, state)?.limits || this.canEditSpreadsheetCell(entry, state);
@@ -887,6 +890,8 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
           if (common && state.textTemplateImport) {
             add("replaceTextTemplate", "Заменить текст из файла", "Replace text from file");
             add("restoreTextTemplate", "Восстановить предыдущий текст", "Restore previous text");
+          } else if (isExternalTemplateTarget(entry) && state.externalTextTemplateImport) {
+            add("replaceTextTemplate", "Заменить текст из файла", "Replace text from file");
           }
           break;
         case "HTMLDocument":

@@ -47,7 +47,7 @@ export function isDataProcessorSpreadsheetCellTarget(entry: TreeEntry): boolean 
     && /^data-processor:[^/]+\/template:[^/]+$/.test(entry.node.id.objectId);
 }
 
-export function isExternalSpreadsheetCellTarget(entry: TreeEntry): boolean {
+export function isExternalTemplateTarget(entry: TreeEntry): boolean {
   return (entry.project.info.type === "processing" && isDataProcessorSpreadsheetCellTarget(entry))
     || (entry.project.info.type === "report" && isReportSpreadsheetCellTarget(entry));
 }
@@ -65,7 +65,7 @@ export class SpreadsheetCellEditor {
 
   async run(tree: MetadataTree, entry: TreeEntry, current: () => boolean, locale: "ru-RU" | "en-US", listing = false): Promise<void> {
     const nested = isDocumentSpreadsheetCellTarget(entry) || isReportSpreadsheetCellTarget(entry) || isDataProcessorSpreadsheetCellTarget(entry);
-    const external = isExternalSpreadsheetCellTarget(entry);
+    const external = isExternalTemplateTarget(entry);
     if (this.active || !this.api.workspace.isTrusted || (!external && entry.project.info.type !== "configuration")
       || (!nested && entry.node.metadataKind !== "common-template") || entry.node.id.kind !== "object") return;
     this.active = true;
