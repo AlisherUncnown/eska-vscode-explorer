@@ -207,6 +207,9 @@ try {
     fixture.query = await (await import("./query-fixture.mjs")).createQuerySource(fixture);
     await writeFile(fixture.module, '\ufeff// owner 😀\r\nQ = "SELECT 1\r\n|AS Value";\r\nOther = 42;\r\n');
   }
+  if (basename(suite) === "query-compat-host.cjs") {
+    await writeFile(fixture.module, 'Q = "SELECT 1 AS A, 2 AS B";\n');
+  }
   if (basename(suite) === "query-dcs-host.cjs") {
     await writeFile(fixture.module, '\ufeff// owner 😀\r\nQ = "SELECT T.Ref AS Value FROM Catalog.Товары AS T";\r\nOther = 42;\r\n');
   }

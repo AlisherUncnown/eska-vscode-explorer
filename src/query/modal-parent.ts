@@ -58,12 +58,18 @@ export async function hideOwnedQuery(uri: vscode.Uri): Promise<void> {
   const tabs = () => vscode.window.tabGroups.all.flatMap(group => group.tabs.filter(owned));
   let pending = tabs();
   for (let tab = pending[0]; tab; tab = pending[0]) {
-    // Closing the last tab in a group may shift every column to its right.
-    const viewColumn = tab.group.viewColumn;
-    await vscode.window.showTextDocument(uri, { viewColumn, preview: tab.isPreview });
-    const active = vscode.window.tabGroups.activeTabGroup;
-    if (active.viewColumn !== viewColumn || !owned(active.activeTab)) throw new ExplorerError("sourceChanged");
-    await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+    const dirty = tab.isDirty || vscode.workspace.textDocuments.some(doc => doc.uri.toString() === key && doc.isDirty);
+    if (!dirty) {
+      // A clean private tab needs no revert. The public API also works when a workbench lacks the VS Code command.
+      if (!await vscode.window.tabGroups.close(tab, true)) throw new ExplorerError("sourceChanged");
+    } else {
+      // Closing the last tab in a group may shift every column to its right.
+      const viewColumn = tab.group.viewColumn;
+      await vscode.window.showTextDocument(uri, { viewColumn, preview: tab.isPreview });
+      const active = vscode.window.tabGroups.activeTabGroup;
+      if (active.viewColumn !== viewColumn || !owned(active.activeTab)) throw new ExplorerError("sourceChanged");
+      await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+    }
     const remaining = tabs();
     if (remaining.length >= pending.length) throw new ExplorerError("sourceChanged");
     pending = remaining;
