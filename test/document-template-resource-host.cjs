@@ -8,7 +8,8 @@ exports.run = async () => {
   const { root, source } = JSON.parse(process.env.ESKA_HOST_FIXTURE);
   const binary = !!process.env.ESKA_HOST_DOCUMENT_BINARY_TEMPLATE;
   const processorBinary = process.env.ESKA_HOST_PROCESSOR_BINARY === "1";
-  const processor = processorBinary || !!process.env.ESKA_HOST_PROCESSOR_TEXT_TEMPLATE;
+  const processorBsp = process.env.ESKA_HOST_PROCESSOR_TEXT_BSP === "1";
+  const processor = processorBinary || processorBsp || !!process.env.ESKA_HOST_PROCESSOR_TEXT_TEMPLATE;
   let [object, name, suffix, capability, command] = processorBinary
     ? ["_ДемоШаблонСообщенияДляЗаказаПокупателя", "Логотип", "bin", "dataProcessorBinaryTemplateImport", "eska.explorer.replaceBinaryTemplate"]
     : processor
@@ -16,6 +17,7 @@ exports.run = async () => {
     : binary
     ? ["_ДемоСчетНаОплатуПокупателю", "ПФ_DOC_СчетНаОплату_ru", "bin", "documentBinaryTemplateImport", "eska.explorer.replaceBinaryTemplate"]
     : ["СогласиеНаОбработкуПерсональныхДанных", "ПредупреждениеОбУведомленииРКН_ru", "txt", "documentTextTemplateImport", "eska.explorer.replaceTextTemplate"];
+  if (processorBsp) [object, name] = ["ЗаполнениеКалендарныхГрафиков", "ДатыПасха"];
   if (binary && process.env.ESKA_HOST_DOCUMENT_BINARY_ORDERS === "1") {
     [object, name] = ["Orders", "Blob"];
   }

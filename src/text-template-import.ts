@@ -384,7 +384,7 @@ export class TextTemplateEditor {
           : documentBinary ? t("Для двоичного макета документа нужна выгрузка XML 2.20–2.22 с совпадающими дескрипторами.", "Document BinaryData templates require matching XML 2.20–2.22 descriptors.")
           : binary ? t("Этот бэкенд не поддерживает версию XML двоичного макета или версии дескрипторов расходятся.", "The backend does not support this binary template XML version, or descriptor versions do not match.")
           : spreadsheet ? t("Этот бэкенд не поддерживает версию XML табличного макета или версии дескрипторов расходятся.", "The backend does not support this spreadsheet template XML version, or descriptor versions do not match.")
-          : processorText ? t("Для текстового макета обработки нужна выгрузка XML 2.22 с совпадающими дескрипторами.", "Data processor TextDocument templates require matching XML 2.22 descriptors.")
+          : processorText ? t("Для текстового макета обработки нужна выгрузка XML 2.20–2.22 с совпадающими дескрипторами.", "Data processor TextDocument templates require matching XML 2.20–2.22 descriptors.")
           : documentText ? t("Для текстового макета документа нужна выгрузка XML 2.20 или 2.21 с совпадающими дескрипторами.", "Document TextDocument templates require matching XML 2.20 or 2.21 descriptors.")
           : html ? t("Этот бэкенд не поддерживает версию XML HTML-макета или версии дескрипторов расходятся.", "The backend does not support this HTML template XML version, or descriptor versions do not match.")
           : t("Этот бэкенд не поддерживает версию XML текстового макета или версии дескрипторов расходятся.", "The backend does not support this text template XML version, or descriptor versions do not match.")

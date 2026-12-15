@@ -8,7 +8,8 @@ exports.run = async () => {
   const { root, source } = JSON.parse(process.env.ESKA_HOST_FIXTURE);
   const binary = process.env.ESKA_HOST_DOCUMENT_CREATE_KIND === "BinaryData";
   const processorBinary = process.env.ESKA_HOST_PROCESSOR_BINARY === "1";
-  const processor = processorBinary || process.env.ESKA_HOST_PROCESSOR_TEXT_CREATE === "1";
+  const processorBsp = process.env.ESKA_HOST_PROCESSOR_TEXT_BSP === "1";
+  const processor = processorBinary || processorBsp || process.env.ESKA_HOST_PROCESSOR_TEXT_CREATE === "1";
   let [object, name, suffix, capability, marker, command] = processorBinary
     ? ["_ДемоШаблонСообщенияДляЗаказаПокупателя", "Логотип", "bin", "dataProcessorBinaryTemplateCreate", "NewDataProcessorBinaryTemplate", "createDataProcessorBinaryTemplate"]
     : processor
@@ -16,6 +17,7 @@ exports.run = async () => {
     : binary
     ? ["_ДемоСчетНаОплатуПокупателю", "ПФ_DOC_СчетНаОплату_ru", "bin", "documentBinaryTemplateCreate", "NewDocumentBinaryTemplate", "createDocumentBinaryTemplate"]
     : ["СогласиеНаОбработкуПерсональныхДанных", "ПредупреждениеОбУведомленииРКН_ru", "txt", "documentTextTemplateCreate", "NewDocumentTextTemplate", "createDocumentTextTemplate"];
+  if (processorBsp) [object, name] = ["ЗаполнениеКалендарныхГрафиков", "ДатыПасха"];
   if (binary && process.env.ESKA_HOST_DOCUMENT_BINARY_ORDERS === "1") {
     [object, name] = ["Orders", "Blob"];
   }
@@ -27,7 +29,7 @@ exports.run = async () => {
   const original = await snapshot(source);
   const profile = original["Configuration.xml"].toString().match(/<MetaDataObject[^>]* version="(2\.2[012])"/)?.[1];
   assert.ok(profile);
-  const bsl = `${owners}/${object}/Ext/${processorBinary ? "ObjectModule" : "ManagerModule"}.bsl`;
+  const bsl = processorBsp ? "DataProcessors/_ДемоШаблонСообщенияДляЗаказаПокупателя/Ext/ObjectModule.bsl" : `${owners}/${object}/Ext/${processorBinary ? "ObjectModule" : "ManagerModule"}.bsl`;
   assert.ok(original[bsl]?.length > 0);
   const candidate = original[`${folder}/${name}/Ext/Template.${suffix}`];
   assert.ok(candidate?.length > 0);
