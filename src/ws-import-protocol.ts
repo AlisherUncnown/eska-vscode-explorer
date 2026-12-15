@@ -38,6 +38,10 @@ export function dataProcessorSpreadsheetTemplateImportLimits(response: unknown):
   return resourceLimits(response, "dataProcessorSpreadsheetTemplateImport", 91, 8_388_608);
 }
 
+export function externalHtmlTemplateImportLimits(response: unknown): WsImportLimits | undefined {
+  return resourceLimits(response, "externalHtmlTemplateImport", 99);
+}
+
 export function externalBinaryTemplateCreateLimits(response: unknown): WsImportLimits | undefined {
   return resourceLimits(response, "externalBinaryTemplateCreate", 98);
 }

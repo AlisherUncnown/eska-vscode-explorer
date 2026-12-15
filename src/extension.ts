@@ -385,9 +385,12 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
     }));
     this.disposables.push(vscode.commands.registerCommand("eska.explorer.replaceHtmlTemplate", (selected?: Element) => {
       const tree = this.tree, state = this.connection.state, entry = selected ?? this.view.selection[0];
-      if (!tree || state.kind !== "ready" || !state.htmlTemplateImport || !entry || !("node" in entry)
-        || entry.project.info.type !== "configuration" || !tree.projects.includes(entry.project)) return;
-      return this.textTemplateEditor.run(tree, entry, "html", state.htmlTemplateImport,
+      if (!tree || state.kind !== "ready" || !entry || !("node" in entry)
+        || !tree.projects.includes(entry.project)) return;
+      const external = entry.project.info.type === "processing" && isExternalTemplateTarget(entry);
+      const limits = external ? state.externalHtmlTemplateImport : entry.project.info.type === "configuration" ? state.htmlTemplateImport : undefined;
+      if (!limits) return;
+      return this.textTemplateEditor.run(tree, entry, external ? "externalHtml" : "html", limits,
         () => this.tree === tree && !this.disposed, this.treeLanguage);
     }));
     this.disposables.push(vscode.commands.registerCommand("eska.explorer.createDocumentSpreadsheetTemplate", (selected?: Element) => {
@@ -887,7 +890,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
     const state = this.connection.state, node = entry.node;
     if (state.kind !== "ready" || !vscode.workspace.isTrusted || node.id.kind !== "object") return false;
     if (entry.project.info.type !== "configuration")
-      return (isExternalTemplateTarget(entry) && !!(state.externalTextTemplateImport || state.externalBinaryTemplateImport)) || !!this.spreadsheetReplacement(entry, state)?.limits || this.canEditSpreadsheetCell(entry, state);
+      return (isExternalTemplateTarget(entry) && !!(state.externalTextTemplateImport || state.externalBinaryTemplateImport || (entry.project.info.type === "processing" && state.externalHtmlTemplateImport))) || !!this.spreadsheetReplacement(entry, state)?.limits || this.canEditSpreadsheetCell(entry, state);
     return node.metadataKind === "common-template"
       ? !!(state.textTemplateImport || state.htmlTemplateImport || state.binaryTemplateImport || state.spreadsheetTemplateImport)
       : !!this.spreadsheetReplacement(entry, state)?.limits || this.canEditSpreadsheetCell(entry, state);
@@ -916,7 +919,8 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
           }
           break;
         case "HTMLDocument":
-          if (common && state.htmlTemplateImport) add("replaceHtmlTemplate", "Заменить HTML-страницу из файла", "Replace HTML page from file");
+          if ((common && state.htmlTemplateImport) || (entry.project.info.type === "processing" && isExternalTemplateTarget(entry) && state.externalHtmlTemplateImport))
+            add("replaceHtmlTemplate", "Заменить HTML-страницу из файла", "Replace HTML page from file");
           break;
         case "BinaryData":
           if ((common && state.binaryTemplateImport) || (isExternalTemplateTarget(entry) && state.externalBinaryTemplateImport))
