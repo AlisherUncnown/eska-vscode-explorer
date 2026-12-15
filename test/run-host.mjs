@@ -42,6 +42,14 @@ try {
   const fixture = await createTreeProject(join(root, "project"), ["language-reference-host.cjs", "language-library-host.cjs", "language-add-host.cjs"].includes(basename(suite)) ? "processing" : process.env.ESKA_HOST_PROJECT_TYPE ?? "configuration");
   if (basename(suite) === "scm-history-host.cjs") await (await import(pathToFileURL(suite).href)).prepare(fixture);
   // Auto-activation can open metadata before the suite starts; publish this fixture first.
+  if (basename(suite) === "common-binary-profiles-host.cjs") {
+    const source = process.env.ESKA_HOST_COMMON_BINARY;
+    if (!source || !isAbsolute(source)) throw new Error("Set ESKA_HOST_COMMON_BINARY to an absolute pinned configuration fixture.");
+    await rm(fixture.source, { recursive: true });
+    await cp(join(source, "src"), fixture.source, { recursive: true });
+    await cp(join(source, "eska.toml"), join(fixture.root, "eska.toml"));
+    fixture.profile = JSON.parse(await readFile(join(source, "manifest.json"), "utf8")).format;
+  }
   if (basename(suite) === "role-rights-host.cjs") {
     fixture.roleRights = await (await import("./role-rights-fixture.cjs")).prepare(fixture);
   }
