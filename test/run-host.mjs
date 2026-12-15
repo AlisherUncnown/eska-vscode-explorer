@@ -494,7 +494,7 @@ ${basename(suite) === "run-debug-presence-normal-host.cjs"
       ...(fixture.library ? { ESKA_CONFIG_DIR: fixture.library.configDir } : {}),
       ...(fixture.activity ? { ESKA_CONFIG_DIR: fixture.activity.configDir } : {}),
       ...(fixture.formActivity ? { ESKA_CONFIG_DIR: fixture.formActivity.configDir } : {}),
-      ESKA_HOST_FIXTURE: JSON.stringify(fixture), ESKA_HOST_SECOND_FIXTURE: JSON.stringify(secondFixture) }, stdio: ["ignore", "pipe", "pipe"] });
+      ESKA_HOST_LAUNCHED_MS: String(Date.now()), ESKA_HOST_FIXTURE: JSON.stringify(fixture), ESKA_HOST_SECOND_FIXTURE: JSON.stringify(secondFixture) }, stdio: ["ignore", "pipe", "pipe"] });
     const attempt = {index:run,phase:run === -1 ? 'language-registration' : 'suite',startedAt:new Date().toISOString(),pid:child.pid};
     receipt.runs.push(attempt);await saveReceipt();
     let output = "";
