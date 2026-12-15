@@ -83,7 +83,12 @@ exports.run = async () => {
   const editor = explorer.spreadsheetCellEditor, api = editor.api, review = editor.review.show;
   const errors = [];
   let reviews = 0;
-  const importLimits = state.externalSpreadsheetTemplateImport;
+  const otherResources = {
+    externalSpreadsheetTemplateImport: state.externalSpreadsheetTemplateImport,
+    externalTextTemplateImport: state.externalTextTemplateImport,
+    externalBinaryTemplateImport: state.externalBinaryTemplateImport,
+    externalHtmlTemplateImport: state.externalHtmlTemplateImport,
+  };
   editor.api = { workspace: vscode.workspace, Uri: vscode.Uri, window: {
     showQuickPick: async choices => {
       assert.ok(!choices.some(item => item.choice === "cell" && item.cell.row === 0 && item.cell.column === 3));
@@ -100,8 +105,11 @@ exports.run = async () => {
   };
   try {
     state.externalSpreadsheetCellEditing = false;
-    assert.equal(menuShown(), !!importLimits);
-    state.externalSpreadsheetTemplateImport = undefined;
+    // The shared contents menu can remain visible for other external formats;
+    // type-specific choices are resolved only after opening that menu.
+    assert.equal(menuShown(), Object.entries(otherResources).some(([key, limits]) =>
+      !!limits && (key !== "externalHtmlTemplateImport" || kind === "epf")));
+    for (const key of Object.keys(otherResources)) state[key] = undefined;
     assert.equal(menuShown(), false);
     await vscode.commands.executeCommand("eska.explorer.editSpreadsheetCell", entry);
     assert.equal(reviews, 0);
@@ -112,7 +120,12 @@ exports.run = async () => {
     assert.deepEqual(errors, []);
     assert.deepEqual(await snapshot(source), { ...original, [relative]: Buffer.from(after) });
     assert.deepEqual(await snapshot(reference), originalRef);
-  } finally { state.externalSpreadsheetCellEditing = true; state.externalSpreadsheetTemplateImport = importLimits; editor.api = api; editor.review.show = review; }
+  } finally {
+    state.externalSpreadsheetCellEditing = true;
+    Object.assign(state, otherResources);
+    editor.api = api;
+    editor.review.show = review;
+  }
   assert.equal(reviews, 2);
   await fs.writeFile(path.join(root, "host-result.json"), JSON.stringify({ passed: true, externalSpreadsheetCell: kind, xmlProfile: profile, editor: vscode.version }));
 };
