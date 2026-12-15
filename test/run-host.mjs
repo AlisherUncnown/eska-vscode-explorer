@@ -210,6 +210,9 @@ try {
     fixture.query = await (await import("./query-fixture.mjs")).createQuerySource(fixture);
     await writeFile(fixture.module, '\ufeff// owner 😀\r\nQ = "SELECT 1\r\n|AS Value";\r\nOther = 42;\r\n');
   }
+  if (basename(suite) === "query-compat-host.cjs") {
+    await writeFile(fixture.module, 'Q = "SELECT 1 AS A, 2 AS B";\n');
+  }
   if (basename(suite) === "query-dcs-host.cjs") {
     await writeFile(fixture.module, '\ufeff// owner 😀\r\nQ = "SELECT T.Ref AS Value FROM Catalog.Товары AS T";\r\nOther = 42;\r\n');
   }
@@ -494,7 +497,7 @@ ${basename(suite) === "run-debug-presence-normal-host.cjs"
       ...(fixture.library ? { ESKA_CONFIG_DIR: fixture.library.configDir } : {}),
       ...(fixture.activity ? { ESKA_CONFIG_DIR: fixture.activity.configDir } : {}),
       ...(fixture.formActivity ? { ESKA_CONFIG_DIR: fixture.formActivity.configDir } : {}),
-      ESKA_HOST_FIXTURE: JSON.stringify(fixture), ESKA_HOST_SECOND_FIXTURE: JSON.stringify(secondFixture) }, stdio: ["ignore", "pipe", "pipe"] });
+      ESKA_HOST_LAUNCHED_MS: String(Date.now()), ESKA_HOST_FIXTURE: JSON.stringify(fixture), ESKA_HOST_SECOND_FIXTURE: JSON.stringify(secondFixture) }, stdio: ["ignore", "pipe", "pipe"] });
     const attempt = {index:run,phase:run === -1 ? 'language-registration' : 'suite',startedAt:new Date().toISOString(),pid:child.pid};
     receipt.runs.push(attempt);await saveReceipt();
     let output = "";

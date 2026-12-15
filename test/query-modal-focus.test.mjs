@@ -191,7 +191,7 @@ test("a query action failure closes its document and never replays the action", 
   assert.equal(actions, 1); assert.equal(value.opened.length, 1); assert.equal(value.closed.length, 1);
 });
 
-function ownedTabFixture({ refuseClose = false, redirectFocus = false } = {}) {
+function ownedTabFixture({ refuseClose = false, redirectFocus = false, dirty = true, dirtyDocument = false } = {}) {
   const uri = { toString: () => "eska-query:/draft.sdbl" };
   const other = { toString: () => "file:///other.bsl" };
   class TabInputText {
@@ -199,24 +199,34 @@ function ownedTabFixture({ refuseClose = false, redirectFocus = false } = {}) {
   }
   const groups = [uri, uri, other].map((path, index) => {
     const group = { viewColumn: index + 1, tabs: [] };
-    group.activeTab = { group, input: new TabInputText(path), isPreview: index === 0 };
+    group.activeTab = { group, input: new TabInputText(path), isPreview: index === 0, isDirty: dirty };
     group.tabs.push(group.activeTab);
     return group;
   });
   const foreign = groups[2].activeTab;
   const tabGroups = { all: groups, activeTabGroup: groups[1] };
   const shown = [], closed = [];
-  const vscode = { TabInputText, window: { tabGroups, async showTextDocument(path, options) {
+  function closeTab(tab) {
+    closed.push(tab);
+    if (refuseClose) return false;
+    groups.splice(groups.indexOf(tab.group), 1);
+    for (const [index, group] of groups.entries()) group.viewColumn = index + 1;
+    return true;
+  }
+  tabGroups.close = async (tab, preserveFocus) => {
+    assert.equal(preserveFocus, true);
+    assert.equal(dirty || dirtyDocument, false);
+    return closeTab(tab);
+  };
+  const vscode = { TabInputText, workspace: { textDocuments: [{ uri, isDirty: dirtyDocument }] }, window: { tabGroups, async showTextDocument(path, options) {
     shown.push(options);
     const next = groups.find(group => group.viewColumn === options.viewColumn);
     assert.equal(next.activeTab.input.uri, path);
     tabGroups.activeTabGroup = redirectFocus ? foreign.group : next;
   } }, commands: { async executeCommand(command) {
     assert.equal(command, "workbench.action.revertAndCloseActiveEditor");
-    closed.push(tabGroups.activeTabGroup.activeTab);
-    if (refuseClose) return;
-    groups.splice(groups.indexOf(tabGroups.activeTabGroup), 1);
-    for (const [index, group] of groups.entries()) group.viewColumn = index + 1;
+    assert.equal(dirty || dirtyDocument, true);
+    closeTab(tabGroups.activeTabGroup.activeTab);
   } } };
   return { uri, foreign, groups, shown, closed, hideOwnedQuery: nativeAdapters(vscode)("modal-parent").hideOwnedQuery };
 }
@@ -228,6 +238,21 @@ test("closing owned query splits follows live columns and preserves unrelated ta
   assert.equal(value.closed.length, 2);
   assert.equal(value.groups.length, 1);
   assert.equal(value.groups[0].activeTab, value.foreign);
+});
+
+test("a clean private query closes through the public tab API without stealing focus", async () => {
+  const value = ownedTabFixture({ dirty: false, redirectFocus: true });
+  await value.hideOwnedQuery(value.uri);
+  assert.deepEqual(value.shown, []);
+  assert.equal(value.closed.length, 2);
+  assert.deepEqual(value.groups.map(group => group.activeTab), [value.foreign]);
+});
+
+test("a dirty document never takes the clean-tab path even if the tab snapshot is clean", async () => {
+  const value = ownedTabFixture({ dirty: false, dirtyDocument: true });
+  await value.hideOwnedQuery(value.uri);
+  assert.equal(value.shown.length, 2);
+  assert.equal(value.closed.length, 2);
 });
 
 test("closing an owned query stops if the editor refuses to close or focus is redirected", async () => {
