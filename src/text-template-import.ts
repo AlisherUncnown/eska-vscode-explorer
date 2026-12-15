@@ -360,7 +360,7 @@ export class TextTemplateEditor {
           : binary ? t("Этот бэкенд не поддерживает версию XML двоичного макета или версии дескрипторов расходятся.", "The backend does not support this binary template XML version, or descriptor versions do not match.")
           : spreadsheet ? t("Табличному макету нужна выгрузка XML 2.20 или 2.22 с совпадающими версиями дескрипторов.", "Spreadsheet templates require XML 2.20 or 2.22 with matching descriptor versions.")
           : html ? t("Для HTML нужна выгрузка XML 2.20.", "HTML requires an XML 2.20 export.")
-          : t("Нужна выгрузка XML 2.20 или 2.22.", "An XML 2.20 or 2.22 export is required.")
+          : t("Этот бэкенд не поддерживает версию XML текстового макета или версии дескрипторов расходятся.", "The backend does not support this text template XML version, or descriptor versions do not match.")
         : code === "template_no_languages" ? t("В конфигурации нет языка с подходящим кодом для HTML-макета.",
           "The configuration has no language with a supported code for an HTML template.")
         : reason === "ambiguous_language" ? t("В конфигурации есть совпадающие языки или коды языков.",
