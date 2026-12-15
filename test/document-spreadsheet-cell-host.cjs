@@ -198,8 +198,14 @@ async function checkReportAuthoring(explorer, extension, source, root, owner, pa
     assert.match(descriptor, /<TemplateType>SpreadsheetDocument<\/TemplateType>/);
     const ownerAfter = await fs.readFile(owner, "utf8");
     assert.equal(ownerAfter.replace(/^[ \t]*<Template>НовыйМакет<\/Template>\r?\n/m, ""), ownerBefore);
+    // Start the replacement in a fresh session after the structural write.
+    await vscode.commands.executeCommand("eska.explorer.disconnect");
+    await vscode.commands.executeCommand("eska.explorer.connect");
+    await waitFor(() => find(explorer, "report:АнализВерсийОбъектов/template:НовыйМакет"));
     const sheet = await waitFor(() => find(explorer));
     await vscode.commands.executeCommand("eska.explorer.replaceSpreadsheetTemplate", sheet);
+    assert.deepEqual(errors, []);
+    assert.equal(reviews, 3, "replacement reached the review");
     assert.equal(await fs.readFile(payload, "utf8"), original);
     assert.equal(await fs.readFile(owner, "utf8"), ownerAfter);
     assert.deepEqual(await fs.readFile(dcs), dcsBefore);
