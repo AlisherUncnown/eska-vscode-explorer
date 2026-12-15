@@ -11,7 +11,7 @@ import type { WsImportLimits } from "./ws-import-protocol.js";
 
 type Language = "ru-RU" | "en-US";
 type T = (ru: string, en: string) => string;
-type Mode = "create" | "replace" | "restore" | "html" | "htmlCreate" | "binary" | "binaryCreate" | "spreadsheet" | "spreadsheetCreate" | "documentSpreadsheet" | "documentSpreadsheetCreate" | "reportSpreadsheet" | "reportSpreadsheetCreate" | "dataProcessorSpreadsheet" | "dataProcessorSpreadsheetCreate" | "externalSpreadsheet" | "externalSpreadsheetCreate" | "externalText" | "externalTextCreate" | "externalBinary" | "externalBinaryCreate" | "externalHtml" | "externalHtmlCreate";
+type Mode = "create" | "replace" | "restore" | "html" | "htmlCreate" | "htmlPageAdd" | "binary" | "binaryCreate" | "spreadsheet" | "spreadsheetCreate" | "documentSpreadsheet" | "documentSpreadsheetCreate" | "reportSpreadsheet" | "reportSpreadsheetCreate" | "dataProcessorSpreadsheet" | "dataProcessorSpreadsheetCreate" | "externalSpreadsheet" | "externalSpreadsheetCreate" | "externalText" | "externalTextCreate" | "externalBinary" | "externalBinaryCreate" | "externalHtml" | "externalHtmlCreate";
 type Receipt = { projectId: string; objectId: string; snapshot: string; bytes: Buffer };
 const hash = (value: unknown): value is string => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 const count = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
@@ -39,6 +39,16 @@ function binaryFacts(value: unknown, bytes: Buffer, t: T): string {
   return t("Байты: ", "Bytes: ") + value.byteLength + "\nSHA-256: " + value.sha256;
 }
 
+function htmlLanguageChoices(languages: unknown) {
+  if (!Array.isArray(languages)) throw new ExplorerError("protocolInvalid");
+  return languages.map((value: unknown) => {
+    if (!isRecord(value) || typeof value.name !== "string" || typeof value.object !== "string"
+      || !value.object.startsWith("language:") || typeof value.code !== "string"
+      || !/^[A-Za-z0-9_-]{2,32}$/.test(value.code)) throw new ExplorerError("protocolInvalid");
+    return { label: value.name, description: value.code, object: value.object };
+  });
+}
+
 export function isExternalTemplateOwner(entry: TreeEntry): boolean {
   const { node, project } = entry;
   if (node.parent !== null || node.id.kind !== "object") return false;
@@ -61,6 +71,7 @@ export class TextTemplateEditor {
 
   async run(tree: MetadataTree, entry: TreeEntry, mode: Mode, limits: WsImportLimits, current: () => boolean, language: Language): Promise<void> {
     const node = entry.node;
+    const addingPage = mode === "htmlPageAdd";
     const creatingDocument = mode === "documentSpreadsheetCreate";
     const creatingReport = mode === "reportSpreadsheetCreate";
     const creatingProcessor = mode === "dataProcessorSpreadsheetCreate";
@@ -92,11 +103,11 @@ export class TextTemplateEditor {
     this.active = true;
     const t: T = (ru, en) => language === "ru-RU" ? ru : en;
     const revision = this.revision, root = entry.project.info.sourcePath;
-    const html = mode === "html" || mode === "htmlCreate" || externalHtml;
+    const html = addingPage || mode === "html" || mode === "htmlCreate" || externalHtml;
     const binary = mode === "binary" || mode === "binaryCreate" || externalBinary;
     const spreadsheet = mode === "spreadsheet" || creatingSpreadsheet || nestedSpreadsheet;
     const facts = binary ? binaryFacts : templateFacts;
-    const title = creatingExternalHtml ? t("Создать HTML-макет внешней обработки", "Create an external processor HTML template") : creatingExternalBinary ? t("Создать двоичный макет внешнего объекта", "Create a binary template for an external object") : creatingExternalText ? t("Создать текстовый макет внешнего объекта", "Create a text template for an external object") : creatingExternalSpreadsheet ? t("Создать табличный макет внешнего объекта", "Create a spreadsheet template for an external object") : creatingProcessor ? t("Создать табличный макет обработки", "Create a data processor spreadsheet template") : creatingReport ? t("Создать табличный макет отчёта", "Create a report spreadsheet template") : creatingDocument ? t("Создать табличный макет документа", "Create a document spreadsheet template") : creatingSpreadsheet ? t("Создать общий табличный макет", "Create a common spreadsheet template") : spreadsheet ? t("Заменить XML табличного макета", "Replace spreadsheet template XML") : mode === "binaryCreate" ? t("Создать общий двоичный макет", "Create common binary template") : binary ? t("Заменить содержимое двоичного макета", "Replace binary template contents") : mode === "htmlCreate" ? t("Создать общий HTML-макет", "Create common HTML template") : html ? t("Заменить страницу HTML-макета", "Replace HTML template page") : mode === "create" ? t("Создать общий текстовый макет", "Create common text template")
+    const title = addingPage ? t("Добавить языковую страницу", "Add a language page") : creatingExternalHtml ? t("Создать HTML-макет внешней обработки", "Create an external processor HTML template") : creatingExternalBinary ? t("Создать двоичный макет внешнего объекта", "Create a binary template for an external object") : creatingExternalText ? t("Создать текстовый макет внешнего объекта", "Create a text template for an external object") : creatingExternalSpreadsheet ? t("Создать табличный макет внешнего объекта", "Create a spreadsheet template for an external object") : creatingProcessor ? t("Создать табличный макет обработки", "Create a data processor spreadsheet template") : creatingReport ? t("Создать табличный макет отчёта", "Create a report spreadsheet template") : creatingDocument ? t("Создать табличный макет документа", "Create a document spreadsheet template") : creatingSpreadsheet ? t("Создать общий табличный макет", "Create a common spreadsheet template") : spreadsheet ? t("Заменить XML табличного макета", "Replace spreadsheet template XML") : mode === "binaryCreate" ? t("Создать общий двоичный макет", "Create common binary template") : binary ? t("Заменить содержимое двоичного макета", "Replace binary template contents") : mode === "htmlCreate" ? t("Создать общий HTML-макет", "Create common HTML template") : html ? t("Заменить страницу HTML-макета", "Replace HTML template page") : mode === "create" ? t("Создать общий текстовый макет", "Create common text template")
       : mode === "restore" ? t("Восстановить содержимое текстового макета", "Restore text template contents")
       : t("Заменить содержимое текстового макета", "Replace text template contents");
     const receipt = this.receipt?.projectId === entry.project.info.projectId && this.receipt.objectId === node.id.objectId
@@ -105,7 +116,7 @@ export class TextTemplateEditor {
       if (!current() || !this.api.workspace.isTrusted || this.revision !== revision) throw new ExplorerError("cancelled");
     };
     const request = (method: string, args: Record<string, unknown> = {}) => tree.request(entry.project, method, args);
-    const prefix = creatingExternalHtml ? "metadata/externalHtmlTemplateCreate" : externalHtml ? "metadata/externalHtmlTemplateImport" : creatingExternalBinary ? "metadata/externalBinaryTemplateCreate" : externalBinary ? "metadata/externalBinaryTemplateImport" : creatingExternalText ? "metadata/externalTextTemplateCreate" : externalText ? "metadata/externalTextTemplateImport" : creatingExternal ? "metadata/externalSpreadsheetTemplateCreate" : externalSpreadsheet ? "metadata/externalSpreadsheetTemplateImport" : processorSpreadsheet ? "metadata/dataProcessorSpreadsheetTemplateImport" : reportSpreadsheet ? "metadata/reportSpreadsheetTemplateImport" : nestedSpreadsheet ? "metadata/documentSpreadsheetTemplateImport" : spreadsheet ? "metadata/spreadsheetTemplateImport" : binary ? "metadata/binaryTemplateImport" : html ? "metadata/htmlTemplateImport" : "metadata/textTemplateImport";
+    const prefix = addingPage ? "metadata/htmlPageAdd" : creatingExternalHtml ? "metadata/externalHtmlTemplateCreate" : externalHtml ? "metadata/externalHtmlTemplateImport" : creatingExternalBinary ? "metadata/externalBinaryTemplateCreate" : externalBinary ? "metadata/externalBinaryTemplateImport" : creatingExternalText ? "metadata/externalTextTemplateCreate" : externalText ? "metadata/externalTextTemplateImport" : creatingExternal ? "metadata/externalSpreadsheetTemplateCreate" : externalSpreadsheet ? "metadata/externalSpreadsheetTemplateImport" : processorSpreadsheet ? "metadata/dataProcessorSpreadsheetTemplateImport" : reportSpreadsheet ? "metadata/reportSpreadsheetTemplateImport" : nestedSpreadsheet ? "metadata/documentSpreadsheetTemplateImport" : spreadsheet ? "metadata/spreadsheetTemplateImport" : binary ? "metadata/binaryTemplateImport" : html ? "metadata/htmlTemplateImport" : "metadata/textTemplateImport";
     const upload = (action: string, args: Record<string, unknown>) => request(prefix + action, args);
     let paths: string[] = [], targets: string[] = [], listed: string[] = [];
     let uploadId: string | undefined, writing = false;
@@ -124,7 +135,25 @@ export class TextTemplateEditor {
         return;
       }
       let destination: Record<string, string>, old: Buffer | undefined, pageLanguage: string | undefined;
-      if (creating) {
+      if (addingPage) {
+        const objectId = node.id.objectId;
+        const model = await upload("Info", { objectId });
+        check();
+        if (!hash(model.snapshot) || typeof model.writable !== "boolean") throw new ExplorerError("protocolInvalid");
+        if (!model.writable) throw new ExplorerError("requestFailed", "property_read_only");
+        const choices = htmlLanguageChoices(model.languages);
+        if (!choices.length) {
+          void this.api.window.showInformationMessage(t("Нет доступных языков для новой страницы.", "No languages are available for a new page."));
+          return;
+        }
+        const selected = await this.api.window.showQuickPick(choices, {
+          title, placeHolder: t("Выбери язык новой страницы", "Choose the new page language"), ignoreFocusOut: true,
+        });
+        check();
+        if (!selected) return;
+        pageLanguage = selected.description;
+        destination = { objectId, snapshot: model.snapshot, language: pageLanguage, languageObject: selected.object };
+      } else if (creating) {
         const name = (await this.api.window.showInputBox({ title, prompt: creatingExternal ? t("Имя макета во внешнем объекте", "Template name in the external object") : t("Имя макета в конфигурации 1С", "Template name in the 1C configuration"), ignoreFocusOut: true }))?.trim();
         check();
         if (!name) return;
@@ -140,13 +169,7 @@ export class TextTemplateEditor {
         } else if (html) {
           const result = await request("metadata/htmlTemplateCreateLanguages");
           check();
-          if (!Array.isArray(result.languages)) throw new ExplorerError("protocolInvalid");
-          const choices = result.languages.map((value: unknown) => {
-            if (!isRecord(value) || typeof value.name !== "string" || typeof value.object !== "string"
-              || !value.object.startsWith("language:") || typeof value.code !== "string"
-              || !/^[A-Za-z0-9_-]{2,32}$/.test(value.code)) throw new ExplorerError("protocolInvalid");
-            return { label: value.name, description: value.code, object: value.object };
-          });
+          const choices = htmlLanguageChoices(result.languages);
           if (choices.length === 0) throw new ExplorerError("requestFailed", "template_no_languages");
           const selected = await this.api.window.showQuickPick(choices, {
             title, placeHolder: t("Выбери язык конфигурации для первой страницы", "Choose a configuration language for the first page"),
@@ -216,7 +239,14 @@ export class TextTemplateEditor {
       const preview = await upload("Preview", { uploadId });
       check();
       if (!hash(preview.outputSnapshot) || typeof preview.changed !== "boolean" || (html && preview.language !== pageLanguage)) throw new ExplorerError("protocolInvalid");
-      if (creating) {
+      if (addingPage) {
+        if (preview.snapshot !== destination.snapshot || !preview.changed || !Array.isArray(preview.paths)
+          || preview.paths.length !== 2 || !preview.paths.every(isWirePath)
+          || !Array.isArray(preview.inputs) || !preview.inputs.every(isWirePath)) throw new ExplorerError("protocolInvalid");
+        targets = preview.paths.map(path => resolveSourcePath(root, path));
+        paths = [...targets, ...preview.inputs.map(path => resolveSourcePath(root, path))];
+        listed = preview.paths.map(nativePath);
+      } else if (creating) {
         if (typeof preview.objectId !== "string" || !preview.changed || !Array.isArray(preview.paths)
           || preview.paths.length !== (html ? 4 : 3) || !preview.paths.every(isWirePath)) throw new ExplorerError("protocolInvalid");
         paths = preview.paths.map(path => resolveSourcePath(root, path));
@@ -263,13 +293,14 @@ export class TextTemplateEditor {
         ...(creatingSpreadsheet ? [t("В новый макет записывается исходный XML без отрисовки или выполнения.", "The new template stores the original XML without rendering or execution.")]
           : spreadsheet ? [t("Заменяется XML целиком. Табличный документ не открывается и не выполняется.", "This replaces the whole XML. It does not open or execute the spreadsheet.")] : []),
         ...(externalTemplate ? [t("Меняются только файлы выгрузки. Файл EPF или ERF не пересобирается.", "Only files in the export change. The EPF or ERF file is not rebuilt.")] : []),
+        ...(addingPage ? [t("Существующие страницы не меняются.", "Existing pages are unchanged.")] : []),
         ...(pageLanguage ? [t("Язык страницы: ", "Page language: ") + pageLanguage,
           t("Предпросмотр исходного HTML, без отрисовки.", "HTML source preview, without rendering.")] : []),
         ...listed,
         "",
         ...descriptions,
       ].join("\n");
-      const action = creating ? t("Создать", "Create")
+      const action = addingPage ? t("Добавить", "Add") : creating ? t("Создать", "Create")
         : mode === "restore" ? t("Восстановить", "Restore") : t("Заменить", "Replace");
       if (!await this.review.show(title, detail, action, t("Отмена", "Cancel"))) return;
       await guard(input);
@@ -280,7 +311,7 @@ export class TextTemplateEditor {
       writing = true;
       const saved = await upload("Apply", { uploadId, outputSnapshot: preview.outputSnapshot });
       if (saved.changed !== true || saved.outputSnapshot !== preview.outputSnapshot || (html && saved.language !== pageLanguage)
-        || (creating ? saved.objectId !== preview.objectId : saved.resultSnapshot !== preview.resultSnapshot))
+        || (addingPage ? saved.snapshot !== preview.snapshot : creating ? saved.objectId !== preview.objectId : saved.resultSnapshot !== preview.resultSnapshot))
         throw new ExplorerError("protocolInvalid");
       if (current() && this.revision === revision) {
         if (mode === "replace" && old && hash(saved.resultSnapshot)) {
@@ -292,6 +323,7 @@ export class TextTemplateEditor {
           : mode === "create" ? t("Текстовый макет создан.", "Text template created.")
           : binary ? t("Содержимое двоичного макета заменено.", "Binary template contents replaced.")
           : creatingExternalHtml ? t("HTML-макет внешней обработки создан. Язык страницы: ", "External processor HTML template created. Page language: ") + pageLanguage
+          : addingPage ? t("Добавлена страница: ", "Added page: ") + pageLanguage
           : html ? t("Страница HTML-макета заменена: ", "HTML template page replaced: ") + pageLanguage
           : creatingExternalBinary ? t("Двоичный макет внешнего объекта создан.", "External object binary template created.")
           : creatingExternalText ? t("Текстовый макет внешнего объекта создан.", "External object text template created.")

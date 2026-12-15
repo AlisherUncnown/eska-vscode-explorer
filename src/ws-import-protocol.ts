@@ -79,3 +79,7 @@ function resourceLimits(response: unknown, capability: string, version: number, 
 export function externalHtmlTemplateCreateLimits(response: unknown): WsImportLimits | undefined {
   return resourceLimits(response, "externalHtmlTemplateCreate", 100);
 }
+
+export function htmlPageAddLimits(response: unknown): WsImportLimits | undefined {
+  return resourceLimits(response, "htmlPageAdd", 101);
+}

@@ -21,6 +21,7 @@
   "replaceTextTemplate": "Заменить содержимое общего текстового макета",
   "restoreTextTemplate": "Восстановить предыдущее содержимое текстового макета",
   "replaceHtmlTemplate": "Заменить страницу HTML-макета",
+  "addHtmlTemplatePage": "Добавить языковую страницу в HTML-макет",
   "importCommonPicture": "Загрузить PNG в общую картинку",
   "importWsdl": "Заменить контракт WS-ссылки",
   "editXdto": "Редактировать типы и свойства XDTO",

@@ -581,6 +581,12 @@
         "enablement": "isWorkspaceTrusted"
       },
       {
+        "command": "eska.explorer.addHtmlTemplatePage",
+        "title": "%addHtmlTemplatePage%",
+        "category": "ESKA",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
         "command": "eska.explorer.restoreTextTemplate",
         "title": "%restoreTextTemplate%",
         "category": "ESKA",
@@ -1181,6 +1187,10 @@
         },
         {
           "command": "eska.explorer.replaceHtmlTemplate",
+          "when": "false"
+        },
+        {
+          "command": "eska.explorer.addHtmlTemplatePage",
           "when": "false"
         },
         {
