@@ -404,6 +404,19 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
       return this.textTemplateEditor.run(tree, entry, external ? "externalHtml" : "html", limits,
         () => this.tree === tree && !this.disposed, this.treeLanguage);
     }));
+    for (const [command, mode, capability, upload] of [
+      ["createDocumentTextTemplate", "documentTextCreate", "documentTextTemplateCreate", "documentTextTemplateImport"],
+      ["createDocumentBinaryTemplate", "documentBinaryCreate", "documentBinaryTemplateCreate", "documentBinaryTemplateImport"],
+    ] as const) {
+      this.disposables.push(vscode.commands.registerCommand(`eska.explorer.${command}`, (selected?: Element) => {
+        const tree = this.tree, state = this.connection.state, entry = selected ?? this.view.selection[0];
+        if (!tree || state.kind !== "ready" || !state[capability] || !state[upload]
+          || !entry || !("node" in entry) || entry.project.info.type !== "configuration"
+          || !tree.projects.includes(entry.project)) return;
+        return this.textTemplateEditor.run(tree, entry, mode, state[upload],
+          () => this.tree === tree && !this.disposed, this.treeLanguage);
+      }));
+    }
     this.disposables.push(vscode.commands.registerCommand("eska.explorer.createDocumentSpreadsheetTemplate", (selected?: Element) => {
       const tree = this.tree, state = this.connection.state, entry = selected ?? this.view.selection[0];
       if (!tree || state.kind !== "ready" || !state.documentSpreadsheetTemplateCreate || !state.documentSpreadsheetTemplateImport
@@ -847,6 +860,12 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
       && entry.project.info.type === "configuration" && this.connection.state.kind === "ready"
       && this.connection.state.documentSpreadsheetTemplateCreate && this.connection.state.documentSpreadsheetTemplateImport) {
       item.contextValue += "NewDocumentSpreadsheetTemplate";
+    }
+    if (node.metadataKind === "document" && node.id.kind === "object" && /^document:[^/]+$/.test(node.id.objectId)
+      && entry.project.info.type === "configuration" && this.connection.state.kind === "ready") {
+      const state = this.connection.state;
+      if (state.documentTextTemplateCreate && state.documentTextTemplateImport) item.contextValue += "NewDocumentTextTemplate";
+      if (state.documentBinaryTemplateCreate && state.documentBinaryTemplateImport) item.contextValue += "NewDocumentBinaryTemplate";
     }
     if (node.metadataKind === "report" && node.id.kind === "object" && /^report:[^/]+$/.test(node.id.objectId)
       && entry.project.info.type === "configuration" && this.connection.state.kind === "ready"

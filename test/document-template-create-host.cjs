@@ -1,0 +1,93 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const vscode = require("vscode");
+const { find, snapshot } = require("./external-spreadsheet-cell-host.cjs");
+
+exports.run = async () => {
+  const { root, source } = JSON.parse(process.env.ESKA_HOST_FIXTURE);
+  const binary = process.env.ESKA_HOST_DOCUMENT_CREATE_KIND === "BinaryData";
+  const [object, name, suffix, capability, marker, command] = binary
+    ? ["_ДемоСчетНаОплатуПокупателю", "ПФ_DOC_СчетНаОплату_ru", "bin", "documentBinaryTemplateCreate", "NewDocumentBinaryTemplate", "createDocumentBinaryTemplate"]
+    : ["СогласиеНаОбработкуПерсональныхДанных", "ПредупреждениеОбУведомленииРКН_ru", "txt", "documentTextTemplateCreate", "NewDocumentTextTemplate", "createDocumentTextTemplate"];
+  const objectId = `document:${object}`;
+  const format = binary ? "BinaryData" : "TextDocument";
+  const folder = `Documents/${object}/Templates`;
+  const owner = `Documents/${object}.xml`;
+  const original = await snapshot(source);
+  const bsl = `Documents/${object}/Ext/ManagerModule.bsl`;
+  assert.ok(original[bsl]?.length > 0);
+  const candidate = original[`${folder}/${name}/Ext/Template.${suffix}`];
+  assert.ok(candidate?.length > 0);
+  const file = path.join(path.dirname(root), `document-create.${suffix}`);
+  await fs.writeFile(file, candidate);
+  const extension = vscode.extensions.all.find(e => e.packageJSON.name === "eska-explorer");
+  const explorer = await extension.activate();
+  const resolveEntry = async id => {
+    for (let attempt = 0; attempt < 160; attempt++) {
+      const tree = explorer.tree;
+      if (tree && explorer.connection.state.kind === "ready") {
+        const entry = await find(explorer, id);
+        if (entry && explorer.tree === tree && tree.projects.includes(entry.project)) return entry;
+      }
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    throw new Error(`Missing metadata entry: ${id}`);
+  };
+  const entry = await resolveEntry(objectId);
+  const state = explorer.connection.state;
+  const context = () => explorer.getTreeItem(entry).contextValue;
+  assert.equal(state[capability], true);
+  assert.ok(context().includes(marker));
+  const editor = explorer.textTemplateEditor;
+  const { api } = editor, { show } = editor.review;
+  const newName = "ПроверкаНовогоМакета";
+  const errors = [];
+  let selects = 0, reviews = 0;
+  editor.api = { workspace: vscode.workspace, Uri: vscode.Uri, window: {
+    showInputBox: async () => newName,
+    showOpenDialog: async () => { selects++; return [vscode.Uri.file(file)]; },
+    showInformationMessage: async () => {},
+    showErrorMessage: async error => errors.push(error),
+  } };
+  editor.review.show = async (_title, detail) => {
+    reviews++;
+    assert.match(detail, /No print command is created|Команда печати не создаётся/);
+    if (binary) assert.match(detail, /not unpacked or executed|не распаковывается и не выполняется/);
+    assert.deepEqual(await snapshot(source), original);
+    return reviews === 2;
+  };
+  try {
+    state[capability] = false;
+    assert.ok(!context().includes(marker));
+    await vscode.commands.executeCommand(`eska.explorer.${command}`, entry);
+    assert.equal(selects, 0);
+    state[capability] = true;
+    await vscode.commands.executeCommand(`eska.explorer.${command}`, entry);
+    assert.deepEqual(await snapshot(source), original);
+    await vscode.commands.executeCommand(`eska.explorer.${command}`, entry);
+    assert.deepEqual(errors, []);
+    const after = await snapshot(source);
+    const descriptor = `${folder}/${newName}.xml`;
+    const payload = `${folder}/${newName}/Ext/Template.${suffix}`;
+    assert.equal(Object.keys(after).length, Object.keys(original).length + 2);
+    assert.deepEqual(after, { ...original, [owner]: after[owner], [descriptor]: after[descriptor], [payload]: candidate });
+    assert.ok(after[owner].includes(Buffer.from(`<Template>${newName}</Template>`)));
+    assert.ok(after[descriptor].includes(Buffer.from(`<TemplateType>${format}</TemplateType>`)));
+    await vscode.commands.executeCommand("eska.explorer.disconnect");
+    await new Promise(resolve => setTimeout(resolve, 750));
+    await vscode.commands.executeCommand("eska.explorer.connect");
+    const created = await resolveEntry(`${objectId}/template:${newName}`);
+    const status = await explorer.tree.request(created.project, binary ? "metadata/documentBinaryTemplate" : "metadata/documentTextTemplate", { objectId: created.node.id.objectId });
+    assert.equal(status.paths[2].value, payload);
+    assert.equal(status.writable, true);
+    assert.deepEqual(await snapshot(source), after);
+  } finally {
+    state[capability] = true;
+    editor.api = api;
+    editor.review.show = show;
+  }
+  assert.equal(reviews, 2);
+  assert.equal(selects, 2);
+  await fs.writeFile(path.join(root, "host-result.json"), JSON.stringify({ passed: true, profile: "BSP 2.21 cancel/create/reopen; BSL unchanged", kind: format, editor: vscode.version }));
+};

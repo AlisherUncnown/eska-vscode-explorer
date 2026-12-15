@@ -8,6 +8,8 @@
   "createExternalSpreadsheetTemplate": "Create external object spreadsheet template from XML",
   "createDataProcessorSpreadsheetTemplate": "Create data processor spreadsheet template from XML",
   "createReportSpreadsheetTemplate": "Create report spreadsheet template from XML",
+  "createDocumentTextTemplate": "Create document text template from file",
+  "createDocumentBinaryTemplate": "Create document binary template from file",
   "createDocumentSpreadsheetTemplate": "Create document spreadsheet template from XML",
   "createSpreadsheetTemplate": "Create a common spreadsheet template from XML",
   "replaceSpreadsheetTemplate": "Replace spreadsheet template XML",
