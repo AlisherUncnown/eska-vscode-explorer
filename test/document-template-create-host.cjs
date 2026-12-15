@@ -7,8 +7,11 @@ const { find, snapshot } = require("./external-spreadsheet-cell-host.cjs");
 exports.run = async () => {
   const { root, source } = JSON.parse(process.env.ESKA_HOST_FIXTURE);
   const binary = process.env.ESKA_HOST_DOCUMENT_CREATE_KIND === "BinaryData";
-  const processor = process.env.ESKA_HOST_PROCESSOR_TEXT_CREATE === "1";
-  let [object, name, suffix, capability, marker, command] = processor
+  const processorBinary = process.env.ESKA_HOST_PROCESSOR_BINARY === "1";
+  const processor = processorBinary || process.env.ESKA_HOST_PROCESSOR_TEXT_CREATE === "1";
+  let [object, name, suffix, capability, marker, command] = processorBinary
+    ? ["_ДемоШаблонСообщенияДляЗаказаПокупателя", "Логотип", "bin", "dataProcessorBinaryTemplateCreate", "NewDataProcessorBinaryTemplate", "createDataProcessorBinaryTemplate"]
+    : processor
     ? ["РабочееМестоКладовщика", "КодСканера", "txt", "dataProcessorTextTemplateCreate", "NewDataProcessorTextTemplate", "createDataProcessorTextTemplate"]
     : binary
     ? ["_ДемоСчетНаОплатуПокупателю", "ПФ_DOC_СчетНаОплату_ru", "bin", "documentBinaryTemplateCreate", "NewDocumentBinaryTemplate", "createDocumentBinaryTemplate"]
@@ -24,7 +27,7 @@ exports.run = async () => {
   const original = await snapshot(source);
   const profile = original["Configuration.xml"].toString().match(/<MetaDataObject[^>]* version="(2\.2[012])"/)?.[1];
   assert.ok(profile);
-  const bsl = `${owners}/${object}/Ext/ManagerModule.bsl`;
+  const bsl = `${owners}/${object}/Ext/${processorBinary ? "ObjectModule" : "ManagerModule"}.bsl`;
   assert.ok(original[bsl]?.length > 0);
   const candidate = original[`${folder}/${name}/Ext/Template.${suffix}`];
   assert.ok(candidate?.length > 0);
@@ -88,7 +91,7 @@ exports.run = async () => {
     await new Promise(resolve => setTimeout(resolve, 750));
     await vscode.commands.executeCommand("eska.explorer.connect");
     const created = await resolveEntry(`${objectId}/template:${newName}`);
-    const status = await explorer.tree.request(created.project, processor ? "metadata/dataProcessorTextTemplate" : binary ? "metadata/documentBinaryTemplate" : "metadata/documentTextTemplate", { objectId: created.node.id.objectId });
+    const status = await explorer.tree.request(created.project, processorBinary ? "metadata/dataProcessorBinaryTemplate" : processor ? "metadata/dataProcessorTextTemplate" : binary ? "metadata/documentBinaryTemplate" : "metadata/documentTextTemplate", { objectId: created.node.id.objectId });
     assert.equal(status.paths[2].value, payload);
     assert.equal(status.writable, true);
     assert.deepEqual(await snapshot(source), after);

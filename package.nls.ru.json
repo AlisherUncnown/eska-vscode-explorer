@@ -8,6 +8,7 @@
   "createExternalSpreadsheetTemplate": "Создать табличный макет внешнего объекта из XML",
   "createDataProcessorSpreadsheetTemplate": "Создать табличный макет обработки из XML",
   "createDataProcessorTextTemplate": "Создать текстовый макет обработки из файла",
+  "createDataProcessorBinaryTemplate": "Создать двоичный макет обработки из файла",
   "createReportSpreadsheetTemplate": "Создать табличный макет отчёта из XML",
   "createDocumentTextTemplate": "Создать текстовый макет документа из файла",
   "createDocumentBinaryTemplate": "Создать двоичный макет документа из файла",

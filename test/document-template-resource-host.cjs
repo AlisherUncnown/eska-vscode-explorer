@@ -7,8 +7,11 @@ const { find, snapshot } = require("./external-spreadsheet-cell-host.cjs");
 exports.run = async () => {
   const { root, source } = JSON.parse(process.env.ESKA_HOST_FIXTURE);
   const binary = !!process.env.ESKA_HOST_DOCUMENT_BINARY_TEMPLATE;
-  const processor = !!process.env.ESKA_HOST_PROCESSOR_TEXT_TEMPLATE;
-  let [object, name, suffix, capability, command] = processor
+  const processorBinary = process.env.ESKA_HOST_PROCESSOR_BINARY === "1";
+  const processor = processorBinary || !!process.env.ESKA_HOST_PROCESSOR_TEXT_TEMPLATE;
+  let [object, name, suffix, capability, command] = processorBinary
+    ? ["_ДемоШаблонСообщенияДляЗаказаПокупателя", "Логотип", "bin", "dataProcessorBinaryTemplateImport", "eska.explorer.replaceBinaryTemplate"]
+    : processor
     ? ["РабочееМестоКладовщика", "КодСканера", "txt", "dataProcessorTextTemplateImport", "eska.explorer.replaceTextTemplate"]
     : binary
     ? ["_ДемоСчетНаОплатуПокупателю", "ПФ_DOC_СчетНаОплату_ru", "bin", "documentBinaryTemplateImport", "eska.explorer.replaceBinaryTemplate"]
