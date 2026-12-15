@@ -11,7 +11,8 @@ exports.run = async () => {
   assert.ok(fixture && langs);
   // Only the original template files are native. This test config and addition are synthetic.
   const source = path.join(root, "html-src");
-  const name = "ИнструкцияКакВыполнитьУстановкуОбновленияВручную";
+  const name = process.env.ESKA_HOST_HTML_TEMPLATE ?? "ИнструкцияКакВыполнитьУстановкуОбновленияВручную";
+  const profile = process.env.ESKA_HOST_HTML_XML ?? "2.20";
   const objectId = "common-template:" + name;
   const manifest = path.join("CommonTemplates", name, "Ext/Template.xml");
   const page = path.join("CommonTemplates", name, "Ext/Template/en.html");
@@ -27,6 +28,7 @@ exports.run = async () => {
   await fs.writeFile(cfg, registered);
   await fs.writeFile(path.join(root, "eska.toml"), '[project]\ntype="configuration"\nsource="html-src"\n');
   const original = await snapshot(source);
+  assert.ok(original[manifest].includes(Buffer.from(`version="${profile}"`)));
   await vscode.commands.executeCommand("eska.explorer.connect");
   let entry, state;
   for (let attempt = 0; attempt < 160; attempt++) {
@@ -97,5 +99,5 @@ exports.run = async () => {
   assert.equal(reviews, 3);
   assert.equal(selects, 3);
   assert.equal(languages, 3);
-  await fs.writeFile(path.join(root, "host-result.json"), JSON.stringify({ passed: true, commonHtmlPageAdd: "synthetic 2.20 around original BSP template", editor: vscode.version }));
+  await fs.writeFile(path.join(root, "host-result.json"), JSON.stringify({ passed: true, commonHtmlPageAdd: `synthetic ${profile} configuration around original BSP template`, editor: vscode.version }));
 };
