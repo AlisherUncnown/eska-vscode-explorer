@@ -433,6 +433,14 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
       return this.textTemplateEditor.run(tree, entry, "externalBinaryCreate", state.externalBinaryTemplateCreate,
         () => this.tree === tree && !this.disposed, this.treeLanguage);
     }));
+    this.disposables.push(vscode.commands.registerCommand("eska.explorer.createExternalHtmlTemplate", (selected?: Element) => {
+      const tree = this.tree, state = this.connection.state, entry = selected ?? this.view.selection[0];
+      if (!tree || state.kind !== "ready" || !state.externalHtmlTemplateCreate
+        || !entry || !("node" in entry) || !isExternalTemplateOwner(entry)
+        || entry.project.info.type !== "processing" || !tree.projects.includes(entry.project)) return;
+      return this.textTemplateEditor.run(tree, entry, "externalHtmlCreate", state.externalHtmlTemplateCreate,
+        () => this.tree === tree && !this.disposed, this.treeLanguage);
+    }));
     this.disposables.push(vscode.commands.registerCommand("eska.explorer.createDataProcessorSpreadsheetTemplate", (selected?: Element) => {
       const tree = this.tree, state = this.connection.state, entry = selected ?? this.view.selection[0];
       if (!tree || state.kind !== "ready" || !state.dataProcessorSpreadsheetTemplateImport
@@ -848,6 +856,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
       if (this.connection.state.externalSpreadsheetTemplateCreate) item.contextValue += "NewExternalSpreadsheetTemplate";
       if (this.connection.state.externalTextTemplateCreate) item.contextValue += "NewExternalTextTemplate";
       if (this.connection.state.externalBinaryTemplateCreate) item.contextValue += "NewExternalBinaryTemplate";
+      if (entry.project.info.type === "processing" && this.connection.state.externalHtmlTemplateCreate) item.contextValue += "NewExternalHtmlTemplate";
     }
     if (this.canChooseTemplateContents(entry)) item.contextValue += "TemplateContents";
     if (this.connection.state.kind === "ready" && this.connection.state.roleRightsEditor && roleRightsTarget(entry)) {

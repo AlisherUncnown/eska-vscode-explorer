@@ -75,3 +75,7 @@ function resourceLimits(response: unknown, capability: string, version: number, 
     || limits.maxBytes < 1 || limits.chunkBytes < 1 || limits.chunkBytes > limits.maxBytes) return;
   return { maxBytes: Math.min(limits.maxBytes, ceiling), chunkBytes: Math.min(limits.chunkBytes, 131_072) };
 }
+
+export function externalHtmlTemplateCreateLimits(response: unknown): WsImportLimits | undefined {
+  return resourceLimits(response, "externalHtmlTemplateCreate", 100);
+}
