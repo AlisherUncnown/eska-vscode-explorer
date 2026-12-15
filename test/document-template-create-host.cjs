@@ -7,15 +7,18 @@ const { find, snapshot } = require("./external-spreadsheet-cell-host.cjs");
 exports.run = async () => {
   const { root, source } = JSON.parse(process.env.ESKA_HOST_FIXTURE);
   const binary = process.env.ESKA_HOST_DOCUMENT_CREATE_KIND === "BinaryData";
-  const [object, name, suffix, capability, marker, command] = binary
+  let [object, name, suffix, capability, marker, command] = binary
     ? ["_ДемоСчетНаОплатуПокупателю", "ПФ_DOC_СчетНаОплату_ru", "bin", "documentBinaryTemplateCreate", "NewDocumentBinaryTemplate", "createDocumentBinaryTemplate"]
     : ["СогласиеНаОбработкуПерсональныхДанных", "ПредупреждениеОбУведомленииРКН_ru", "txt", "documentTextTemplateCreate", "NewDocumentTextTemplate", "createDocumentTextTemplate"];
+  if (binary && process.env.ESKA_HOST_DOCUMENT_BINARY_ORDERS === "1") {
+    [object, name] = ["Orders", "Blob"];
+  }
   const objectId = `document:${object}`;
   const format = binary ? "BinaryData" : "TextDocument";
   const folder = `Documents/${object}/Templates`;
   const owner = `Documents/${object}.xml`;
   const original = await snapshot(source);
-  const profile = original["Configuration.xml"].toString().match(/<MetaDataObject[^>]* version="(2\.2[01])"/)?.[1];
+  const profile = original["Configuration.xml"].toString().match(/<MetaDataObject[^>]* version="(2\.2[012])"/)?.[1];
   assert.ok(profile);
   const bsl = `Documents/${object}/Ext/ManagerModule.bsl`;
   assert.ok(original[bsl]?.length > 0);
@@ -92,5 +95,5 @@ exports.run = async () => {
   }
   assert.equal(reviews, 2);
   assert.equal(selects, 2);
-  await fs.writeFile(path.join(root, "host-result.json"), JSON.stringify({ passed: true, profile: `BSP XML ${profile} cancel/create/reopen; BSL unchanged`, kind: format, editor: vscode.version }));
+  await fs.writeFile(path.join(root, "host-result.json"), JSON.stringify({ passed: true, profile: `XML ${profile} cancel/create/reopen; BSL unchanged`, kind: format, editor: vscode.version }));
 };

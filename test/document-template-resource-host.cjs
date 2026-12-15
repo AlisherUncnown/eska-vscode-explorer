@@ -7,9 +7,12 @@ const { find, snapshot } = require("./external-spreadsheet-cell-host.cjs");
 exports.run = async () => {
   const { root, source } = JSON.parse(process.env.ESKA_HOST_FIXTURE);
   const binary = !!process.env.ESKA_HOST_DOCUMENT_BINARY_TEMPLATE;
-  const [object, name, suffix, capability, command] = binary
+  let [object, name, suffix, capability, command] = binary
     ? ["_ДемоСчетНаОплатуПокупателю", "ПФ_DOC_СчетНаОплату_ru", "bin", "documentBinaryTemplateImport", "eska.explorer.replaceBinaryTemplate"]
     : ["СогласиеНаОбработкуПерсональныхДанных", "ПредупреждениеОбУведомленииРКН_ru", "txt", "documentTextTemplateImport", "eska.explorer.replaceTextTemplate"];
+  if (binary && process.env.ESKA_HOST_DOCUMENT_BINARY_ORDERS === "1") {
+    [object, name] = ["Orders", "Blob"];
+  }
   const objectId = `document:${object}/template:${name}`;
   const relative = `Documents/${object}/Templates/${name}/Ext/Template.${suffix}`;
   const ext = vscode.extensions.all.find(e => e.packageJSON.name === "eska-explorer");
@@ -32,7 +35,7 @@ exports.run = async () => {
   const limits = state[capability];
   assert.equal(limits?.maxBytes, 4_194_304);
   const original = await snapshot(source);
-  const profile = original["Configuration.xml"].toString().match(/<MetaDataObject[^>]* version="(2\.2[01])"/)?.[1];
+  const profile = original["Configuration.xml"].toString().match(/<MetaDataObject[^>]* version="(2\.2[012])"/)?.[1];
   assert.ok(profile);
   const donor = path.join(path.dirname(root), "document-text-donor.txt");
   const restoration = path.join(path.dirname(root), "document-text-original.txt");
@@ -86,5 +89,5 @@ exports.run = async () => {
   }
   assert.equal(reviews, 3);
   assert.equal(selects, 3);
-  await fs.writeFile(path.join(root, "host-result.json"), JSON.stringify({ passed: true, profile: `BSP XML ${profile} cancel/replace/restore`, kind: binary ? "BinaryData" : "TextDocument", editor: vscode.version }));
+  await fs.writeFile(path.join(root, "host-result.json"), JSON.stringify({ passed: true, profile: `XML ${profile} cancel/replace/restore`, kind: binary ? "BinaryData" : "TextDocument", editor: vscode.version }));
 };
