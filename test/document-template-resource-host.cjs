@@ -7,6 +7,7 @@ const { find, snapshot } = require("./external-spreadsheet-cell-host.cjs");
 exports.run = async () => {
   const { root, source } = JSON.parse(process.env.ESKA_HOST_FIXTURE);
   const binary = !!process.env.ESKA_HOST_DOCUMENT_BINARY_TEMPLATE;
+  const report = process.env.ESKA_HOST_REPORT_TEXT === "1";
   const processorBinary = process.env.ESKA_HOST_PROCESSOR_BINARY === "1";
   const processorBsp = process.env.ESKA_HOST_PROCESSOR_TEXT_BSP === "1";
   const processor = processorBinary || processorBsp || !!process.env.ESKA_HOST_PROCESSOR_TEXT_TEMPLATE;
@@ -17,12 +18,13 @@ exports.run = async () => {
     : binary
     ? ["_ДемоСчетНаОплатуПокупателю", "ПФ_DOC_СчетНаОплату_ru", "bin", "documentBinaryTemplateImport", "eska.explorer.replaceBinaryTemplate"]
     : ["СогласиеНаОбработкуПерсональныхДанных", "ПредупреждениеОбУведомленииРКН_ru", "txt", "documentTextTemplateImport", "eska.explorer.replaceTextTemplate"];
+  if (report) [object, name, suffix, capability, command] = ["ПроверкаВнедренияБСП", "ОбластьДанныхОсновныеДанные", "txt", "reportTextTemplateImport", "eska.explorer.replaceTextTemplate"];
   if (processorBsp) [object, name] = ["ЗаполнениеКалендарныхГрафиков", "ДатыПасха"];
   if (binary && process.env.ESKA_HOST_DOCUMENT_BINARY_ORDERS === "1") {
     [object, name] = ["Orders", "Blob"];
   }
-  const objectId = `${processor ? "data-processor" : "document"}:${object}/template:${name}`;
-  const relative = `${processor ? "DataProcessors" : "Documents"}/${object}/Templates/${name}/Ext/Template.${suffix}`;
+  const objectId = `${report ? "report" : processor ? "data-processor" : "document"}:${object}/template:${name}`;
+  const relative = `${report ? "Reports" : processor ? "DataProcessors" : "Documents"}/${object}/Templates/${name}/Ext/Template.${suffix}`;
   const ext = vscode.extensions.all.find(e => e.packageJSON.name === "eska-explorer");
   const explorer = await ext.activate();
   const openEntry = async () => {

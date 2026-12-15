@@ -7,6 +7,7 @@ const { find, snapshot } = require("./external-spreadsheet-cell-host.cjs");
 exports.run = async () => {
   const { root, source } = JSON.parse(process.env.ESKA_HOST_FIXTURE);
   const binary = process.env.ESKA_HOST_DOCUMENT_CREATE_KIND === "BinaryData";
+  const report = process.env.ESKA_HOST_REPORT_TEXT === "1";
   const processorBinary = process.env.ESKA_HOST_PROCESSOR_BINARY === "1";
   const processorBsp = process.env.ESKA_HOST_PROCESSOR_TEXT_BSP === "1";
   const processor = processorBinary || processorBsp || process.env.ESKA_HOST_PROCESSOR_TEXT_CREATE === "1";
@@ -17,19 +18,20 @@ exports.run = async () => {
     : binary
     ? ["_ДемоСчетНаОплатуПокупателю", "ПФ_DOC_СчетНаОплату_ru", "bin", "documentBinaryTemplateCreate", "NewDocumentBinaryTemplate", "createDocumentBinaryTemplate"]
     : ["СогласиеНаОбработкуПерсональныхДанных", "ПредупреждениеОбУведомленииРКН_ru", "txt", "documentTextTemplateCreate", "NewDocumentTextTemplate", "createDocumentTextTemplate"];
+  if (report) [object, name, suffix, capability, marker, command] = ["ПроверкаВнедренияБСП", "ОбластьДанныхОсновныеДанные", "txt", "reportTextTemplateCreate", "NewReportTextTemplate", "createReportTextTemplate"];
   if (processorBsp) [object, name] = ["ЗаполнениеКалендарныхГрафиков", "ДатыПасха"];
   if (binary && process.env.ESKA_HOST_DOCUMENT_BINARY_ORDERS === "1") {
     [object, name] = ["Orders", "Blob"];
   }
-  const objectId = `${processor ? "data-processor" : "document"}:${object}`;
-  const owners = processor ? "DataProcessors" : "Documents";
+  const objectId = `${report ? "report" : processor ? "data-processor" : "document"}:${object}`;
+  const owners = report ? "Reports" : processor ? "DataProcessors" : "Documents";
   const format = binary ? "BinaryData" : "TextDocument";
   const folder = `${owners}/${object}/Templates`;
   const owner = `${owners}/${object}.xml`;
   const original = await snapshot(source);
   const profile = original["Configuration.xml"].toString().match(/<MetaDataObject[^>]* version="(2\.2[012])"/)?.[1];
   assert.ok(profile);
-  const bsl = processorBsp ? "DataProcessors/_ДемоШаблонСообщенияДляЗаказаПокупателя/Ext/ObjectModule.bsl" : `${owners}/${object}/Ext/${processorBinary ? "ObjectModule" : "ManagerModule"}.bsl`;
+  const bsl = processorBsp ? "DataProcessors/_ДемоШаблонСообщенияДляЗаказаПокупателя/Ext/ObjectModule.bsl" : `${owners}/${object}/Ext/${(report || processorBinary) ? "ObjectModule" : "ManagerModule"}.bsl`;
   assert.ok(original[bsl]?.length > 0);
   const candidate = original[`${folder}/${name}/Ext/Template.${suffix}`];
   assert.ok(candidate?.length > 0);
@@ -66,7 +68,7 @@ exports.run = async () => {
   } };
   editor.review.show = async (_title, detail) => {
     reviews++;
-    if (!processor) assert.match(detail, /No print command is created|Команда печати не создаётся/);
+    if (!processor && !report) assert.match(detail, /No print command is created|Команда печати не создаётся/);
     if (binary) assert.match(detail, /not unpacked or executed|не распаковывается и не выполняется/);
     assert.deepEqual(await snapshot(source), original);
     return reviews === 2;
@@ -93,7 +95,7 @@ exports.run = async () => {
     await new Promise(resolve => setTimeout(resolve, 750));
     await vscode.commands.executeCommand("eska.explorer.connect");
     const created = await resolveEntry(`${objectId}/template:${newName}`);
-    const status = await explorer.tree.request(created.project, processorBinary ? "metadata/dataProcessorBinaryTemplate" : processor ? "metadata/dataProcessorTextTemplate" : binary ? "metadata/documentBinaryTemplate" : "metadata/documentTextTemplate", { objectId: created.node.id.objectId });
+    const status = await explorer.tree.request(created.project, report ? "metadata/reportTextTemplate" : processorBinary ? "metadata/dataProcessorBinaryTemplate" : processor ? "metadata/dataProcessorTextTemplate" : binary ? "metadata/documentBinaryTemplate" : "metadata/documentTextTemplate", { objectId: created.node.id.objectId });
     assert.equal(status.paths[2].value, payload);
     assert.equal(status.writable, true);
     assert.deepEqual(await snapshot(source), after);
