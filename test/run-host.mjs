@@ -63,12 +63,26 @@ try {
   const nestedSpreadsheetFixture = {
     "document-spreadsheet-cell-host.cjs": process.env.ESKA_HOST_REPORT_SPREADSHEET,
     "data-processor-spreadsheet-authoring-host.cjs": process.env.ESKA_HOST_PROCESSOR_AUTHORING,
+    "common-document-spreadsheet-profile-host.cjs": process.env.ESKA_HOST_COMMON_DOCUMENT_SPREADSHEET,
   }[basename(suite)];
   if (nestedSpreadsheetFixture) {
     const source = nestedSpreadsheetFixture;
     if (!isAbsolute(source)) throw new Error("Set an absolute path to the spreadsheet fixture.");
     await rm(fixture.source, { recursive: true });
-    await cp(source, fixture.source, { recursive: true, filter: path => basename(path) !== "upstream-blobs.json" });
+    await cp(source, fixture.source, { recursive: true, filter: path => !["upstream-blobs.json", "ConfigDumpInfo.xml"].includes(basename(path)) });
+    if (basename(suite) === "common-document-spreadsheet-profile-host.cjs") {
+      // Only two owners are downloaded; remove references to objects absent from the host fixture.
+      // The separate CLI acceptance uses the original Configuration.xml.
+      const configuration = join(fixture.source, "Configuration.xml");
+      const original = await readFile(configuration, "utf8");
+      const compact = original.replace(/<ChildObjects>[\s\S]*?<\/ChildObjects>/, block => {
+        const owners = block.match(/<(?:CommonTemplate|Document)>(?:ОписаниеИзмененийСистемы|_ДемоСчетНаОплатуПокупателю)<\/(?:CommonTemplate|Document)>/g);
+        if (owners?.length !== 2) throw new Error("Missing registered fixture owners.");
+        return "<ChildObjects>" + owners.join("") + "</ChildObjects>";
+      });
+      if (compact === original) throw new Error("Expected a complete source registration list.");
+      await writeFile(configuration, compact);
+    }
   }
   if (basename(suite) === "role-rights-host.cjs") {
     fixture.roleRights = await (await import("./role-rights-fixture.cjs")).prepare(fixture);
