@@ -508,6 +508,11 @@
         "category": "ESKA"
       },
       {
+        "command": "eska.explorer.createExternalTextTemplate",
+        "title": "%createExternalTextTemplate%",
+        "category": "ESKA"
+      },
+      {
         "command": "eska.explorer.createSpreadsheetTemplate",
         "title": "%createSpreadsheetTemplate%",
         "category": "ESKA",
@@ -951,7 +956,12 @@
         },
         {
           "command": "eska.explorer.createExternalSpreadsheetTemplate",
-          "when": "view == eska.explorer.projects && viewItem =~ /^eskaRoot(Filtered|Unfiltered)?(Sorted)?(Creatable)?NewExternalSpreadsheetTemplate$/ && isWorkspaceTrusted",
+          "when": "view == eska.explorer.projects && viewItem =~ /^eskaRoot(Filtered|Unfiltered)?(Sorted)?(Creatable)?NewExternalSpreadsheetTemplate(NewExternalTextTemplate)?$/ && isWorkspaceTrusted",
+          "group": "eskaMetadata@13"
+        },
+        {
+          "command": "eska.explorer.createExternalTextTemplate",
+          "when": "view == eska.explorer.projects && viewItem =~ /^eskaRoot(Filtered|Unfiltered)?(Sorted)?(Creatable)?(NewExternalSpreadsheetTemplate)?NewExternalTextTemplate$/ && isWorkspaceTrusted",
           "group": "eskaMetadata@13"
         },
         {
@@ -1115,6 +1125,10 @@
         },
         {
           "command": "eska.explorer.createExternalSpreadsheetTemplate",
+          "when": "false"
+        },
+        {
+          "command": "eska.explorer.createExternalTextTemplate",
           "when": "false"
         },
         {
