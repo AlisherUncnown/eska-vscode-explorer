@@ -9,6 +9,7 @@
   "createDataProcessorSpreadsheetTemplate": "Create data processor spreadsheet template from XML",
   "createDataProcessorTextTemplate": "Create data processor text template from file",
   "createDataProcessorBinaryTemplate": "Create data processor binary template from file",
+  "createDataProcessorHtmlTemplate": "Create HTML template for data processor from file",
   "createReportSpreadsheetTemplate": "Create report spreadsheet template from XML",
   "createDocumentTextTemplate": "Create document text template from file",
   "createDocumentBinaryTemplate": "Create document binary template from file",

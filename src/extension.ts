@@ -410,6 +410,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
     for (const [command, mode, capability, upload] of [
       ["createDocumentTextTemplate", "documentTextCreate", "documentTextTemplateCreate", "documentTextTemplateImport"],
       ["createDocumentBinaryTemplate", "documentBinaryCreate", "documentBinaryTemplateCreate", "documentBinaryTemplateImport"],
+      ["createDataProcessorHtmlTemplate", "dataProcessorHtmlCreate", "dataProcessorHtmlTemplateCreate", "dataProcessorHtmlTemplateImport"],
       ["createDataProcessorBinaryTemplate", "dataProcessorBinaryCreate", "dataProcessorBinaryTemplateCreate", "dataProcessorBinaryTemplateImport"],
       ["createDataProcessorTextTemplate", "dataProcessorTextCreate", "dataProcessorTextTemplateCreate", "dataProcessorTextTemplateImport"],
     ] as const) {
@@ -883,6 +884,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
       if (state.dataProcessorSpreadsheetTemplateImport) item.contextValue += "NewDataProcessorSpreadsheetTemplate";
       if (state.dataProcessorTextTemplateCreate && state.dataProcessorTextTemplateImport) item.contextValue += "NewDataProcessorTextTemplate";
       if (state.dataProcessorBinaryTemplateCreate && state.dataProcessorBinaryTemplateImport) item.contextValue += "NewDataProcessorBinaryTemplate";
+      if (state.dataProcessorHtmlTemplateCreate && state.dataProcessorHtmlTemplateImport) item.contextValue += "NewDataProcessorHtmlTemplate";
     }
     if (node.metadataKind === "template" && node.id.kind === "object" && /^document:[^/]+\/template:[^/]+$/.test(node.id.objectId)
       && entry.project.info.type === "configuration" && this.connection.state.kind === "ready"
