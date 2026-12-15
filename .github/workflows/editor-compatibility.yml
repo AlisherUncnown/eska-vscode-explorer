@@ -25,9 +25,10 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - name: Install tools and build one VSIX
+      - name: Install pinned tools
+        run: bash scripts/install-tools.sh release
+      - name: Build one VSIX
         run: |
-          bash scripts/install-tools.sh release
           bun install --frozen-lockfile --ignore-scripts
           bun run --bun compile
           bun run --bun package:compiled
