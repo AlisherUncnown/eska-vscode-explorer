@@ -2,6 +2,7 @@
   "templateContents": "Template Contents…",
   "roleRights": "Roles and Permissions",
   "editSpreadsheetCell": "Edit spreadsheet cell text",
+  "createExternalBinaryTemplate": "Create external object binary template from file",
   "createExternalTextTemplate": "Create external object text template from file",
   "createExternalSpreadsheetTemplate": "Create external object spreadsheet template from XML",
   "createDataProcessorSpreadsheetTemplate": "Create data processor spreadsheet template from XML",

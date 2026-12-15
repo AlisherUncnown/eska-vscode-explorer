@@ -4,13 +4,15 @@ const path = require("node:path");
 const vscode = require("vscode");
 const { externalFixture, find, snapshot } = require("./external-spreadsheet-cell-host.cjs");
 
-async function checkExternalTemplateCreation(text) {
+async function checkExternalTemplateCreation(template) {
+  const text = template === "text", binary = template === "binary";
   const { root, kind, profile, source, reference, relative, original, originalRef, explorer, entry, state } = await externalFixture();
   const ownerId = entry.node.id.objectId.split("/")[0];
   const ownerEntry = await find(explorer, ownerId);
   assert.ok(ownerEntry);
-  const command = text ? "eska.explorer.createExternalTextTemplate" : "eska.explorer.createExternalSpreadsheetTemplate";
-  const capability = text ? "externalTextTemplateCreate" : "externalSpreadsheetTemplateCreate";
+  const kindName = binary ? "Binary" : text ? "Text" : "Spreadsheet";
+  const command = "eska.explorer.createExternal" + kindName + "Template";
+  const capability = "external" + kindName + "TemplateCreate";
   const ext = vscode.extensions.all.find(e => e.packageJSON.name === "eska-explorer");
   const rule = ext.packageJSON.contributes.menus["view/item/context"].find(row => row.command === command);
   const [, regex] = rule.when.match(/=~ \/([^/]+)\//);
@@ -18,9 +20,10 @@ async function checkExternalTemplateCreation(text) {
   assert.equal(visible(ownerEntry), true, JSON.stringify({ context: explorer.getTreeItem(ownerEntry).contextValue, id: ownerEntry.node.id, kind: ownerEntry.node.metadataKind, parent: ownerEntry.node.parent, capability: state[capability], regex }));
   assert.equal(visible(entry), false);
   const limits = state[capability];
-  assert.equal(limits?.maxBytes, text ? 4_194_304 : 8_388_608);
-  const local = path.join(root, text ? "donor.txt" : "donor.xml");
-  const data = text ? Buffer.from("\uFEFFПервая\r\nВторая\nПоследняя") : original[relative];
+  assert.equal(limits?.maxBytes, text || binary ? 4_194_304 : 8_388_608);
+  const extension = binary ? "bin" : text ? "txt" : "xml";
+  const local = path.join(path.dirname(root), "donor." + extension);
+  const data = binary ? Buffer.from(Array.from({ length: 131_079 }, (_, index) => index % 256)) : text ? Buffer.from("\uFEFFПервая\r\nВторая\nПоследняя") : original[relative];
   await fs.writeFile(local, data);
   const editor = explorer.textTemplateEditor;
   const api = editor.api, review = editor.review.show;
@@ -36,6 +39,7 @@ async function checkExternalTemplateCreation(text) {
     reviews++;
     assert.match(detail, /EPF or ERF file is not rebuilt|Файл EPF или ERF не пересобирается/);
     assert.deepEqual(await snapshot(source), original);
+    if (binary) assert.match(detail, /not unpacked or executed|не распаковывается и не выполняется/);
     if (reviews === 2) await fs.writeFile(local, Buffer.concat([data, Buffer.from("\n")]));
     return reviews > 1;
   };
@@ -56,11 +60,11 @@ async function checkExternalTemplateCreation(text) {
     assert.deepEqual(errors, []);
     const owner = ownerId.split(":")[1];
     const descriptor = path.join(owner, "Templates/ПробныйМакет.xml");
-    const payload = path.join(owner, text ? "Templates/ПробныйМакет/Ext/Template.txt" : "Templates/ПробныйМакет/Ext/Template.xml");
+    const payload = path.join(owner, "Templates/ПробныйМакет/Ext/Template." + extension);
     const after = await snapshot(source);
     assert.equal(after[owner + ".xml"].toString().replace(/[\t ]*<Template>ПробныйМакет<\/Template>\r?\n/, ""), original[owner + ".xml"].toString());
     assert.match(after[descriptor].toString(), new RegExp('version="' + profile.replace(".", "\\.") + '"'));
-    assert.ok(after[descriptor].toString().includes(text ? "<TemplateType>TextDocument</TemplateType>" : "<TemplateType>SpreadsheetDocument</TemplateType>"));
+    assert.ok(after[descriptor].toString().includes("<TemplateType>" + (binary ? "BinaryData" : text ? "TextDocument" : "SpreadsheetDocument") + "</TemplateType>"));
     assert.deepEqual(after, { ...original, [owner + ".xml"]: after[owner + ".xml"], [descriptor]: after[descriptor], [payload]: data });
     assert.deepEqual(await snapshot(reference), originalRef);
   } finally {
@@ -70,8 +74,8 @@ async function checkExternalTemplateCreation(text) {
   }
   assert.equal(reviews, 3);
   assert.equal(selects, 3);
-  await fs.writeFile(path.join(root, "host-result.json"), JSON.stringify({ passed: true, externalTemplateCreate: text ? "text" : "spreadsheet", artifact: kind, xmlProfile: profile, editor: vscode.version }));
+  await fs.writeFile(path.join(root, "host-result.json"), JSON.stringify({ passed: true, externalTemplateCreate: template, artifact: kind, xmlProfile: profile, editor: vscode.version }));
 }
 
 exports.checkExternalTemplateCreation = checkExternalTemplateCreation;
-exports.run = () => checkExternalTemplateCreation(false);
+exports.run = () => checkExternalTemplateCreation("spreadsheet");

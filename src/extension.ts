@@ -422,6 +422,14 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
       return this.textTemplateEditor.run(tree, entry, "externalTextCreate", state.externalTextTemplateCreate,
         () => this.tree === tree && !this.disposed, this.treeLanguage);
     }));
+    this.disposables.push(vscode.commands.registerCommand("eska.explorer.createExternalBinaryTemplate", (selected?: Element) => {
+      const tree = this.tree, state = this.connection.state, entry = selected ?? this.view.selection[0];
+      if (!tree || state.kind !== "ready" || !state.externalBinaryTemplateCreate
+        || !entry || !("node" in entry) || !isExternalTemplateOwner(entry)
+        || !tree.projects.includes(entry.project)) return;
+      return this.textTemplateEditor.run(tree, entry, "externalBinaryCreate", state.externalBinaryTemplateCreate,
+        () => this.tree === tree && !this.disposed, this.treeLanguage);
+    }));
     this.disposables.push(vscode.commands.registerCommand("eska.explorer.createDataProcessorSpreadsheetTemplate", (selected?: Element) => {
       const tree = this.tree, state = this.connection.state, entry = selected ?? this.view.selection[0];
       if (!tree || state.kind !== "ready" || !state.dataProcessorSpreadsheetTemplateImport
@@ -833,11 +841,10 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
       && this.connection.state.documentSpreadsheetTemplateImport) {
       item.contextValue += "SpreadsheetTemplate";
     }
-    if (isExternalTemplateOwner(entry) && this.connection.state.kind === "ready" && this.connection.state.externalSpreadsheetTemplateCreate) {
-      item.contextValue += "NewExternalSpreadsheetTemplate";
-    }
-    if (isExternalTemplateOwner(entry) && this.connection.state.kind === "ready" && this.connection.state.externalTextTemplateCreate) {
-      item.contextValue += "NewExternalTextTemplate";
+    if (this.connection.state.kind === "ready" && isExternalTemplateOwner(entry)) {
+      if (this.connection.state.externalSpreadsheetTemplateCreate) item.contextValue += "NewExternalSpreadsheetTemplate";
+      if (this.connection.state.externalTextTemplateCreate) item.contextValue += "NewExternalTextTemplate";
+      if (this.connection.state.externalBinaryTemplateCreate) item.contextValue += "NewExternalBinaryTemplate";
     }
     if (this.canChooseTemplateContents(entry)) item.contextValue += "TemplateContents";
     if (this.connection.state.kind === "ready" && this.connection.state.roleRightsEditor && roleRightsTarget(entry)) {

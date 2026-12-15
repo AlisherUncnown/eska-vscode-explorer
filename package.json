@@ -513,6 +513,11 @@
         "category": "ESKA"
       },
       {
+        "command": "eska.explorer.createExternalBinaryTemplate",
+        "title": "%createExternalBinaryTemplate%",
+        "category": "ESKA"
+      },
+      {
         "command": "eska.explorer.createSpreadsheetTemplate",
         "title": "%createSpreadsheetTemplate%",
         "category": "ESKA",
@@ -956,12 +961,17 @@
         },
         {
           "command": "eska.explorer.createExternalSpreadsheetTemplate",
-          "when": "view == eska.explorer.projects && viewItem =~ /^eskaRoot(Filtered|Unfiltered)?(Sorted)?(Creatable)?NewExternalSpreadsheetTemplate(NewExternalTextTemplate)?$/ && isWorkspaceTrusted",
+          "when": "view == eska.explorer.projects && viewItem =~ /^eskaRoot(Filtered|Unfiltered)?(Sorted)?(Creatable)?NewExternalSpreadsheetTemplate(NewExternalTextTemplate)?(NewExternalBinaryTemplate)?$/ && isWorkspaceTrusted",
           "group": "eskaMetadata@13"
         },
         {
           "command": "eska.explorer.createExternalTextTemplate",
-          "when": "view == eska.explorer.projects && viewItem =~ /^eskaRoot(Filtered|Unfiltered)?(Sorted)?(Creatable)?(NewExternalSpreadsheetTemplate)?NewExternalTextTemplate$/ && isWorkspaceTrusted",
+          "when": "view == eska.explorer.projects && viewItem =~ /^eskaRoot(Filtered|Unfiltered)?(Sorted)?(Creatable)?(NewExternalSpreadsheetTemplate)?NewExternalTextTemplate(NewExternalBinaryTemplate)?$/ && isWorkspaceTrusted",
+          "group": "eskaMetadata@13"
+        },
+        {
+          "command": "eska.explorer.createExternalBinaryTemplate",
+          "when": "view == eska.explorer.projects && viewItem =~ /^eskaRoot(Filtered|Unfiltered)?(Sorted)?(Creatable)?(NewExternalSpreadsheetTemplate)?(NewExternalTextTemplate)?NewExternalBinaryTemplate$/ && isWorkspaceTrusted",
           "group": "eskaMetadata@13"
         },
         {
@@ -1129,6 +1139,10 @@
         },
         {
           "command": "eska.explorer.createExternalTextTemplate",
+          "when": "false"
+        },
+        {
+          "command": "eska.explorer.createExternalBinaryTemplate",
           "when": "false"
         },
         {

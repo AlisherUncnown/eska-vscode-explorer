@@ -11,7 +11,7 @@ import type { WsImportLimits } from "./ws-import-protocol.js";
 
 type Language = "ru-RU" | "en-US";
 type T = (ru: string, en: string) => string;
-type Mode = "create" | "replace" | "restore" | "html" | "htmlCreate" | "binary" | "binaryCreate" | "spreadsheet" | "spreadsheetCreate" | "documentSpreadsheet" | "documentSpreadsheetCreate" | "reportSpreadsheet" | "reportSpreadsheetCreate" | "dataProcessorSpreadsheet" | "dataProcessorSpreadsheetCreate" | "externalSpreadsheet" | "externalSpreadsheetCreate" | "externalText" | "externalTextCreate" | "externalBinary";
+type Mode = "create" | "replace" | "restore" | "html" | "htmlCreate" | "binary" | "binaryCreate" | "spreadsheet" | "spreadsheetCreate" | "documentSpreadsheet" | "documentSpreadsheetCreate" | "reportSpreadsheet" | "reportSpreadsheetCreate" | "dataProcessorSpreadsheet" | "dataProcessorSpreadsheetCreate" | "externalSpreadsheet" | "externalSpreadsheetCreate" | "externalText" | "externalTextCreate" | "externalBinary" | "externalBinaryCreate";
 type Receipt = { projectId: string; objectId: string; snapshot: string; bytes: Buffer };
 const hash = (value: unknown): value is string => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 const count = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
@@ -66,7 +66,8 @@ export class TextTemplateEditor {
     const creatingProcessor = mode === "dataProcessorSpreadsheetCreate";
     const creatingExternalText = mode === "externalTextCreate";
     const creatingExternalSpreadsheet = mode === "externalSpreadsheetCreate";
-    const creatingExternal = creatingExternalText || creatingExternalSpreadsheet;
+    const creatingExternalBinary = mode === "externalBinaryCreate";
+    const creatingExternal = creatingExternalText || creatingExternalSpreadsheet || creatingExternalBinary;
     const creatingNested = creatingDocument || creatingReport || creatingProcessor || creatingExternal;
     const reportSpreadsheet = mode === "reportSpreadsheet" || creatingReport;
     const processorSpreadsheet = mode === "dataProcessorSpreadsheet" || creatingProcessor;
@@ -74,11 +75,11 @@ export class TextTemplateEditor {
     const ownerKind = processorSpreadsheet ? "data-processor" : ownerField;
     const ownerPattern = new RegExp(`^${ownerKind}:[^/]+$`);
     const templatePattern = new RegExp(`^${ownerKind}:[^/]+/template:[^/]+$`);
-    const creatingSpreadsheet = mode === "spreadsheetCreate" || (creatingNested && !creatingExternalText);
-    const creating = creatingExternalText || creatingSpreadsheet || mode === "create" || mode === "htmlCreate" || mode === "binaryCreate";
+    const creatingSpreadsheet = mode === "spreadsheetCreate" || (creatingNested && !creatingExternalText && !creatingExternalBinary);
+    const creating = creatingExternal || creatingSpreadsheet || mode === "create" || mode === "htmlCreate" || mode === "binaryCreate";
     const externalText = mode === "externalText" || creatingExternalText;
     const externalSpreadsheet = mode === "externalSpreadsheet" || creatingExternalSpreadsheet;
-    const externalBinary = mode === "externalBinary";
+    const externalBinary = mode === "externalBinary" || creatingExternalBinary;
     const externalTemplate = externalSpreadsheet || externalText || externalBinary;
     const nestedSpreadsheet = mode === "documentSpreadsheet" || reportSpreadsheet || processorSpreadsheet || creatingDocument || externalSpreadsheet;
     const validScope = creatingExternal ? isExternalTemplateOwner(entry) : externalTemplate ? isExternalTemplateTarget(entry) : entry.project.info.type === "configuration";
@@ -93,7 +94,7 @@ export class TextTemplateEditor {
     const binary = mode === "binary" || mode === "binaryCreate" || externalBinary;
     const spreadsheet = mode === "spreadsheet" || creatingSpreadsheet || nestedSpreadsheet;
     const facts = binary ? binaryFacts : templateFacts;
-    const title = creatingExternalText ? t("Создать текстовый макет внешнего объекта", "Create a text template for an external object") : creatingExternalSpreadsheet ? t("Создать табличный макет внешнего объекта", "Create a spreadsheet template for an external object") : creatingProcessor ? t("Создать табличный макет обработки", "Create a data processor spreadsheet template") : creatingReport ? t("Создать табличный макет отчёта", "Create a report spreadsheet template") : creatingDocument ? t("Создать табличный макет документа", "Create a document spreadsheet template") : creatingSpreadsheet ? t("Создать общий табличный макет", "Create a common spreadsheet template") : spreadsheet ? t("Заменить XML табличного макета", "Replace spreadsheet template XML") : mode === "binaryCreate" ? t("Создать общий двоичный макет", "Create common binary template") : binary ? t("Заменить содержимое двоичного макета", "Replace binary template contents") : mode === "htmlCreate" ? t("Создать общий HTML-макет", "Create common HTML template") : html ? t("Заменить страницу HTML-макета", "Replace HTML template page") : mode === "create" ? t("Создать общий текстовый макет", "Create common text template")
+    const title = creatingExternalBinary ? t("Создать двоичный макет внешнего объекта", "Create a binary template for an external object") : creatingExternalText ? t("Создать текстовый макет внешнего объекта", "Create a text template for an external object") : creatingExternalSpreadsheet ? t("Создать табличный макет внешнего объекта", "Create a spreadsheet template for an external object") : creatingProcessor ? t("Создать табличный макет обработки", "Create a data processor spreadsheet template") : creatingReport ? t("Создать табличный макет отчёта", "Create a report spreadsheet template") : creatingDocument ? t("Создать табличный макет документа", "Create a document spreadsheet template") : creatingSpreadsheet ? t("Создать общий табличный макет", "Create a common spreadsheet template") : spreadsheet ? t("Заменить XML табличного макета", "Replace spreadsheet template XML") : mode === "binaryCreate" ? t("Создать общий двоичный макет", "Create common binary template") : binary ? t("Заменить содержимое двоичного макета", "Replace binary template contents") : mode === "htmlCreate" ? t("Создать общий HTML-макет", "Create common HTML template") : html ? t("Заменить страницу HTML-макета", "Replace HTML template page") : mode === "create" ? t("Создать общий текстовый макет", "Create common text template")
       : mode === "restore" ? t("Восстановить содержимое текстового макета", "Restore text template contents")
       : t("Заменить содержимое текстового макета", "Replace text template contents");
     const receipt = this.receipt?.projectId === entry.project.info.projectId && this.receipt.objectId === node.id.objectId
@@ -102,7 +103,7 @@ export class TextTemplateEditor {
       if (!current() || !this.api.workspace.isTrusted || this.revision !== revision) throw new ExplorerError("cancelled");
     };
     const request = (method: string, args: Record<string, unknown> = {}) => tree.request(entry.project, method, args);
-    const prefix = externalBinary ? "metadata/externalBinaryTemplateImport" : creatingExternalText ? "metadata/externalTextTemplateCreate" : externalText ? "metadata/externalTextTemplateImport" : creatingExternal ? "metadata/externalSpreadsheetTemplateCreate" : externalSpreadsheet ? "metadata/externalSpreadsheetTemplateImport" : processorSpreadsheet ? "metadata/dataProcessorSpreadsheetTemplateImport" : reportSpreadsheet ? "metadata/reportSpreadsheetTemplateImport" : nestedSpreadsheet ? "metadata/documentSpreadsheetTemplateImport" : spreadsheet ? "metadata/spreadsheetTemplateImport" : binary ? "metadata/binaryTemplateImport" : html ? "metadata/htmlTemplateImport" : "metadata/textTemplateImport";
+    const prefix = creatingExternalBinary ? "metadata/externalBinaryTemplateCreate" : externalBinary ? "metadata/externalBinaryTemplateImport" : creatingExternalText ? "metadata/externalTextTemplateCreate" : externalText ? "metadata/externalTextTemplateImport" : creatingExternal ? "metadata/externalSpreadsheetTemplateCreate" : externalSpreadsheet ? "metadata/externalSpreadsheetTemplateImport" : processorSpreadsheet ? "metadata/dataProcessorSpreadsheetTemplateImport" : reportSpreadsheet ? "metadata/reportSpreadsheetTemplateImport" : nestedSpreadsheet ? "metadata/documentSpreadsheetTemplateImport" : spreadsheet ? "metadata/spreadsheetTemplateImport" : binary ? "metadata/binaryTemplateImport" : html ? "metadata/htmlTemplateImport" : "metadata/textTemplateImport";
     const upload = (action: string, args: Record<string, unknown>) => request(prefix + action, args);
     let paths: string[] = [], targets: string[] = [], listed: string[] = [];
     let uploadId: string | undefined, writing = false;
@@ -281,6 +282,7 @@ export class TextTemplateEditor {
           : mode === "create" ? t("Текстовый макет создан.", "Text template created.")
           : binary ? t("Содержимое двоичного макета заменено.", "Binary template contents replaced.")
           : html ? t("Страница HTML-макета заменена: ", "HTML template page replaced: ") + pageLanguage
+          : creatingExternalBinary ? t("Двоичный макет внешнего объекта создан.", "External object binary template created.")
           : creatingExternalText ? t("Текстовый макет внешнего объекта создан.", "External object text template created.")
           : creatingExternalSpreadsheet ? t("Табличный макет внешнего объекта создан.", "External object spreadsheet template created.")
           : creatingReport ? t("Табличный макет отчёта создан.", "Report spreadsheet template created.")
