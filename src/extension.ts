@@ -401,9 +401,10 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
       if (!tree || state.kind !== "ready" || !entry || !("node" in entry)
         || !tree.projects.includes(entry.project)) return;
       const external = entry.project.info.type === "processing" && isExternalTemplateTarget(entry);
-      const limits = external ? state.externalHtmlTemplateImport : entry.project.info.type === "configuration" ? state.htmlTemplateImport : undefined;
+      const processor = entry.project.info.type === "configuration" && isDataProcessorSpreadsheetCellTarget(entry);
+      const limits = external ? state.externalHtmlTemplateImport : processor ? state.dataProcessorHtmlTemplateImport : entry.project.info.type === "configuration" ? state.htmlTemplateImport : undefined;
       if (!limits) return;
-      return this.textTemplateEditor.run(tree, entry, external ? "externalHtml" : "html", limits,
+      return this.textTemplateEditor.run(tree, entry, external ? "externalHtml" : processor ? "dataProcessorHtml" : "html", limits,
         () => this.tree === tree && !this.disposed, this.treeLanguage);
     }));
     for (const [command, mode, capability, upload] of [
@@ -941,7 +942,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
     return node.metadataKind === "common-template"
       ? !!(state.textTemplateImport || state.htmlTemplateImport || state.htmlPageAdd || state.binaryTemplateImport || state.spreadsheetTemplateImport)
       : !!(isDocumentTemplateTarget(entry) && (state.documentTextTemplateImport || state.documentBinaryTemplateImport))
-        || !!(isDataProcessorSpreadsheetCellTarget(entry) && (state.dataProcessorTextTemplateImport || state.dataProcessorBinaryTemplateImport))
+        || !!(isDataProcessorSpreadsheetCellTarget(entry) && (state.dataProcessorTextTemplateImport || state.dataProcessorBinaryTemplateImport || state.dataProcessorHtmlTemplateImport))
         || !!this.spreadsheetReplacement(entry, state)?.limits || this.canEditSpreadsheetCell(entry, state);
   }
 
@@ -970,7 +971,8 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
           }
           break;
         case "HTMLDocument":
-          if ((common && state.htmlTemplateImport) || (entry.project.info.type === "processing" && isExternalTemplateTarget(entry) && state.externalHtmlTemplateImport))
+          if ((common && state.htmlTemplateImport) || (entry.project.info.type === "processing" && isExternalTemplateTarget(entry) && state.externalHtmlTemplateImport)
+            || (entry.project.info.type === "configuration" && isDataProcessorSpreadsheetCellTarget(entry) && state.dataProcessorHtmlTemplateImport))
             add("replaceHtmlTemplate", "Заменить HTML-страницу из файла", "Replace HTML page from file");
           if (common && entry.project.info.type === "configuration" && state.htmlPageAdd)
             add("addHtmlTemplatePage", "Добавить языковую страницу из файла", "Add language page from file");

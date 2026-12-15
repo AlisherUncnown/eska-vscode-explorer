@@ -30,6 +30,10 @@ export function binaryTemplateImportLimits(response: unknown): WsImportLimits | 
   return resourceLimits(response, "binaryTemplateImport", 74);
 }
 
+export function dataProcessorHtmlTemplateImportLimits(response: unknown): WsImportLimits | undefined {
+  return resourceLimits(response, "dataProcessorHtmlTemplateImport", 108);
+}
+
 export function dataProcessorBinaryTemplateImportLimits(response: unknown): WsImportLimits | undefined {
   return resourceLimits(response, "dataProcessorBinaryTemplateImport", 107);
 }

@@ -11,7 +11,7 @@ import type { WsImportLimits } from "./ws-import-protocol.js";
 
 type Language = "ru-RU" | "en-US";
 type T = (ru: string, en: string) => string;
-type Mode = "documentTextCreate" | "documentBinaryCreate" | "documentBinary" | "documentText" | "dataProcessorText" | "dataProcessorTextCreate" | "dataProcessorBinary" | "dataProcessorBinaryCreate" | "create" | "replace" | "restore" | "html" | "htmlCreate" | "htmlPageAdd" | "binary" | "binaryCreate" | "spreadsheet" | "spreadsheetCreate" | "documentSpreadsheet" | "documentSpreadsheetCreate" | "reportSpreadsheet" | "reportSpreadsheetCreate" | "dataProcessorSpreadsheet" | "dataProcessorSpreadsheetCreate" | "externalSpreadsheet" | "externalSpreadsheetCreate" | "externalText" | "externalTextCreate" | "externalBinary" | "externalBinaryCreate" | "externalHtml" | "externalHtmlCreate";
+type Mode = "documentTextCreate" | "documentBinaryCreate" | "documentBinary" | "documentText" | "dataProcessorText" | "dataProcessorTextCreate" | "dataProcessorBinary" | "dataProcessorBinaryCreate" | "dataProcessorHtml" | "create" | "replace" | "restore" | "html" | "htmlCreate" | "htmlPageAdd" | "binary" | "binaryCreate" | "spreadsheet" | "spreadsheetCreate" | "documentSpreadsheet" | "documentSpreadsheetCreate" | "reportSpreadsheet" | "reportSpreadsheetCreate" | "dataProcessorSpreadsheet" | "dataProcessorSpreadsheetCreate" | "externalSpreadsheet" | "externalSpreadsheetCreate" | "externalText" | "externalTextCreate" | "externalBinary" | "externalBinaryCreate" | "externalHtml" | "externalHtmlCreate";
 type Receipt = { projectId: string; objectId: string; snapshot: string; bytes: Buffer };
 const hash = (value: unknown): value is string => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 const count = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
@@ -91,7 +91,8 @@ export class TextTemplateEditor {
     const processorSpreadsheet = mode === "dataProcessorSpreadsheet" || creatingProcessor;
     const processorText = mode === "dataProcessorText" || creatingProcessorText;
     const processorBinary = mode === "dataProcessorBinary" || creatingProcessorBinary;
-    const processorResource = processorText || processorBinary;
+    const processorHtml = mode === "dataProcessorHtml";
+    const processorResource = processorText || processorBinary || processorHtml;
     const ownerField = creatingExternal ? "externalObject" : (processorSpreadsheet || processorResource) ? "dataProcessor" : reportSpreadsheet ? "report" : "document";
     const ownerKind = (processorSpreadsheet || processorResource) ? "data-processor" : ownerField;
     const ownerPattern = new RegExp(`^${ownerKind}:[^/]+$`);
@@ -115,7 +116,7 @@ export class TextTemplateEditor {
     this.active = true;
     const t: T = (ru, en) => language === "ru-RU" ? ru : en;
     const revision = this.revision, root = entry.project.info.sourcePath;
-    const html = addingPage || mode === "html" || mode === "htmlCreate" || externalHtml;
+    const html = addingPage || mode === "html" || mode === "htmlCreate" || externalHtml || processorHtml;
     const binary = mode === "binary" || mode === "binaryCreate" || externalBinary || documentBinary || processorBinary;
     const spreadsheet = mode === "spreadsheet" || creatingSpreadsheet || nestedSpreadsheet;
     const facts = binary ? binaryFacts : templateFacts;
@@ -129,7 +130,7 @@ export class TextTemplateEditor {
       if (!current() || !this.api.workspace.isTrusted || this.revision !== revision) throw new ExplorerError("cancelled");
     };
     const request = (method: string, args: Record<string, unknown> = {}) => tree.request(entry.project, method, args);
-    const prefix = processorBinary ? "metadata/dataProcessorBinaryTemplateImport" : processorText ? "metadata/dataProcessorTextTemplateImport" : documentBinary ? "metadata/documentBinaryTemplateImport" : documentText ? "metadata/documentTextTemplateImport" : addingPage ? "metadata/htmlPageAdd" : creatingExternalHtml ? "metadata/externalHtmlTemplateCreate" : externalHtml ? "metadata/externalHtmlTemplateImport" : creatingExternalBinary ? "metadata/externalBinaryTemplateCreate" : externalBinary ? "metadata/externalBinaryTemplateImport" : creatingExternalText ? "metadata/externalTextTemplateCreate" : externalText ? "metadata/externalTextTemplateImport" : creatingExternal ? "metadata/externalSpreadsheetTemplateCreate" : externalSpreadsheet ? "metadata/externalSpreadsheetTemplateImport" : processorSpreadsheet ? "metadata/dataProcessorSpreadsheetTemplateImport" : reportSpreadsheet ? "metadata/reportSpreadsheetTemplateImport" : nestedSpreadsheet ? "metadata/documentSpreadsheetTemplateImport" : spreadsheet ? "metadata/spreadsheetTemplateImport" : binary ? "metadata/binaryTemplateImport" : html ? "metadata/htmlTemplateImport" : "metadata/textTemplateImport";
+    const prefix = processorHtml ? "metadata/dataProcessorHtmlTemplateImport" : processorBinary ? "metadata/dataProcessorBinaryTemplateImport" : processorText ? "metadata/dataProcessorTextTemplateImport" : documentBinary ? "metadata/documentBinaryTemplateImport" : documentText ? "metadata/documentTextTemplateImport" : addingPage ? "metadata/htmlPageAdd" : creatingExternalHtml ? "metadata/externalHtmlTemplateCreate" : externalHtml ? "metadata/externalHtmlTemplateImport" : creatingExternalBinary ? "metadata/externalBinaryTemplateCreate" : externalBinary ? "metadata/externalBinaryTemplateImport" : creatingExternalText ? "metadata/externalTextTemplateCreate" : externalText ? "metadata/externalTextTemplateImport" : creatingExternal ? "metadata/externalSpreadsheetTemplateCreate" : externalSpreadsheet ? "metadata/externalSpreadsheetTemplateImport" : processorSpreadsheet ? "metadata/dataProcessorSpreadsheetTemplateImport" : reportSpreadsheet ? "metadata/reportSpreadsheetTemplateImport" : nestedSpreadsheet ? "metadata/documentSpreadsheetTemplateImport" : spreadsheet ? "metadata/spreadsheetTemplateImport" : binary ? "metadata/binaryTemplateImport" : html ? "metadata/htmlTemplateImport" : "metadata/textTemplateImport";
     const upload = (action: string, args: Record<string, unknown>) => request(prefix + action, args);
     let paths: string[] = [], targets: string[] = [], listed: string[] = [];
     let uploadId: string | undefined, writing = false;
@@ -195,7 +196,7 @@ export class TextTemplateEditor {
         }
       } else {
         const objectId = node.id.objectId;
-        const method = processorBinary ? "metadata/dataProcessorBinaryTemplate" : processorText ? "metadata/dataProcessorTextTemplate" : documentBinary ? "metadata/documentBinaryTemplate" : documentText ? "metadata/documentTextTemplate" : externalHtml ? "metadata/externalHtmlTemplate" : externalBinary ? "metadata/externalBinaryTemplate" : externalText ? "metadata/externalTextTemplate" : externalSpreadsheet ? "metadata/externalSpreadsheetTemplate" : processorSpreadsheet ? "metadata/dataProcessorSpreadsheetTemplate" : reportSpreadsheet ? "metadata/reportSpreadsheetTemplate" : nestedSpreadsheet ? "metadata/documentSpreadsheetTemplate" : spreadsheet ? "metadata/commonSpreadsheetTemplate" : binary ? "metadata/commonBinaryTemplate" : html ? "metadata/commonHtmlTemplate" : "metadata/commonTextTemplate";
+        const method = processorHtml ? "metadata/dataProcessorHtmlTemplate" : processorBinary ? "metadata/dataProcessorBinaryTemplate" : processorText ? "metadata/dataProcessorTextTemplate" : documentBinary ? "metadata/documentBinaryTemplate" : documentText ? "metadata/documentTextTemplate" : externalHtml ? "metadata/externalHtmlTemplate" : externalBinary ? "metadata/externalBinaryTemplate" : externalText ? "metadata/externalTextTemplate" : externalSpreadsheet ? "metadata/externalSpreadsheetTemplate" : processorSpreadsheet ? "metadata/dataProcessorSpreadsheetTemplate" : reportSpreadsheet ? "metadata/reportSpreadsheetTemplate" : nestedSpreadsheet ? "metadata/documentSpreadsheetTemplate" : spreadsheet ? "metadata/commonSpreadsheetTemplate" : binary ? "metadata/commonBinaryTemplate" : html ? "metadata/commonHtmlTemplate" : "metadata/commonTextTemplate";
         if (html) {
           const { languages } = await request(method, { objectId });
           check();
@@ -213,7 +214,7 @@ export class TextTemplateEditor {
         check();
         if (html && model.language !== pageLanguage) throw new ExplorerError("protocolInvalid");
         if (!hash(model.snapshot) || typeof model.writable !== "boolean" || !Array.isArray(model.paths)
-          || model.paths.length !== (html || nestedResource || (nestedSpreadsheet && !externalSpreadsheet) ? 4 : 3) || !model.paths.every(isWirePath)) throw new ExplorerError("protocolInvalid");
+          || model.paths.length !== (processorHtml ? 5 : html || nestedResource || (nestedSpreadsheet && !externalSpreadsheet) ? 4 : 3) || !model.paths.every(isWirePath)) throw new ExplorerError("protocolInvalid");
         if (mode === "restore" && receipt && model.snapshot !== receipt.snapshot) {
           this.receipt = undefined;
           throw new ExplorerError("requestFailed", "template_restore_stale");
@@ -364,7 +365,8 @@ export class TextTemplateEditor {
       const notice = reason === "invalid_spreadsheet_xml"
         ? t("Нужен корректный XML SpreadsheetDocument без DTD.", "Use valid SpreadsheetDocument XML without a DTD.")
         : reason === "unsupported_type" || reason === "unsupported_layout"
-        ? externalHtml ? t("Нужен HTML-макет внешней обработки с объявленными страницами.", "An external processor HTML template with declared pages is required.")
+        ? processorHtml ? t("Нужен HTML-макет обработки с манифестом и объявленными страницами.", "A data processor HTML template with a manifest and declared pages is required.")
+          : externalHtml ? t("Нужен HTML-макет внешней обработки с объявленными страницами.", "An external processor HTML template with declared pages is required.")
           : externalBinary ? t("Нужен внешний макет BinaryData с одним файлом содержимого.", "An external BinaryData template with a single payload is required.")
           : processorBinary ? t("Нужен двоичный макет обработки с одним файлом содержимого.", "A data processor BinaryData template with a single payload is required.")
           : documentBinary ? t("Нужен двоичный макет документа с одним файлом содержимого.", "A document BinaryData template with a single payload is required.")
