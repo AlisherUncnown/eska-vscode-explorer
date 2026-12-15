@@ -2,7 +2,8 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const vscode = require("vscode");
-const role = "РольПроверки", roleId = "role:" + role, objectId = "catalog:Товары";
+const { role } = require("./role-rights-fixture.cjs");
+const roleId = "role:" + role, objectId = "catalog:Товары";
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function until(get, reason) {
   for (let i = 0; i < 180; i++) {
@@ -21,27 +22,13 @@ async function find(explorer, objectId) {
   }
 }
 exports.run = async () => {
-  const { root, source } = JSON.parse(process.env.ESKA_HOST_FIXTURE);
+  const { root, roleRights } = JSON.parse(process.env.ESKA_HOST_FIXTURE);
   if (process.env.ESKA_HOST_ROLE_LOCALE === "ru-RU") {
     await vscode.workspace.getConfiguration("eska.explorer").update("treeLanguage", "ru-RU", vscode.ConfigurationTarget.Workspace);
   }
   const extension = vscode.extensions.all.find(e => e.packageJSON.name === "eska-explorer");
   const explorer = await extension.activate();
-  await vscode.commands.executeCommand("eska.explorer.disconnect");
-  const config = path.join(source, "Configuration.xml");
-  const ns = "http://v8.1c.ru/8.3/MDClasses";
-  const configXml = (await fs.readFile(config, "utf8"))
-    .replace("</ChildObjects>", `<Role>${role}</Role></ChildObjects>`);
-  const cat = path.join(source, "Catalogs", "Товары.xml");
-  const catXml = await fs.readFile(cat, "utf8");
-  const roleDescriptor = path.join(source, "Roles", role + ".xml");
-  const rights = path.join(source, "Roles", role, "Ext", "Rights.xml");
-  const initial = `<?xml version="1.0" encoding="UTF-8"?>\r\n<Rights xmlns="http://v8.1c.ru/8.2/roles" version="2.20">\r\n  <setForNewObjects>false</setForNewObjects>\r\n  <setForAttributesByDefault>true</setForAttributesByDefault>\r\n  <independentRightsOfChildObjects>false</independentRightsOfChildObjects>\r\n  <object>\r\n    <name>Catalog.Товары</name>\r\n    <right><name>Read</name><value>false</value></right>\r\n  </object>\r\n</Rights>\r\n`;
-  await fs.mkdir(path.dirname(rights), { recursive: true });
-  await fs.writeFile(config, configXml);
-  await fs.writeFile(cat, catXml);
-  await fs.writeFile(roleDescriptor, `<MetaDataObject xmlns="${ns}" version="2.20"><Role uuid="6c388996-6f9c-4694-849a-188afcb15853"><Properties><Name>${role}</Name></Properties></Role></MetaDataObject>`);
-  await fs.writeFile(rights, initial);
+  const { rights, initial, config, configXml, cat, catXml } = roleRights;
   await vscode.commands.executeCommand("eska.explorer.connect");
   const state = await until(() => explorer.connection.state.kind === "ready" && explorer.connection.state, "backend not ready");
   assert.equal(await fs.realpath(state.target.executable), await fs.realpath(process.env.ESKA_TEST_BINARY));
