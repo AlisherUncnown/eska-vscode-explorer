@@ -6,8 +6,9 @@ const { find, snapshot } = require("./external-spreadsheet-cell-host.cjs");
 
 exports.run = async () => {
   const { root, source } = JSON.parse(process.env.ESKA_HOST_FIXTURE);
-  const binary = process.env.ESKA_HOST_DOCUMENT_CREATE_KIND === "BinaryData";
-  const report = process.env.ESKA_HOST_REPORT_TEXT === "1";
+  const binary = process.env.ESKA_HOST_DOCUMENT_CREATE_KIND === "BinaryData" || process.env.ESKA_HOST_REPORT_BINARY === "1";
+  const reportBinary = process.env.ESKA_HOST_REPORT_BINARY === "1";
+  const report = reportBinary || process.env.ESKA_HOST_REPORT_TEXT === "1";
   const processorBinary = process.env.ESKA_HOST_PROCESSOR_BINARY === "1";
   const processorBsp = process.env.ESKA_HOST_PROCESSOR_TEXT_BSP === "1";
   const processor = processorBinary || processorBsp || process.env.ESKA_HOST_PROCESSOR_TEXT_CREATE === "1";
@@ -18,7 +19,8 @@ exports.run = async () => {
     : binary
     ? ["_ДемоСчетНаОплатуПокупателю", "ПФ_DOC_СчетНаОплату_ru", "bin", "documentBinaryTemplateCreate", "NewDocumentBinaryTemplate", "createDocumentBinaryTemplate"]
     : ["СогласиеНаОбработкуПерсональныхДанных", "ПредупреждениеОбУведомленииРКН_ru", "txt", "documentTextTemplateCreate", "NewDocumentTextTemplate", "createDocumentTextTemplate"];
-  if (report) [object, name, suffix, capability, marker, command] = ["ПроверкаВнедренияБСП", "ОбластьДанныхОсновныеДанные", "txt", "reportTextTemplateCreate", "NewReportTextTemplate", "createReportTextTemplate"];
+  if (reportBinary) [object, name, suffix, capability, marker, command] = ["СтатистикаВыполненияОбработчиковОбновления", "СхемаЖурнала", "bin", "reportBinaryTemplateCreate", "NewReportBinaryTemplate", "createReportBinaryTemplate"];
+  else if (report) [object, name, suffix, capability, marker, command] = ["ПроверкаВнедренияБСП", "ОбластьДанныхОсновныеДанные", "txt", "reportTextTemplateCreate", "NewReportTextTemplate", "createReportTextTemplate"];
   if (processorBsp) [object, name] = ["ЗаполнениеКалендарныхГрафиков", "ДатыПасха"];
   if (binary && process.env.ESKA_HOST_DOCUMENT_BINARY_ORDERS === "1") {
     [object, name] = ["Orders", "Blob"];
@@ -95,7 +97,7 @@ exports.run = async () => {
     await new Promise(resolve => setTimeout(resolve, 750));
     await vscode.commands.executeCommand("eska.explorer.connect");
     const created = await resolveEntry(`${objectId}/template:${newName}`);
-    const status = await explorer.tree.request(created.project, report ? "metadata/reportTextTemplate" : processorBinary ? "metadata/dataProcessorBinaryTemplate" : processor ? "metadata/dataProcessorTextTemplate" : binary ? "metadata/documentBinaryTemplate" : "metadata/documentTextTemplate", { objectId: created.node.id.objectId });
+    const status = await explorer.tree.request(created.project, reportBinary ? "metadata/reportBinaryTemplate" : report ? "metadata/reportTextTemplate" : processorBinary ? "metadata/dataProcessorBinaryTemplate" : processor ? "metadata/dataProcessorTextTemplate" : binary ? "metadata/documentBinaryTemplate" : "metadata/documentTextTemplate", { objectId: created.node.id.objectId });
     assert.equal(status.paths[2].value, payload);
     assert.equal(status.writable, true);
     assert.deepEqual(await snapshot(source), after);

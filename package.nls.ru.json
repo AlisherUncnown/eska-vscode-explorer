@@ -12,6 +12,7 @@
   "createDataProcessorHtmlTemplate": "Создать HTML-макет обработки из файла",
   "createReportSpreadsheetTemplate": "Создать табличный макет отчёта из XML",
   "createReportTextTemplate": "Создать текстовый макет отчёта",
+  "createReportBinaryTemplate": "Создать двоичный макет отчёта",
   "createDocumentTextTemplate": "Создать текстовый макет документа из файла",
   "createDocumentBinaryTemplate": "Создать двоичный макет документа из файла",
   "createDocumentSpreadsheetTemplate": "Создать табличный макет документа из XML",

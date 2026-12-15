@@ -9,6 +9,7 @@ export const resourceUploadPrefixes = [
   "metadata/documentTextTemplateImport",
   "metadata/dataProcessorTextTemplateImport",
   "metadata/reportTextTemplateImport",
+  "metadata/reportBinaryTemplateImport",
   "metadata/externalBinaryTemplateCreate",
   "metadata/externalBinaryTemplateImport",
   "metadata/externalHtmlTemplateCreate",

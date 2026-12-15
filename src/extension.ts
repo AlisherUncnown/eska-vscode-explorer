@@ -383,10 +383,11 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
         || !tree.projects.includes(entry.project)) return;
       const external = isExternalTemplateTarget(entry);
       const document = entry.project.info.type === "configuration" && isDocumentTemplateTarget(entry);
+      const report = entry.project.info.type === "configuration" && isReportSpreadsheetCellTarget(entry);
       const processor = entry.project.info.type === "configuration" && isDataProcessorSpreadsheetCellTarget(entry);
-      const limits = external ? state.externalBinaryTemplateImport : document ? state.documentBinaryTemplateImport : processor ? state.dataProcessorBinaryTemplateImport : entry.project.info.type === "configuration" ? state.binaryTemplateImport : undefined;
+      const limits = external ? state.externalBinaryTemplateImport : document ? state.documentBinaryTemplateImport : report ? state.reportBinaryTemplateImport : processor ? state.dataProcessorBinaryTemplateImport : entry.project.info.type === "configuration" ? state.binaryTemplateImport : undefined;
       if (!limits) return;
-      return this.textTemplateEditor.run(tree, entry, external ? "externalBinary" : document ? "documentBinary" : processor ? "dataProcessorBinary" : "binary", limits,
+      return this.textTemplateEditor.run(tree, entry, external ? "externalBinary" : document ? "documentBinary" : report ? "reportBinary" : processor ? "dataProcessorBinary" : "binary", limits,
         () => this.tree === tree && !this.disposed, this.treeLanguage);
     }));
     this.disposables.push(vscode.commands.registerCommand("eska.explorer.addHtmlTemplatePage", (selected?: Element) => {
@@ -413,6 +414,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
       ["createDocumentBinaryTemplate", "documentBinaryCreate", "documentBinaryTemplateCreate", "documentBinaryTemplateImport"],
       ["createDataProcessorHtmlTemplate", "dataProcessorHtmlCreate", "dataProcessorHtmlTemplateCreate", "dataProcessorHtmlTemplateImport"],
       ["createDataProcessorBinaryTemplate", "dataProcessorBinaryCreate", "dataProcessorBinaryTemplateCreate", "dataProcessorBinaryTemplateImport"],
+      ["createReportBinaryTemplate", "reportBinaryCreate", "reportBinaryTemplateCreate", "reportBinaryTemplateImport"],
       ["createReportTextTemplate", "reportTextCreate", "reportTextTemplateCreate", "reportTextTemplateImport"],
       ["createDataProcessorTextTemplate", "dataProcessorTextCreate", "dataProcessorTextTemplateCreate", "dataProcessorTextTemplateImport"],
     ] as const) {
@@ -880,6 +882,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
       const state = this.connection.state;
       if (state.reportSpreadsheetTemplateImport) item.contextValue += "NewReportSpreadsheetTemplate";
       if (state.reportTextTemplateCreate && state.reportTextTemplateImport) item.contextValue += "NewReportTextTemplate";
+      if (state.reportBinaryTemplateCreate && state.reportBinaryTemplateImport) item.contextValue += "NewReportBinaryTemplate";
     }
     if (node.metadataKind === "data-processor" && node.id.kind === "object" && /^data-processor:[^/]+$/.test(node.id.objectId)
       && entry.project.info.type === "configuration" && this.connection.state.kind === "ready") {
@@ -947,7 +950,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
     return node.metadataKind === "common-template"
       ? !!(state.textTemplateImport || state.htmlTemplateImport || state.htmlPageAdd || state.binaryTemplateImport || state.spreadsheetTemplateImport)
       : !!(isDocumentTemplateTarget(entry) && (state.documentTextTemplateImport || state.documentBinaryTemplateImport))
-        || !!(isReportSpreadsheetCellTarget(entry) && state.reportTextTemplateImport)
+        || !!(isReportSpreadsheetCellTarget(entry) && (state.reportTextTemplateImport || state.reportBinaryTemplateImport))
         || !!(isDataProcessorSpreadsheetCellTarget(entry) && (state.dataProcessorTextTemplateImport || state.dataProcessorBinaryTemplateImport || state.dataProcessorHtmlTemplateImport))
         || !!this.spreadsheetReplacement(entry, state)?.limits || this.canEditSpreadsheetCell(entry, state);
   }
@@ -987,6 +990,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
         case "BinaryData":
           if ((common && state.binaryTemplateImport) || (isExternalTemplateTarget(entry) && state.externalBinaryTemplateImport)
             || (entry.project.info.type === "configuration" && ((isDocumentTemplateTarget(entry) && state.documentBinaryTemplateImport)
+              || (isReportSpreadsheetCellTarget(entry) && state.reportBinaryTemplateImport)
               || (isDataProcessorSpreadsheetCellTarget(entry) && state.dataProcessorBinaryTemplateImport))))
             add("replaceBinaryTemplate", "Заменить двоичное содержимое", "Replace binary contents");
           break;
