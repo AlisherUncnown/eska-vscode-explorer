@@ -369,10 +369,10 @@ export class TextTemplateEditor {
         : reason === "unsupported_version" ? externalHtml ? t("Для HTML-макета внешней обработки нужна выгрузка XML 2.20.", "External processor HTML templates require an XML 2.20 export.")
           : externalTemplate ? t("Нужна выгрузка внешнего объекта в XML 2.20, 2.21 или 2.22 с совпадающими дескрипторами.", "External templates require matching Designer XML 2.20, 2.21, or 2.22 descriptors.")
           : mode === "binaryCreate" ? t("Этот бэкенд не поддерживает создание двоичных макетов в версии XML этой выгрузки.", "The backend does not support creating binary templates in this export’s XML version.")
-          : documentBinary ? t("Для двоичного макета документа нужна выгрузка XML 2.21 с совпадающими дескрипторами.", "Document BinaryData templates require matching XML 2.21 descriptors.")
+          : documentBinary ? t("Для двоичного макета документа нужна выгрузка XML 2.20 или 2.21 с совпадающими дескрипторами.", "Document BinaryData templates require matching XML 2.20 or 2.21 descriptors.")
           : binary ? t("Этот бэкенд не поддерживает версию XML двоичного макета или версии дескрипторов расходятся.", "The backend does not support this binary template XML version, or descriptor versions do not match.")
           : spreadsheet ? t("Этот бэкенд не поддерживает версию XML табличного макета или версии дескрипторов расходятся.", "The backend does not support this spreadsheet template XML version, or descriptor versions do not match.")
-          : documentText ? t("Для текстового макета документа нужна выгрузка XML 2.21 с совпадающими дескрипторами.", "Document TextDocument templates require matching XML 2.21 descriptors.")
+          : documentText ? t("Для текстового макета документа нужна выгрузка XML 2.20 или 2.21 с совпадающими дескрипторами.", "Document TextDocument templates require matching XML 2.20 or 2.21 descriptors.")
           : html ? t("Этот бэкенд не поддерживает версию XML HTML-макета или версии дескрипторов расходятся.", "The backend does not support this HTML template XML version, or descriptor versions do not match.")
           : t("Этот бэкенд не поддерживает версию XML текстового макета или версии дескрипторов расходятся.", "The backend does not support this text template XML version, or descriptor versions do not match.")
         : code === "template_no_languages" ? t("В конфигурации нет языка с подходящим кодом для HTML-макета.",

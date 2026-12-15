@@ -32,6 +32,8 @@ exports.run = async () => {
   const limits = state[capability];
   assert.equal(limits?.maxBytes, 4_194_304);
   const original = await snapshot(source);
+  const profile = original["Configuration.xml"].toString().match(/<MetaDataObject[^>]* version="(2\.2[01])"/)?.[1];
+  assert.ok(profile);
   const donor = path.join(path.dirname(root), "document-text-donor.txt");
   const restoration = path.join(path.dirname(root), "document-text-original.txt");
   let selected = donor;
@@ -84,5 +86,5 @@ exports.run = async () => {
   }
   assert.equal(reviews, 3);
   assert.equal(selects, 3);
-  await fs.writeFile(path.join(root, "host-result.json"), JSON.stringify({ passed: true, profile: "BSP 2.21 cancel/replace/restore", kind: binary ? "BinaryData" : "TextDocument", editor: vscode.version }));
+  await fs.writeFile(path.join(root, "host-result.json"), JSON.stringify({ passed: true, profile: `BSP XML ${profile} cancel/replace/restore`, kind: binary ? "BinaryData" : "TextDocument", editor: vscode.version }));
 };

@@ -15,6 +15,8 @@ exports.run = async () => {
   const folder = `Documents/${object}/Templates`;
   const owner = `Documents/${object}.xml`;
   const original = await snapshot(source);
+  const profile = original["Configuration.xml"].toString().match(/<MetaDataObject[^>]* version="(2\.2[01])"/)?.[1];
+  assert.ok(profile);
   const bsl = `Documents/${object}/Ext/ManagerModule.bsl`;
   assert.ok(original[bsl]?.length > 0);
   const candidate = original[`${folder}/${name}/Ext/Template.${suffix}`];
@@ -73,6 +75,7 @@ exports.run = async () => {
     assert.equal(Object.keys(after).length, Object.keys(original).length + 2);
     assert.deepEqual(after, { ...original, [owner]: after[owner], [descriptor]: after[descriptor], [payload]: candidate });
     assert.ok(after[owner].includes(Buffer.from(`<Template>${newName}</Template>`)));
+    assert.ok(after[descriptor].includes(Buffer.from(`version="${profile}"`)));
     assert.ok(after[descriptor].includes(Buffer.from(`<TemplateType>${format}</TemplateType>`)));
     await vscode.commands.executeCommand("eska.explorer.disconnect");
     await new Promise(resolve => setTimeout(resolve, 750));
@@ -89,5 +92,5 @@ exports.run = async () => {
   }
   assert.equal(reviews, 2);
   assert.equal(selects, 2);
-  await fs.writeFile(path.join(root, "host-result.json"), JSON.stringify({ passed: true, profile: "BSP 2.21 cancel/create/reopen; BSL unchanged", kind: format, editor: vscode.version }));
+  await fs.writeFile(path.join(root, "host-result.json"), JSON.stringify({ passed: true, profile: `BSP XML ${profile} cancel/create/reopen; BSL unchanged`, kind: format, editor: vscode.version }));
 };
