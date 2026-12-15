@@ -1,0 +1,85 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const vscode = require("vscode");
+const { find, snapshot } = require("./external-spreadsheet-cell-host.cjs");
+
+exports.run = async () => {
+  const { root, source } = JSON.parse(process.env.ESKA_HOST_FIXTURE);
+  const object = "СогласиеНаОбработкуПерсональныхДанных", name = "ПредупреждениеОбУведомленииРКН_ru";
+  const objectId = `document:${object}/template:${name}`;
+  const relative = `Documents/${object}/Templates/${name}/Ext/Template.txt`;
+  const ext = vscode.extensions.all.find(e => e.packageJSON.name === "eska-explorer");
+  const explorer = await ext.activate();
+  const openEntry = async () => {
+    for (let attempt = 0; attempt < 160; attempt++) {
+      const tree = explorer.tree;
+      if (tree && explorer.connection.state.kind === "ready") {
+        const entry = await find(explorer, objectId);
+        if (entry && explorer.tree === tree && tree.projects.includes(entry.project)) return entry;
+      }
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    throw new Error("Document template did not appear in the workspace.");
+  };
+  let entry = await openEntry();
+  assert.equal(entry?.node.id.objectId, objectId);
+  assert.match(explorer.getTreeItem(entry).contextValue, /TemplateContents$/);
+  const state = explorer.connection.state;
+  const limits = state.documentTextTemplateImport;
+  assert.equal(limits?.maxBytes, 4_194_304);
+  const original = await snapshot(source);
+  const donor = path.join(path.dirname(root), "document-text-donor.txt");
+  const restoration = path.join(path.dirname(root), "document-text-original.txt");
+  let selected = donor;
+  const replacement = Buffer.from("\uFEFFСтрока для проверки\r\nПрежняя кодировка");
+  await fs.writeFile(donor, replacement);
+  await fs.writeFile(restoration, original[relative]);
+  const editor = explorer.textTemplateEditor;
+  const { api } = editor, { show } = editor.review;
+  const errors = [];
+  let selects = 0, reviews = 0;
+  let expectedBefore = original;
+  editor.api = { workspace: vscode.workspace, Uri: vscode.Uri, window: {
+    showOpenDialog: async () => { selects++; return [vscode.Uri.file(selected)]; },
+    showInformationMessage: async () => {},
+    showErrorMessage: async error => errors.push(error),
+  } };
+  editor.review.show = async (_title, detail) => {
+    reviews++;
+    assert.ok(detail.includes(relative));
+    assert.deepEqual(await snapshot(source), expectedBefore);
+    return reviews !== 1;
+  };
+  const command = "eska.explorer.replaceTextTemplate";
+  try {
+    state.documentTextTemplateImport = undefined;
+    await vscode.commands.executeCommand(command, entry);
+    assert.equal(selects, 0);
+    state.documentTextTemplateImport = limits;
+    await vscode.commands.executeCommand(command, entry);
+    assert.deepEqual(await snapshot(source), original);
+    await vscode.commands.executeCommand(command, entry);
+    assert.deepEqual(errors, []);
+    expectedBefore = { ...original, [relative]: replacement };
+    assert.deepEqual(await snapshot(source), expectedBefore);
+    selected = restoration;
+    // Reopen after the write so restore gets a fresh generation even if the editor
+    // delivers its file-watcher event after the command resolved.
+    await vscode.commands.executeCommand("eska.explorer.disconnect");
+    // Write notifications arrive asynchronously in all three hosts.
+    await new Promise(resolve => setTimeout(resolve, 750));
+    await vscode.commands.executeCommand("eska.explorer.connect");
+    entry = await openEntry();
+    await vscode.commands.executeCommand(command, entry);
+    assert.deepEqual(errors, [], `Restore failed after ${reviews} reviews and ${selects} selections`);
+    assert.deepEqual(await snapshot(source), original);
+  } finally {
+    state.documentTextTemplateImport = limits;
+    editor.api = api;
+    editor.review.show = show;
+  }
+  assert.equal(reviews, 3);
+  assert.equal(selects, 3);
+  await fs.writeFile(path.join(root, "host-result.json"), JSON.stringify({ passed: true, documentTextTemplate: "BSP 2.21 cancel/replace/restore", editor: vscode.version }));
+};

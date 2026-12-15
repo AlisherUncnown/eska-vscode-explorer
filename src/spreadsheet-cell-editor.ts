@@ -32,7 +32,7 @@ const compare = (left: Address, right: Address) => left.row - right.row || left.
   || (left.language < right.language ? -1 : left.language === right.language ? 0 : 1);
 const formatAddress = (cell: Address) => `R${cell.row + 1}C${cell.column + 1} · ${cell.language}`;
 
-export function isDocumentSpreadsheetCellTarget(entry: TreeEntry): boolean {
+export function isDocumentTemplateTarget(entry: TreeEntry): boolean {
   return entry.node.metadataKind === "template" && entry.node.id.kind === "object"
     && /^document:[^/]+\/template:[^/]+$/.test(entry.node.id.objectId);
 }
@@ -64,7 +64,7 @@ export class SpreadsheetCellEditor {
   dispose(): void { this.stale(); }
 
   async run(tree: MetadataTree, entry: TreeEntry, current: () => boolean, locale: "ru-RU" | "en-US", listing = false): Promise<void> {
-    const nested = isDocumentSpreadsheetCellTarget(entry) || isReportSpreadsheetCellTarget(entry) || isDataProcessorSpreadsheetCellTarget(entry);
+    const nested = isDocumentTemplateTarget(entry) || isReportSpreadsheetCellTarget(entry) || isDataProcessorSpreadsheetCellTarget(entry);
     const external = isExternalTemplateTarget(entry);
     if (this.active || !this.api.workspace.isTrusted || (!external && entry.project.info.type !== "configuration")
       || (!nested && entry.node.metadataKind !== "common-template") || entry.node.id.kind !== "object") return;

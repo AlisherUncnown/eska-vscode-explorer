@@ -60,13 +60,14 @@ try {
       await cp(donor, fixture.textDonor);
     }
   }
-  const nestedSpreadsheetFixture = {
+  const nestedTemplateFixture = {
     "document-spreadsheet-cell-host.cjs": process.env.ESKA_HOST_REPORT_SPREADSHEET,
     "data-processor-spreadsheet-authoring-host.cjs": process.env.ESKA_HOST_PROCESSOR_AUTHORING,
     "common-document-spreadsheet-profile-host.cjs": process.env.ESKA_HOST_COMMON_DOCUMENT_SPREADSHEET,
+    "document-text-template-host.cjs": process.env.ESKA_HOST_DOCUMENT_TEXT_TEMPLATE,
   }[basename(suite)];
-  if (nestedSpreadsheetFixture) {
-    const source = nestedSpreadsheetFixture;
+  if (nestedTemplateFixture) {
+    const source = nestedTemplateFixture;
     if (!isAbsolute(source)) throw new Error("Set an absolute path to the spreadsheet fixture.");
     await rm(fixture.source, { recursive: true });
     await cp(source, fixture.source, { recursive: true, filter: path => !["upstream-blobs.json", "ConfigDumpInfo.xml"].includes(basename(path)) });
