@@ -3,36 +3,47 @@
 [![OpenYellow](https://openyellow.openintegrations.dev/data/badges/1375666861.svg)](https://openyellow.org/grid?filter=top&repo=1375666861)
 [![Open VSX](https://img.shields.io/open-vsx/v/1c-tooling/eska-explorer?label=Open%20VSX)](https://open-vsx.org/extension/1c-tooling/eska-explorer)
 
-Расширение для работы с конфигурациями, расширениями, обработками и отчётами 1С в VS Code и VSCodium. Откройте выгрузку Designer XML в виде дерева метаданных. Из карточки объекта можно перейти к модулю, из формы открыть обработчик события, а из строки BSL вынести запрос в отдельную вкладку.
+Расширение для работы с конфигурациями, расширениями, обработками и отчётами 1С в VS Code, VSCodium и [RSCode (экспериментально)](#rscode-экспериментально). Откройте выгрузку Designer XML в виде дерева метаданных. Из карточки объекта можно перейти к модулю, из формы открыть обработчик события, а из строки BSL вынести запрос в отдельную вкладку.
 
 Проект в активной разработке. [Установить из Open VSX](https://open-vsx.org/extension/1c-tooling/eska-explorer) · [Скачать VSIX](https://github.com/odineska/eska-vscode-explorer/releases) · [Пошаговое руководство](https://odineska.tech/eska/docs/explorer/)
 
-## RSCode на Linux (экспериментально)
+## RSCode (экспериментально)
 
-Для [RSCode 1.150.0.1](https://github.com/rokartur/rscode/releases/tag/v1.150.0.1) можно установить Explorer без открытия карточки расширения:
+Поддержка RSCode экспериментальна на всех платформах — Windows, macOS и Linux.
+Чтобы установить Explorer без открытия карточки расширения, запустите команду в терминале.
 
 ```sh
 rscode --install-extension 1c-tooling.eska-explorer
 ```
 
-Если RSCode завершает работу с `GDK is not able to create a GL context`, закройте
-его и запустите из терминала так:
+Если Explorer просит бэкенд, установите компонент Project через
+**ESKA → Управление компонентами** или укажите существующий `eska-project`.
+
+В [RSCode 1.150.0.1](https://github.com/rokartur/rscode/releases/tag/v1.150.0.1) на Linux ARM64 проверены редактор ролей, добавление HTML-страницы,
+правка текста ячеек EPF и ERF и открытие конструктора из чистой вкладки запроса.
+Для работы с деревом, вкладками конструктора с несохранёнными изменениями и SCM
+пока рекомендуем VS Code. Полная совместимость этих функций с RSCode не подтверждена.
+
+### Linux — обход сбоя WebKitGTK
+
+Если при открытии карточки расширения или формы RSCode завершается с ошибкой
+`GDK is not able to create a GL context`, полностью закройте редактор и запустите его заново из терминала.
 
 ```sh
-WEBKIT_DISABLE_DMABUF_RENDERER=1 rscode
+env -u WEBKIT_DISABLE_DMABUF_RENDERER WEBKIT_DMABUF_RENDERER_FORCE_SHM=1 rscode
 ```
 
-Если RSCode распакован из архива и не добавлен в PATH, в каталоге редактора
-используйте `./bin/rscode` для установки и `WEBKIT_DISABLE_DMABUF_RENDERER=1 ./rscode`
-для запуска. Переменная действует только для этого запуска, отключает DMA-BUF
-в WebKitGTK и не меняет настройки VS Code. Это обход
-[сбоя WebView RSCode](https://github.com/rokartur/rscode/issues/369),
-а не настройка ESKA. Если Explorer просит бэкенд, установите компонент Project
-через **ESKA → Управление компонентами** или укажите существующий `eska-project`.
-На RSCode/Linux ARM64 проверены редактор ролей, добавление HTML-страницы,
-правка текста ячеек EPF и ERF и открытие конструктора из чистой вкладки запроса.
-Полная совместимость дерева, грязных вкладок конструктора и SCM не подтверждена;
-для этих сценариев пока используйте VS Code.
+Параметр `-u` убирает ранее заданную переменную `WEBKIT_DISABLE_DMABUF_RENDERER` только для этого запуска.
+WebKitGTK передаёт кадры через общую память. Такой режим помогает избежать
+[сбоя WebView](https://github.com/rokartur/rscode/issues/369) и артефактов при отрисовке форм.
+Менять настройки ESKA не требуется.
+
+Если вы распаковали RSCode из архива и не добавили его в `PATH`, перейдите
+в каталог редактора. Для установки используйте `./bin/rscode`, а для запуска — следующую команду.
+
+```sh
+env -u WEBKIT_DISABLE_DMABUF_RENDERER WEBKIT_DMABUF_RENDERER_FORCE_SHM=1 ./rscode
+```
 
 ## Скринкасты
 
@@ -129,7 +140,7 @@ EPF или ERF. HTML в предпросмотре виден как исход�
 
 ## Первый проект
 
-1. Установите расширение в VS Code или VSCodium версии 1.109.0 или новее. Если скачали VSIX, выберите **Extensions → Install from VSIX…**.
+1. Установите расширение в VS Code или VSCodium версии 1.109.0 или новее. Для RSCode см. [инструкцию по установке](#rscode-экспериментально). Если скачали VSIX, выберите **Extensions → Install from VSIX…**.
 2. Выполните **Подготовить project, форматтер и языковой компонент** в палитре команд. Для просмотра дерева достаточно `eska-project`.
 3. Откройте папку с `eska.toml` в доверенной рабочей области. Для готовой выгрузки без манифеста вызовите **Начать проект 1С** и выберите подключение исходников Designer XML.
 
