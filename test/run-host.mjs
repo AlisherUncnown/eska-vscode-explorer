@@ -61,6 +61,7 @@ try {
     }
   }
   const nestedTemplateFixture = {
+    "queue-qualifiers-host.cjs": process.env.ESKA_HOST_QUEUE_QUALIFIERS,
     "data-processor-html-host.cjs": process.env.ESKA_HOST_PROCESSOR_HTML,
     "data-processor-html-create-host.cjs": process.env.ESKA_HOST_PROCESSOR_HTML,
     "document-spreadsheet-cell-host.cjs": process.env.ESKA_HOST_REPORT_SPREADSHEET,
