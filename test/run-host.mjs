@@ -60,6 +60,12 @@ try {
       await cp(donor, fixture.textDonor);
     }
   }
+  if (basename(suite) === "document-spreadsheet-cell-host.cjs" && process.env.ESKA_HOST_REPORT_SPREADSHEET) {
+    const source = process.env.ESKA_HOST_REPORT_SPREADSHEET;
+    if (!isAbsolute(source)) throw new Error("Set ESKA_HOST_REPORT_SPREADSHEET to an absolute path.");
+    await rm(fixture.source, { recursive: true });
+    await cp(source, fixture.source, { recursive: true, filter: path => basename(path) !== "upstream-blobs.json" });
+  }
   if (basename(suite) === "role-rights-host.cjs") {
     fixture.roleRights = await (await import("./role-rights-fixture.cjs")).prepare(fixture);
   }

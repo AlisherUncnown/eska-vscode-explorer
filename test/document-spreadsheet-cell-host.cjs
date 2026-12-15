@@ -27,7 +27,7 @@ exports.run = async () => {
   const { root, source } = JSON.parse(process.env.ESKA_HOST_FIXTURE);
   const extension = vscode.extensions.all.find(e => e.packageJSON.name === "eska-explorer");
   const explorer = await extension.activate();
-  await vscode.commands.executeCommand("eska.explorer.disconnect");
+  if (!reportFixture) await vscode.commands.executeCommand("eska.explorer.disconnect");
   const config = path.join(source, "Configuration.xml");
   const folder = reportFixture ? "Reports" : "Documents";
   const name = reportFixture ? "АнализВерсийОбъектов" : "Письмо";
@@ -48,23 +48,17 @@ exports.run = async () => {
     + `<rowsItem><index>9</index><row><columnsID>${columnSet}</columnsID><c><i>1</i><c><tl><v8:item><v8:lang>ru</v8:lang><v8:content>До</v8:content></v8:item></tl></c></c></row></rowsItem>\r\n</document>\r\n`;
   if (reportFixture) {
     [configXml, ownerXml, templateXml, body] = await Promise.all(
-      [config, owner, descriptor, payload].map(file => fs.readFile(path.join(reportFixture, path.relative(source, file)), "utf8")));
-    // Only the report is materialized in the host fixture; CLI proves the unmodified root.
-    configXml = configXml.replace(/<ChildObjects>[\s\S]*?<\/ChildObjects>/, '<ChildObjects><Report>АнализВерсийОбъектов</Report></ChildObjects>');
-    const dcs = "Reports/АнализВерсийОбъектов/Templates/ОсновнаяСхемаКомпоновкиДанных";
-    for (const relative of [dcs + ".xml", dcs + "/Ext/Template.xml"]) {
-      const file = path.join(source, relative);
-      await fs.mkdir(path.dirname(file), { recursive: true });
-      await fs.copyFile(path.join(reportFixture, relative), file);
-    }
+      [config, owner, descriptor, payload].map(file => fs.readFile(file, "utf8")));
   }
   const address = reportFixture ? "R11C1" : "R10C2";
   const previous = reportFixture ? "Примечание" : "До";
   const edited = body.replace(">" + previous + "<", ">После &amp; &lt;проба&gt;<");
   assert.notEqual(body, edited);
-  await fs.mkdir(path.dirname(payload), { recursive: true });
-  for (const [file, text] of [[config, configXml], [owner, ownerXml], [descriptor, templateXml], [payload, body]])
-    await fs.writeFile(file, text);
+  if (!reportFixture) {
+    await fs.mkdir(path.dirname(payload), { recursive: true });
+    for (const [file, text] of [[config, configXml], [owner, ownerXml], [descriptor, templateXml], [payload, body]])
+      await fs.writeFile(file, text);
+  }
   await vscode.commands.executeCommand("eska.explorer.connect");
   const state = await waitFor(() => explorer.connection.state.kind === "ready" && explorer.connection.state);
   const supported = process.env.ESKA_SMOKE_EXPECT_OLD !== "1";
@@ -115,7 +109,7 @@ exports.run = async () => {
     assert.equal(await fs.readFile(file, "utf8"), text);
   const reportAuthoring = Boolean(reportFixture && supported && state.reportSpreadsheetTemplateImport);
   if (process.env.ESKA_HOST_EXPECT_REPORT_AUTHORING === "1") assert.equal(reportAuthoring, true);
-  if (reportAuthoring) await checkReportAuthoring(explorer, extension, source, root, owner, payload, body);
+  if (reportAuthoring) await checkReportAuthoring(explorer, extension, source, root, owner, payload, body, version);
   const creationSource = process.env.ESKA_HOST_SPREADSHEET_CREATE_SOURCE;
   if (creationSource) {
     assert.equal(version, "2.22");
@@ -163,7 +157,7 @@ exports.run = async () => {
 };
 
 
-async function checkReportAuthoring(explorer, extension, source, root, owner, payload, original) {
+async function checkReportAuthoring(explorer, extension, source, root, owner, payload, original, version) {
   const report = await waitFor(() => find(explorer, "report:АнализВерсийОбъектов"));
   const menu = extension.packageJSON.contributes.menus["view/item/context"].find(row => row.command === "eska.explorer.createReportSpreadsheetTemplate");
   assert.ok([...menu.when.matchAll(/=~ \/([^/]+)\//g)].some(([, regex]) =>
@@ -199,6 +193,9 @@ async function checkReportAuthoring(explorer, extension, source, root, owner, pa
     await assert.rejects(fs.access(target), { code: "ENOENT" });
     await vscode.commands.executeCommand("eska.explorer.createReportSpreadsheetTemplate", report);
     assert.equal(await fs.readFile(target, "utf8"), original);
+    const descriptor = await fs.readFile(path.join(path.dirname(path.dirname(target)) + ".xml"), "utf8");
+    assert.ok(descriptor.includes(`version="${version}"`), descriptor);
+    assert.match(descriptor, /<TemplateType>SpreadsheetDocument<\/TemplateType>/);
     const ownerAfter = await fs.readFile(owner, "utf8");
     assert.equal(ownerAfter.replace(/^[ \t]*<Template>НовыйМакет<\/Template>\r?\n/m, ""), ownerBefore);
     const sheet = await waitFor(() => find(explorer));

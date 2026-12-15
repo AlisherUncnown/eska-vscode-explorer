@@ -148,7 +148,7 @@ export class SpreadsheetCellEditor {
         : reason === "unsupported_type" || reason === "unsupported_layout" || reason === "unsupported_version"
         ? external
           ? t("Нужен табличный макет внешнего объекта в XML 2.20, 2.21 или 2.22 с совпадающими дескрипторами.", "External spreadsheets require matching Designer XML 2.20, 2.21, or 2.22 descriptors.")
-          : t("Нужен табличный макет в XML 2.20 или 2.22 с совпадающими дескрипторами.", "Spreadsheets require matching Designer XML 2.20 or 2.22 descriptors.")
+          : t("Нужен табличный макет в поддерживаемой версии XML с совпадающими дескрипторами.", "Spreadsheets require a supported Designer XML version and matching descriptors.")
         : code === "spreadsheet_listing_stale"
         ? t("Макет изменился после загрузки списка. Открой список заново.", "The template changed after listing. Open the list again.")
         : code === "template_dirty"
