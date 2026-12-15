@@ -7,20 +7,24 @@ const { find, snapshot } = require("./external-spreadsheet-cell-host.cjs");
 exports.run = async () => {
   const { root, source } = JSON.parse(process.env.ESKA_HOST_FIXTURE);
   const binary = process.env.ESKA_HOST_DOCUMENT_CREATE_KIND === "BinaryData";
-  let [object, name, suffix, capability, marker, command] = binary
+  const processor = process.env.ESKA_HOST_PROCESSOR_TEXT_CREATE === "1";
+  let [object, name, suffix, capability, marker, command] = processor
+    ? ["РабочееМестоКладовщика", "КодСканера", "txt", "dataProcessorTextTemplateCreate", "NewDataProcessorTextTemplate", "createDataProcessorTextTemplate"]
+    : binary
     ? ["_ДемоСчетНаОплатуПокупателю", "ПФ_DOC_СчетНаОплату_ru", "bin", "documentBinaryTemplateCreate", "NewDocumentBinaryTemplate", "createDocumentBinaryTemplate"]
     : ["СогласиеНаОбработкуПерсональныхДанных", "ПредупреждениеОбУведомленииРКН_ru", "txt", "documentTextTemplateCreate", "NewDocumentTextTemplate", "createDocumentTextTemplate"];
   if (binary && process.env.ESKA_HOST_DOCUMENT_BINARY_ORDERS === "1") {
     [object, name] = ["Orders", "Blob"];
   }
-  const objectId = `document:${object}`;
+  const objectId = `${processor ? "data-processor" : "document"}:${object}`;
+  const owners = processor ? "DataProcessors" : "Documents";
   const format = binary ? "BinaryData" : "TextDocument";
-  const folder = `Documents/${object}/Templates`;
-  const owner = `Documents/${object}.xml`;
+  const folder = `${owners}/${object}/Templates`;
+  const owner = `${owners}/${object}.xml`;
   const original = await snapshot(source);
   const profile = original["Configuration.xml"].toString().match(/<MetaDataObject[^>]* version="(2\.2[012])"/)?.[1];
   assert.ok(profile);
-  const bsl = `Documents/${object}/Ext/ManagerModule.bsl`;
+  const bsl = `${owners}/${object}/Ext/ManagerModule.bsl`;
   assert.ok(original[bsl]?.length > 0);
   const candidate = original[`${folder}/${name}/Ext/Template.${suffix}`];
   assert.ok(candidate?.length > 0);
@@ -57,7 +61,7 @@ exports.run = async () => {
   } };
   editor.review.show = async (_title, detail) => {
     reviews++;
-    assert.match(detail, /No print command is created|Команда печати не создаётся/);
+    if (!processor) assert.match(detail, /No print command is created|Команда печати не создаётся/);
     if (binary) assert.match(detail, /not unpacked or executed|не распаковывается и не выполняется/);
     assert.deepEqual(await snapshot(source), original);
     return reviews === 2;
@@ -84,7 +88,7 @@ exports.run = async () => {
     await new Promise(resolve => setTimeout(resolve, 750));
     await vscode.commands.executeCommand("eska.explorer.connect");
     const created = await resolveEntry(`${objectId}/template:${newName}`);
-    const status = await explorer.tree.request(created.project, binary ? "metadata/documentBinaryTemplate" : "metadata/documentTextTemplate", { objectId: created.node.id.objectId });
+    const status = await explorer.tree.request(created.project, processor ? "metadata/dataProcessorTextTemplate" : binary ? "metadata/documentBinaryTemplate" : "metadata/documentTextTemplate", { objectId: created.node.id.objectId });
     assert.equal(status.paths[2].value, payload);
     assert.equal(status.writable, true);
     assert.deepEqual(await snapshot(source), after);

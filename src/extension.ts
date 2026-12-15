@@ -408,6 +408,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
     for (const [command, mode, capability, upload] of [
       ["createDocumentTextTemplate", "documentTextCreate", "documentTextTemplateCreate", "documentTextTemplateImport"],
       ["createDocumentBinaryTemplate", "documentBinaryCreate", "documentBinaryTemplateCreate", "documentBinaryTemplateImport"],
+      ["createDataProcessorTextTemplate", "dataProcessorTextCreate", "dataProcessorTextTemplateCreate", "dataProcessorTextTemplateImport"],
     ] as const) {
       this.disposables.push(vscode.commands.registerCommand(`eska.explorer.${command}`, (selected?: Element) => {
         const tree = this.tree, state = this.connection.state, entry = selected ?? this.view.selection[0];
@@ -874,9 +875,10 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
       item.contextValue += "NewReportSpreadsheetTemplate";
     }
     if (node.metadataKind === "data-processor" && node.id.kind === "object" && /^data-processor:[^/]+$/.test(node.id.objectId)
-      && entry.project.info.type === "configuration" && this.connection.state.kind === "ready"
-      && this.connection.state.dataProcessorSpreadsheetTemplateImport) {
-      item.contextValue += "NewDataProcessorSpreadsheetTemplate";
+      && entry.project.info.type === "configuration" && this.connection.state.kind === "ready") {
+      const state = this.connection.state;
+      if (state.dataProcessorSpreadsheetTemplateImport) item.contextValue += "NewDataProcessorSpreadsheetTemplate";
+      if (state.dataProcessorTextTemplateCreate && state.dataProcessorTextTemplateImport) item.contextValue += "NewDataProcessorTextTemplate";
     }
     if (node.metadataKind === "template" && node.id.kind === "object" && /^document:[^/]+\/template:[^/]+$/.test(node.id.objectId)
       && entry.project.info.type === "configuration" && this.connection.state.kind === "ready"

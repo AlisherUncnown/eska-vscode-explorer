@@ -11,7 +11,7 @@ import type { WsImportLimits } from "./ws-import-protocol.js";
 
 type Language = "ru-RU" | "en-US";
 type T = (ru: string, en: string) => string;
-type Mode = "documentTextCreate" | "documentBinaryCreate" | "documentBinary" | "documentText" | "dataProcessorText" | "create" | "replace" | "restore" | "html" | "htmlCreate" | "htmlPageAdd" | "binary" | "binaryCreate" | "spreadsheet" | "spreadsheetCreate" | "documentSpreadsheet" | "documentSpreadsheetCreate" | "reportSpreadsheet" | "reportSpreadsheetCreate" | "dataProcessorSpreadsheet" | "dataProcessorSpreadsheetCreate" | "externalSpreadsheet" | "externalSpreadsheetCreate" | "externalText" | "externalTextCreate" | "externalBinary" | "externalBinaryCreate" | "externalHtml" | "externalHtmlCreate";
+type Mode = "documentTextCreate" | "documentBinaryCreate" | "documentBinary" | "documentText" | "dataProcessorText" | "dataProcessorTextCreate" | "create" | "replace" | "restore" | "html" | "htmlCreate" | "htmlPageAdd" | "binary" | "binaryCreate" | "spreadsheet" | "spreadsheetCreate" | "documentSpreadsheet" | "documentSpreadsheetCreate" | "reportSpreadsheet" | "reportSpreadsheetCreate" | "dataProcessorSpreadsheet" | "dataProcessorSpreadsheetCreate" | "externalSpreadsheet" | "externalSpreadsheetCreate" | "externalText" | "externalTextCreate" | "externalBinary" | "externalBinaryCreate" | "externalHtml" | "externalHtmlCreate";
 type Receipt = { projectId: string; objectId: string; snapshot: string; bytes: Buffer };
 const hash = (value: unknown): value is string => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 const count = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
@@ -76,6 +76,8 @@ export class TextTemplateEditor {
     const creatingDocumentText = mode === "documentTextCreate";
     const creatingDocumentBinary = mode === "documentBinaryCreate";
     const creatingDocumentResource = creatingDocumentText || creatingDocumentBinary;
+    const creatingProcessorText = mode === "dataProcessorTextCreate";
+    const creatingNestedResource = creatingDocumentResource || creatingProcessorText;
     const creatingReport = mode === "reportSpreadsheetCreate";
     const creatingProcessor = mode === "dataProcessorSpreadsheetCreate";
     const creatingExternalText = mode === "externalTextCreate";
@@ -83,16 +85,16 @@ export class TextTemplateEditor {
     const creatingExternalBinary = mode === "externalBinaryCreate";
     const creatingExternalHtml = mode === "externalHtmlCreate";
     const creatingExternal = creatingExternalText || creatingExternalSpreadsheet || creatingExternalBinary || creatingExternalHtml;
-    const creatingNested = creatingDocument || creatingDocumentResource || creatingReport || creatingProcessor || creatingExternal;
+    const creatingNested = creatingDocument || creatingNestedResource || creatingReport || creatingProcessor || creatingExternal;
     const reportSpreadsheet = mode === "reportSpreadsheet" || creatingReport;
     const processorSpreadsheet = mode === "dataProcessorSpreadsheet" || creatingProcessor;
-    const processorText = mode === "dataProcessorText";
-    const ownerField = creatingExternal ? "externalObject" : processorSpreadsheet ? "dataProcessor" : reportSpreadsheet ? "report" : "document";
+    const processorText = mode === "dataProcessorText" || creatingProcessorText;
+    const ownerField = creatingExternal ? "externalObject" : (processorSpreadsheet || processorText) ? "dataProcessor" : reportSpreadsheet ? "report" : "document";
     const ownerKind = (processorSpreadsheet || processorText) ? "data-processor" : ownerField;
     const ownerPattern = new RegExp(`^${ownerKind}:[^/]+$`);
     const templatePattern = new RegExp(`^${ownerKind}:[^/]+/template:[^/]+$`);
-    const creatingSpreadsheet = mode === "spreadsheetCreate" || (creatingNested && !creatingDocumentResource && !creatingExternalText && !creatingExternalBinary && !creatingExternalHtml);
-    const creating = creatingExternal || creatingSpreadsheet || creatingDocumentResource || mode === "create" || mode === "htmlCreate" || mode === "binaryCreate";
+    const creatingSpreadsheet = mode === "spreadsheetCreate" || (creatingNested && !creatingNestedResource && !creatingExternalText && !creatingExternalBinary && !creatingExternalHtml);
+    const creating = creatingExternal || creatingSpreadsheet || creatingNestedResource || mode === "create" || mode === "htmlCreate" || mode === "binaryCreate";
     const documentText = mode === "documentText" || creatingDocumentText;
     const documentBinary = mode === "documentBinary" || creatingDocumentBinary;
     const nestedResource = documentText || documentBinary || processorText;
@@ -114,7 +116,7 @@ export class TextTemplateEditor {
     const binary = mode === "binary" || mode === "binaryCreate" || externalBinary || documentBinary;
     const spreadsheet = mode === "spreadsheet" || creatingSpreadsheet || nestedSpreadsheet;
     const facts = binary ? binaryFacts : templateFacts;
-    const title = creatingDocumentText ? t("Создать текстовый макет документа", "Create a document text template") :
+    const title = creatingProcessorText ? t("Создать текстовый макет обработки", "Create a data processor text template") : creatingDocumentText ? t("Создать текстовый макет документа", "Create a document text template") :
       creatingDocumentBinary ? t("Создать двоичный макет документа", "Create a document binary template") : addingPage ? t("Добавить языковую страницу", "Add a language page") : creatingExternalHtml ? t("Создать HTML-макет внешней обработки", "Create an external processor HTML template") : creatingExternalBinary ? t("Создать двоичный макет внешнего объекта", "Create a binary template for an external object") : creatingExternalText ? t("Создать текстовый макет внешнего объекта", "Create a text template for an external object") : creatingExternalSpreadsheet ? t("Создать табличный макет внешнего объекта", "Create a spreadsheet template for an external object") : creatingProcessor ? t("Создать табличный макет обработки", "Create a data processor spreadsheet template") : creatingReport ? t("Создать табличный макет отчёта", "Create a report spreadsheet template") : creatingDocument ? t("Создать табличный макет документа", "Create a document spreadsheet template") : creatingSpreadsheet ? t("Создать общий табличный макет", "Create a common spreadsheet template") : spreadsheet ? t("Заменить XML табличного макета", "Replace spreadsheet template XML") : mode === "binaryCreate" ? t("Создать общий двоичный макет", "Create common binary template") : binary ? t("Заменить содержимое двоичного макета", "Replace binary template contents") : mode === "htmlCreate" ? t("Создать общий HTML-макет", "Create common HTML template") : html ? t("Заменить страницу HTML-макета", "Replace HTML template page") : mode === "create" ? t("Создать общий текстовый макет", "Create common text template")
       : mode === "restore" ? t("Восстановить содержимое текстового макета", "Restore text template contents")
       : t("Заменить содержимое текстового макета", "Replace text template contents");
@@ -330,6 +332,7 @@ export class TextTemplateEditor {
           : mode === "binaryCreate" ? t("Двоичный макет создан.", "Binary template created.")
           : mode === "create" ? t("Текстовый макет создан.", "Text template created.")
           : creatingDocumentText ? t("Текстовый макет документа создан.", "Document text template created.")
+          : creatingProcessorText ? t("Текстовый макет обработки создан.", "Data processor text template created.")
           : creatingDocumentBinary ? t("Двоичный макет документа создан.", "Document binary template created.")
           : binary ? t("Содержимое двоичного макета заменено.", "Binary template contents replaced.")
           : creatingExternalHtml ? t("HTML-макет внешней обработки создан. Язык страницы: ", "External processor HTML template created. Page language: ") + pageLanguage
