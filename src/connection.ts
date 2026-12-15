@@ -1,3 +1,4 @@
+import { changesSourceAuthorization, isStructuralMetadataRequest } from "./metadata-request-policy.js";
 import { htmlPageAddLimits, externalHtmlTemplateCreateLimits, externalHtmlTemplateImportLimits, externalBinaryTemplateCreateLimits, externalBinaryTemplateImportLimits, externalTextTemplateCreateLimits, externalTextTemplateImportLimits, externalSpreadsheetTemplateCreateLimits, externalSpreadsheetTemplateImportLimits, dataProcessorSpreadsheetTemplateImportLimits, reportSpreadsheetTemplateImportLimits, documentSpreadsheetTemplateImportLimits, spreadsheetTemplateImportLimits, binaryTemplateImportLimits, htmlTemplateImportLimits, pictureImportLimits, textTemplateImportLimits, wsImportLimits, type WsImportLimits } from "./ws-import-protocol.js";
 import { formEditorCapability, objectCapability } from "./metadata-object-protocol.js";
 import { creationCapability } from "./metadata-creation-protocol.js";
@@ -79,7 +80,7 @@ export class Connection {
       if (child !== this.sessionChild(sessionId)) throw new ExplorerError("obsolete");
     }
     const sourceMutation = this.sourceMutation(method);
-    const structural = ["metadata/roleRightsApply", "metadata/spreadsheetCellApply", "metadata/externalSpreadsheetCellApply", "metadata/documentSpreadsheetTemplateImportApply", "metadata/reportSpreadsheetTemplateImportApply", "metadata/dataProcessorSpreadsheetTemplateImportApply", "metadata/externalSpreadsheetTemplateCreateApply", "metadata/externalTextTemplateCreateApply", "metadata/externalBinaryTemplateCreateApply", "metadata/htmlPageAddApply", "metadata/externalHtmlTemplateCreateApply", "metadata/externalHtmlTemplateImportApply", "metadata/externalBinaryTemplateImportApply", "metadata/externalTextTemplateImportApply", "metadata/externalSpreadsheetTemplateImportApply", "metadata/spreadsheetTemplateImportApply", "metadata/binaryTemplateImportApply", "metadata/htmlTemplateImportApply", "metadata/textTemplateImportApply", "metadata/pictureImportApply", "metadata/wsImportApply", "metadata/applyXdtoEdit", "metadata/renamePreview", "metadata/renameApply", "metadata/predefinedMoveTargets", "metadata/predefinedMovePreview", "metadata/predefinedMoveApply", "metadata/undoProperty", "metadata/create", "metadata/previewObject", "metadata/applyObject", "metadata/previewFormEdit", "metadata/applyFormEdit", "metadata/replayFormEdit"].includes(method)
+    const structural = isStructuralMetadataRequest(method)
       || (method === "metadata/updateProperty" && typeof params?.contextSnapshot === "string");
     // Backend scans cannot stop midway. Keep the barrier until their actual reply, even if a tab closes.
     const pending = child.request(method, { ...params, sessionId }, structural ? 600_000 : undefined, structural ? undefined : signal);
@@ -304,8 +305,7 @@ export class Connection {
 
   /** Native authorization snapshots expire before any queued request can change source ownership in this process. */
   private sourceMutation(method: string): boolean {
-    if ((method.startsWith("query/session") && !["query/sessionGet", "query/sessionComments"].includes(method))
-      || ["metadata/roleRightsApply", "metadata/spreadsheetCellApply", "metadata/externalSpreadsheetCellApply", "metadata/documentSpreadsheetTemplateImportApply", "metadata/reportSpreadsheetTemplateImportApply", "metadata/dataProcessorSpreadsheetTemplateImportApply", "metadata/externalSpreadsheetTemplateCreateApply", "metadata/externalTextTemplateCreateApply", "metadata/externalBinaryTemplateCreateApply", "metadata/htmlPageAddApply", "metadata/externalHtmlTemplateCreateApply", "metadata/externalHtmlTemplateImportApply", "metadata/externalBinaryTemplateImportApply", "metadata/externalTextTemplateImportApply", "metadata/externalSpreadsheetTemplateImportApply", "metadata/spreadsheetTemplateImportApply", "metadata/binaryTemplateImportApply", "metadata/htmlTemplateImportApply", "metadata/textTemplateImportApply", "metadata/pictureImportApply", "metadata/wsImportApply", "metadata/applyXdtoEdit", "workspace/close", "query/recoveryOpen", "query/recoveryClose", "query/recoveryRemove", "metadata/create", "metadata/applyObject", "metadata/applyFormEdit"].includes(method)) {
+    if (changesSourceAuthorization(method)) {
       this.sourceEra = {};
       return true;
     }
