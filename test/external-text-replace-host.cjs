@@ -4,16 +4,18 @@ const path = require("node:path");
 const vscode = require("vscode");
 const { externalFixture, find, snapshot } = require("./external-spreadsheet-cell-host.cjs");
 
-exports.run = async () => {
+async function checkExternalTemplateReplace(binary) {
   const { root, kind, profile, source, reference, relative, original, originalRef, explorer, entry, state } = await externalFixture();
-  const notes = await find(explorer, entry.node.id.objectId.replace(":Layout", ":Notes"));
-  assert.ok(notes);
-  assert.match(explorer.getTreeItem(notes).contextValue, /TemplateContents$/);
-  const target = relative.replace("Layout", "Notes").replace(".xml", ".txt");
-  const donor = path.join(root, "donor.txt");
-  const change = Buffer.from("\uFEFFПервая\r\nВторая\nПоследняя");
+  const candidateName = binary ? "Blob" : "Notes";
+  const item = await find(explorer, entry.node.id.objectId.replace(":Layout", ":" + candidateName));
+  assert.ok(item);
+  assert.match(explorer.getTreeItem(item).contextValue, /TemplateContents$/);
+  const target = relative.replace("Layout", candidateName).replace(".xml", binary ? ".bin" : ".txt");
+  const donor = path.join(path.dirname(root), binary ? "donor.bin" : "donor.txt");
+  const change = binary ? Buffer.from(Array.from({ length: 131_079 }, (_, index) => index % 256)) : Buffer.from("\uFEFFПервая\r\nВторая\nПоследняя");
+  const capability = binary ? "externalBinaryTemplateImport" : "externalTextTemplateImport";
   await fs.writeFile(donor, change);
-  const limits = state.externalTextTemplateImport;
+  const limits = state[capability];
   assert.equal(limits?.maxBytes, 4_194_304);
   const editor = explorer.textTemplateEditor;
   const api = editor.api, review = editor.review.show;
@@ -44,38 +46,41 @@ exports.run = async () => {
     if (reviews === 2) await fs.writeFile(donor, Buffer.concat([change, Buffer.from("\r")]));
     return reviews > 1;
   };
-  const command = "eska.explorer.replaceTextTemplate";
+  const command = binary ? "eska.explorer.replaceBinaryTemplate" : "eska.explorer.replaceTextTemplate";
   try {
-    state.externalTextTemplateImport = undefined;
-    await vscode.commands.executeCommand(command, notes);
+    state[capability] = undefined;
+    await vscode.commands.executeCommand(command, item);
     assert.equal(selects, 0);
-    state.externalTextTemplateImport = limits;
+    state[capability] = limits;
     await vscode.commands.executeCommand(command, entry);
     assert.equal(selects, 0);
     assert.equal(errors.length, 1);
     errors.length = 0;
-    await vscode.commands.executeCommand(command, notes);
+    await vscode.commands.executeCommand(command, item);
     assert.deepEqual(await snapshot(source), original);
-    await vscode.commands.executeCommand(command, notes);
+    await vscode.commands.executeCommand(command, item);
     assert.equal(errors.length, 1);
     assert.match(errors.pop(), /file has changed|файл изменился/i);
     assert.deepEqual(await snapshot(source), original);
     await fs.writeFile(donor, change);
-    await vscode.commands.executeCommand(command, notes);
-    assert.deepEqual(errors, [], JSON.stringify({reviews, selects, trace, payload: (await fs.readFile(path.join(source, target))).toString()}));
+    await vscode.commands.executeCommand(command, item);
+    assert.deepEqual(errors, [], JSON.stringify({reviews, selects, trace, payloadLength: (await fs.stat(path.join(source, target))).size}));
     assert.deepEqual(await snapshot(source), { ...original, [target]: change });
     await fs.writeFile(donor, original[target]);
-    await vscode.commands.executeCommand(command, notes);
-    assert.deepEqual(errors, [], JSON.stringify({reviews, selects, trace, payload: (await fs.readFile(path.join(source, target))).toString()}));
+    await vscode.commands.executeCommand(command, item);
+    assert.deepEqual(errors, [], JSON.stringify({reviews, selects, trace, payloadLength: (await fs.stat(path.join(source, target))).size}));
     assert.deepEqual(await snapshot(source), original);
     assert.deepEqual(await snapshot(reference), originalRef);
   } finally {
-    state.externalTextTemplateImport = limits;
+    state[capability] = limits;
     tree.request = request;
     editor.api = api;
     editor.review.show = review;
   }
   assert.equal(reviews, 4);
   assert.equal(selects, 4);
-  await fs.writeFile(path.join(root, "host-result.json"), JSON.stringify({ passed: true, externalTextReplace: kind, xmlProfile: profile, editor: vscode.version }));
-};
+  await fs.writeFile(path.join(root, "host-result.json"), JSON.stringify({ passed: true, externalTemplateReplace: binary ? "binary" : "text", artifact: kind, xmlProfile: profile, editor: vscode.version }));
+}
+
+exports.checkExternalTemplateReplace = checkExternalTemplateReplace;
+exports.run = () => checkExternalTemplateReplace(false);

@@ -11,7 +11,7 @@ import type { WsImportLimits } from "./ws-import-protocol.js";
 
 type Language = "ru-RU" | "en-US";
 type T = (ru: string, en: string) => string;
-type Mode = "create" | "replace" | "restore" | "html" | "htmlCreate" | "binary" | "binaryCreate" | "spreadsheet" | "spreadsheetCreate" | "documentSpreadsheet" | "documentSpreadsheetCreate" | "reportSpreadsheet" | "reportSpreadsheetCreate" | "dataProcessorSpreadsheet" | "dataProcessorSpreadsheetCreate" | "externalSpreadsheet" | "externalSpreadsheetCreate" | "externalText" | "externalTextCreate";
+type Mode = "create" | "replace" | "restore" | "html" | "htmlCreate" | "binary" | "binaryCreate" | "spreadsheet" | "spreadsheetCreate" | "documentSpreadsheet" | "documentSpreadsheetCreate" | "reportSpreadsheet" | "reportSpreadsheetCreate" | "dataProcessorSpreadsheet" | "dataProcessorSpreadsheetCreate" | "externalSpreadsheet" | "externalSpreadsheetCreate" | "externalText" | "externalTextCreate" | "externalBinary";
 type Receipt = { projectId: string; objectId: string; snapshot: string; bytes: Buffer };
 const hash = (value: unknown): value is string => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 const count = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
@@ -78,17 +78,19 @@ export class TextTemplateEditor {
     const creating = creatingExternalText || creatingSpreadsheet || mode === "create" || mode === "htmlCreate" || mode === "binaryCreate";
     const externalText = mode === "externalText" || creatingExternalText;
     const externalSpreadsheet = mode === "externalSpreadsheet" || creatingExternalSpreadsheet;
+    const externalBinary = mode === "externalBinary";
+    const externalTemplate = externalSpreadsheet || externalText || externalBinary;
     const nestedSpreadsheet = mode === "documentSpreadsheet" || reportSpreadsheet || processorSpreadsheet || creatingDocument || externalSpreadsheet;
-    const validScope = creatingExternal ? isExternalTemplateOwner(entry) : externalSpreadsheet || externalText ? isExternalTemplateTarget(entry) : entry.project.info.type === "configuration";
+    const validScope = creatingExternal ? isExternalTemplateOwner(entry) : externalTemplate ? isExternalTemplateTarget(entry) : entry.project.info.type === "configuration";
     if (this.active || !this.api.workspace.isTrusted || !validScope || node.id.kind !== "object"
       || (creatingExternal ? false : creatingNested ? node.metadataKind !== ownerKind || !ownerPattern.test(node.id.objectId)
-        : creating ? node.parent !== null : node.metadataKind !== (nestedSpreadsheet || externalText ? "template" : "common-template"))
+        : creating ? node.parent !== null : node.metadataKind !== (nestedSpreadsheet || externalTemplate ? "template" : "common-template"))
       || (!creating && nestedSpreadsheet && !externalSpreadsheet && !templatePattern.test(node.id.objectId))) return;
     this.active = true;
     const t: T = (ru, en) => language === "ru-RU" ? ru : en;
     const revision = this.revision, root = entry.project.info.sourcePath;
     const html = mode === "html" || mode === "htmlCreate";
-    const binary = mode === "binary" || mode === "binaryCreate";
+    const binary = mode === "binary" || mode === "binaryCreate" || externalBinary;
     const spreadsheet = mode === "spreadsheet" || creatingSpreadsheet || nestedSpreadsheet;
     const facts = binary ? binaryFacts : templateFacts;
     const title = creatingExternalText ? t("Создать текстовый макет внешнего объекта", "Create a text template for an external object") : creatingExternalSpreadsheet ? t("Создать табличный макет внешнего объекта", "Create a spreadsheet template for an external object") : creatingProcessor ? t("Создать табличный макет обработки", "Create a data processor spreadsheet template") : creatingReport ? t("Создать табличный макет отчёта", "Create a report spreadsheet template") : creatingDocument ? t("Создать табличный макет документа", "Create a document spreadsheet template") : creatingSpreadsheet ? t("Создать общий табличный макет", "Create a common spreadsheet template") : spreadsheet ? t("Заменить XML табличного макета", "Replace spreadsheet template XML") : mode === "binaryCreate" ? t("Создать общий двоичный макет", "Create common binary template") : binary ? t("Заменить содержимое двоичного макета", "Replace binary template contents") : mode === "htmlCreate" ? t("Создать общий HTML-макет", "Create common HTML template") : html ? t("Заменить страницу HTML-макета", "Replace HTML template page") : mode === "create" ? t("Создать общий текстовый макет", "Create common text template")
@@ -100,7 +102,7 @@ export class TextTemplateEditor {
       if (!current() || !this.api.workspace.isTrusted || this.revision !== revision) throw new ExplorerError("cancelled");
     };
     const request = (method: string, args: Record<string, unknown> = {}) => tree.request(entry.project, method, args);
-    const prefix = creatingExternalText ? "metadata/externalTextTemplateCreate" : externalText ? "metadata/externalTextTemplateImport" : creatingExternal ? "metadata/externalSpreadsheetTemplateCreate" : externalSpreadsheet ? "metadata/externalSpreadsheetTemplateImport" : processorSpreadsheet ? "metadata/dataProcessorSpreadsheetTemplateImport" : reportSpreadsheet ? "metadata/reportSpreadsheetTemplateImport" : nestedSpreadsheet ? "metadata/documentSpreadsheetTemplateImport" : spreadsheet ? "metadata/spreadsheetTemplateImport" : binary ? "metadata/binaryTemplateImport" : html ? "metadata/htmlTemplateImport" : "metadata/textTemplateImport";
+    const prefix = externalBinary ? "metadata/externalBinaryTemplateImport" : creatingExternalText ? "metadata/externalTextTemplateCreate" : externalText ? "metadata/externalTextTemplateImport" : creatingExternal ? "metadata/externalSpreadsheetTemplateCreate" : externalSpreadsheet ? "metadata/externalSpreadsheetTemplateImport" : processorSpreadsheet ? "metadata/dataProcessorSpreadsheetTemplateImport" : reportSpreadsheet ? "metadata/reportSpreadsheetTemplateImport" : nestedSpreadsheet ? "metadata/documentSpreadsheetTemplateImport" : spreadsheet ? "metadata/spreadsheetTemplateImport" : binary ? "metadata/binaryTemplateImport" : html ? "metadata/htmlTemplateImport" : "metadata/textTemplateImport";
     const upload = (action: string, args: Record<string, unknown>) => request(prefix + action, args);
     let paths: string[] = [], targets: string[] = [], listed: string[] = [];
     let uploadId: string | undefined, writing = false;
@@ -146,7 +148,7 @@ export class TextTemplateEditor {
         }
       } else {
         const objectId = node.id.objectId;
-        const method = externalText ? "metadata/externalTextTemplate" : externalSpreadsheet ? "metadata/externalSpreadsheetTemplate" : processorSpreadsheet ? "metadata/dataProcessorSpreadsheetTemplate" : reportSpreadsheet ? "metadata/reportSpreadsheetTemplate" : nestedSpreadsheet ? "metadata/documentSpreadsheetTemplate" : spreadsheet ? "metadata/commonSpreadsheetTemplate" : binary ? "metadata/commonBinaryTemplate" : html ? "metadata/commonHtmlTemplate" : "metadata/commonTextTemplate";
+        const method = externalBinary ? "metadata/externalBinaryTemplate" : externalText ? "metadata/externalTextTemplate" : externalSpreadsheet ? "metadata/externalSpreadsheetTemplate" : processorSpreadsheet ? "metadata/dataProcessorSpreadsheetTemplate" : reportSpreadsheet ? "metadata/reportSpreadsheetTemplate" : nestedSpreadsheet ? "metadata/documentSpreadsheetTemplate" : spreadsheet ? "metadata/commonSpreadsheetTemplate" : binary ? "metadata/commonBinaryTemplate" : html ? "metadata/commonHtmlTemplate" : "metadata/commonTextTemplate";
         if (html) {
           const { languages } = await request(method, { objectId });
           check();
@@ -214,7 +216,7 @@ export class TextTemplateEditor {
         }
         listed = preview.paths.map(nativePath);
       } else if (preview.snapshot !== destination.snapshot || !hash(preview.resultSnapshot) || !old) throw new ExplorerError("protocolInvalid");
-      if ((spreadsheet || externalText) && !creating && (!Array.isArray(preview.paths)
+      if ((spreadsheet || externalTemplate) && !creating && (!Array.isArray(preview.paths)
         || (preview.changed ? preview.paths.length !== 1 || preview.paths[0] !== listed[0] : preview.paths.length !== 0))) {
         throw new ExplorerError("protocolInvalid");
       }
@@ -249,7 +251,7 @@ export class TextTemplateEditor {
         ...(creatingDocument ? [t("Команда печати не создаётся.", "No print command is created.")] : []),
         ...(creatingSpreadsheet ? [t("В новый макет записывается исходный XML без отрисовки или выполнения.", "The new template stores the original XML without rendering or execution.")]
           : spreadsheet ? [t("Заменяется XML целиком. Табличный документ не открывается и не выполняется.", "This replaces the whole XML. It does not open or execute the spreadsheet.")] : []),
-        ...(externalSpreadsheet || externalText ? [t("Меняются только файлы выгрузки. Файл EPF или ERF не пересобирается.", "Only files in the export change. The EPF or ERF file is not rebuilt.")] : []),
+        ...(externalTemplate ? [t("Меняются только файлы выгрузки. Файл EPF или ERF не пересобирается.", "Only files in the export change. The EPF or ERF file is not rebuilt.")] : []),
         ...(pageLanguage ? [t("Язык страницы: ", "Page language: ") + pageLanguage,
           t("Предпросмотр исходного HTML, без отрисовки.", "HTML source preview, without rendering.")] : []),
         ...listed,
@@ -298,15 +300,16 @@ export class TextTemplateEditor {
       const notice = reason === "invalid_spreadsheet_xml"
         ? t("Нужен корректный XML SpreadsheetDocument без DTD.", "Use valid SpreadsheetDocument XML without a DTD.")
         : reason === "unsupported_type" || reason === "unsupported_layout"
-        ? binary ? t("Нужен общий макет BinaryData с одним файлом содержимого.", "A common BinaryData template with a single payload is required.")
+        ? externalBinary ? t("Нужен внешний макет BinaryData с одним файлом содержимого.", "An external BinaryData template with a single payload is required.")
+          : binary ? t("Нужен общий макет BinaryData с одним файлом содержимого.", "A common BinaryData template with a single payload is required.")
           : externalText ? t("Нужен внешний текстовый макет с одним файлом содержимого.", "An external TextDocument template with a single payload is required.")
           : nestedSpreadsheet ? t("Нужен вложенный табличный макет с одним XML-файлом.", "A nested spreadsheet template with one XML file is required.")
           : spreadsheet ? t("Нужен общий табличный макет с одним XML-файлом.", "A common spreadsheet template with one XML file is required.")
           : html ? t("Нужен общий HTML-макет с манифестом и объявленными страницами.",
           "A common HTML template with a manifest and declared pages is required.")
           : t("Поддерживается общий текстовый макет с одним файлом содержимого.", "Only a common text template with a single payload is supported.")
-        : reason === "unsupported_version" ? binary ? t("Для двоичного макета нужна выгрузка XML 2.20.", "Binary templates require an XML 2.20 export.")
-          : externalSpreadsheet || externalText ? t("Нужна выгрузка внешнего объекта в XML 2.20, 2.21 или 2.22 с совпадающими дескрипторами.", "External templates require matching Designer XML 2.20, 2.21, or 2.22 descriptors.")
+        : reason === "unsupported_version" ? externalTemplate ? t("Нужна выгрузка внешнего объекта в XML 2.20, 2.21 или 2.22 с совпадающими дескрипторами.", "External templates require matching Designer XML 2.20, 2.21, or 2.22 descriptors.")
+          : binary ? t("Для двоичного макета нужна выгрузка XML 2.20.", "Binary templates require an XML 2.20 export.")
           : spreadsheet ? t("Табличному макету нужна выгрузка XML 2.20 или 2.22 с совпадающими версиями дескрипторов.", "Spreadsheet templates require XML 2.20 or 2.22 with matching descriptor versions.")
           : html ? t("Для HTML нужна выгрузка XML 2.20.", "HTML requires an XML 2.20 export.")
           : t("Нужна выгрузка XML 2.20 или 2.22.", "An XML 2.20 or 2.22 export is required.")
