@@ -64,7 +64,7 @@ try {
     "document-spreadsheet-cell-host.cjs": process.env.ESKA_HOST_REPORT_SPREADSHEET,
     "data-processor-spreadsheet-authoring-host.cjs": process.env.ESKA_HOST_PROCESSOR_AUTHORING,
     "common-document-spreadsheet-profile-host.cjs": process.env.ESKA_HOST_COMMON_DOCUMENT_SPREADSHEET,
-    "document-template-resource-host.cjs": process.env.ESKA_HOST_DOCUMENT_BINARY_TEMPLATE ?? process.env.ESKA_HOST_DOCUMENT_TEXT_TEMPLATE,
+    "document-template-resource-host.cjs": process.env.ESKA_HOST_DOCUMENT_BINARY_TEMPLATE ?? process.env.ESKA_HOST_DOCUMENT_TEXT_TEMPLATE ?? process.env.ESKA_HOST_PROCESSOR_TEXT_TEMPLATE,
     "document-template-create-host.cjs": process.env.ESKA_HOST_DOCUMENT_CREATE,
   }[basename(suite)];
   if (nestedTemplateFixture) {

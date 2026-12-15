@@ -7,14 +7,17 @@ const { find, snapshot } = require("./external-spreadsheet-cell-host.cjs");
 exports.run = async () => {
   const { root, source } = JSON.parse(process.env.ESKA_HOST_FIXTURE);
   const binary = !!process.env.ESKA_HOST_DOCUMENT_BINARY_TEMPLATE;
-  let [object, name, suffix, capability, command] = binary
+  const processor = !!process.env.ESKA_HOST_PROCESSOR_TEXT_TEMPLATE;
+  let [object, name, suffix, capability, command] = processor
+    ? ["РабочееМестоКладовщика", "КодСканера", "txt", "dataProcessorTextTemplateImport", "eska.explorer.replaceTextTemplate"]
+    : binary
     ? ["_ДемоСчетНаОплатуПокупателю", "ПФ_DOC_СчетНаОплату_ru", "bin", "documentBinaryTemplateImport", "eska.explorer.replaceBinaryTemplate"]
     : ["СогласиеНаОбработкуПерсональныхДанных", "ПредупреждениеОбУведомленииРКН_ru", "txt", "documentTextTemplateImport", "eska.explorer.replaceTextTemplate"];
   if (binary && process.env.ESKA_HOST_DOCUMENT_BINARY_ORDERS === "1") {
     [object, name] = ["Orders", "Blob"];
   }
-  const objectId = `document:${object}/template:${name}`;
-  const relative = `Documents/${object}/Templates/${name}/Ext/Template.${suffix}`;
+  const objectId = `${processor ? "data-processor" : "document"}:${object}/template:${name}`;
+  const relative = `${processor ? "DataProcessors" : "Documents"}/${object}/Templates/${name}/Ext/Template.${suffix}`;
   const ext = vscode.extensions.all.find(e => e.packageJSON.name === "eska-explorer");
   const explorer = await ext.activate();
   const openEntry = async () => {

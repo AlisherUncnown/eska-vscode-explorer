@@ -342,9 +342,10 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
           || !tree.projects.includes(entry.project)) return;
         const external = mode === "replace" && isExternalTemplateTarget(entry);
         const document = mode === "replace" && entry.project.info.type === "configuration" && isDocumentTemplateTarget(entry);
-        const limits = external ? state.externalTextTemplateImport : document ? state.documentTextTemplateImport : entry.project.info.type === "configuration" ? state.textTemplateImport : undefined;
+        const processor = mode === "replace" && entry.project.info.type === "configuration" && isDataProcessorSpreadsheetCellTarget(entry);
+        const limits = external ? state.externalTextTemplateImport : processor ? state.dataProcessorTextTemplateImport : document ? state.documentTextTemplateImport : entry.project.info.type === "configuration" ? state.textTemplateImport : undefined;
         if (!limits) return;
-        return this.textTemplateEditor.run(tree, entry, external ? "externalText" : document ? "documentText" : mode, limits,
+        return this.textTemplateEditor.run(tree, entry, external ? "externalText" : processor ? "dataProcessorText" : document ? "documentText" : mode, limits,
           () => this.tree === tree && !this.disposed, this.treeLanguage);
       }));
     }
@@ -935,6 +936,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
     return node.metadataKind === "common-template"
       ? !!(state.textTemplateImport || state.htmlTemplateImport || state.htmlPageAdd || state.binaryTemplateImport || state.spreadsheetTemplateImport)
       : !!(isDocumentTemplateTarget(entry) && (state.documentTextTemplateImport || state.documentBinaryTemplateImport))
+        || !!(isDataProcessorSpreadsheetCellTarget(entry) && state.dataProcessorTextTemplateImport)
         || !!this.spreadsheetReplacement(entry, state)?.limits || this.canEditSpreadsheetCell(entry, state);
   }
 
@@ -957,7 +959,8 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
             add("replaceTextTemplate", "Заменить текст из файла", "Replace text from file");
             add("restoreTextTemplate", "Восстановить предыдущий текст", "Restore previous text");
           } else if ((isExternalTemplateTarget(entry) && state.externalTextTemplateImport)
-            || (entry.project.info.type === "configuration" && isDocumentTemplateTarget(entry) && state.documentTextTemplateImport)) {
+            || (entry.project.info.type === "configuration" && ((isDocumentTemplateTarget(entry) && state.documentTextTemplateImport)
+              || (isDataProcessorSpreadsheetCellTarget(entry) && state.dataProcessorTextTemplateImport)))) {
             add("replaceTextTemplate", "Заменить текст из файла", "Replace text from file");
           }
           break;

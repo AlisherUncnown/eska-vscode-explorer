@@ -14,6 +14,10 @@ export function textTemplateImportLimits(response: unknown): WsImportLimits | un
   return resourceLimits(response, "textTemplateImport", 71);
 }
 
+export function dataProcessorTextTemplateImportLimits(response: unknown): WsImportLimits | undefined {
+  return resourceLimits(response, "dataProcessorTextTemplateImport", 105);
+}
+
 export function documentTextTemplateImportLimits(response: unknown): WsImportLimits | undefined {
   return resourceLimits(response, "documentTextTemplateImport", 102);
 }
