@@ -30,6 +30,42 @@ export function documentSpreadsheetTemplateImportLimits(response: unknown): WsIm
   return resourceLimits(response, "documentSpreadsheetTemplateImport", 84, 8_388_608);
 }
 
+export function reportSpreadsheetTemplateImportLimits(response: unknown): WsImportLimits | undefined {
+  return resourceLimits(response, "reportSpreadsheetTemplateImport", 89, 8_388_608);
+}
+
+export function dataProcessorSpreadsheetTemplateImportLimits(response: unknown): WsImportLimits | undefined {
+  return resourceLimits(response, "dataProcessorSpreadsheetTemplateImport", 91, 8_388_608);
+}
+
+export function externalHtmlTemplateImportLimits(response: unknown): WsImportLimits | undefined {
+  return resourceLimits(response, "externalHtmlTemplateImport", 99);
+}
+
+export function externalBinaryTemplateCreateLimits(response: unknown): WsImportLimits | undefined {
+  return resourceLimits(response, "externalBinaryTemplateCreate", 98);
+}
+
+export function externalBinaryTemplateImportLimits(response: unknown): WsImportLimits | undefined {
+  return resourceLimits(response, "externalBinaryTemplateImport", 97);
+}
+
+export function externalTextTemplateCreateLimits(response: unknown): WsImportLimits | undefined {
+  return resourceLimits(response, "externalTextTemplateCreate", 96);
+}
+
+export function externalTextTemplateImportLimits(response: unknown): WsImportLimits | undefined {
+  return resourceLimits(response, "externalTextTemplateImport", 95);
+}
+
+export function externalSpreadsheetTemplateCreateLimits(response: unknown): WsImportLimits | undefined {
+  return resourceLimits(response, "externalSpreadsheetTemplateCreate", 94, 8_388_608);
+}
+
+export function externalSpreadsheetTemplateImportLimits(response: unknown): WsImportLimits | undefined {
+  return resourceLimits(response, "externalSpreadsheetTemplateImport", 93, 8_388_608);
+}
+
 function resourceLimits(response: unknown, capability: string, version: number, ceiling = 4_194_304): WsImportLimits | undefined {
   if (!isRecord(response) || !isRecord(response.capabilities) || !isRecord(response.apiVersion)
     || response.apiVersion.major !== 1 || typeof response.apiVersion.minor !== "number" || response.apiVersion.minor < version) return;
@@ -38,4 +74,12 @@ function resourceLimits(response: unknown, capability: string, version: number, 
     || !Number.isSafeInteger(limits.maxBytes) || !Number.isSafeInteger(limits.chunkBytes)
     || limits.maxBytes < 1 || limits.chunkBytes < 1 || limits.chunkBytes > limits.maxBytes) return;
   return { maxBytes: Math.min(limits.maxBytes, ceiling), chunkBytes: Math.min(limits.chunkBytes, 131_072) };
+}
+
+export function externalHtmlTemplateCreateLimits(response: unknown): WsImportLimits | undefined {
+  return resourceLimits(response, "externalHtmlTemplateCreate", 100);
+}
+
+export function htmlPageAddLimits(response: unknown): WsImportLimits | undefined {
+  return resourceLimits(response, "htmlPageAdd", 101);
 }

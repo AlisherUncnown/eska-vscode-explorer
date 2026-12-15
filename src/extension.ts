@@ -1,6 +1,6 @@
 import { RoleRightsEditor, roleRightsTarget } from "./role-rights-editor.js";
-import { SpreadsheetCellEditor } from "./spreadsheet-cell-editor.js";
-import { TextTemplateEditor } from "./text-template-import.js";
+import { SpreadsheetCellEditor, isDataProcessorSpreadsheetCellTarget, isDocumentSpreadsheetCellTarget, isExternalTemplateTarget, isReportSpreadsheetCellTarget } from "./spreadsheet-cell-editor.js";
+import { TextTemplateEditor, isExternalTemplateOwner } from "./text-template-import.js";
 import { PictureImportEditor } from "./picture-import.js";
 import { WsImportEditor } from "./ws-import.js";
 import { XdtoEditor } from "./xdto-editor.js";
@@ -104,7 +104,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
   private readonly projectCheck: ProjectCheck;
   private readonly projectRuntime: ProjectRuntime;
   private readonly projects = new WorkspaceProjects();
-  private readonly roleRightsEditor = new RoleRightsEditor(vscode, configuredReadOnlyResource);
+  private readonly roleRightsEditor: RoleRightsEditor;
   private readonly runDebug = new RunDebugView(this.projects);
   private readonly legacyNotices = new Set<string>();
   private readonly view: vscode.TreeView<Element>;
@@ -157,6 +157,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
   private supportContextsPending: Promise<void> = Promise.resolve();
 
   constructor(private readonly context: vscode.ExtensionContext) {
+    this.roleRightsEditor = new RoleRightsEditor(vscode, configuredReadOnlyResource, context.extensionUri);
     this.git.configureScm(context, (key, ...values) => this.text(key, ...values), text => this.output.warn(text));
     this.scm = new MetadataChanges(context, this.git, () => this.treeLanguage, async () => {
       await this.projects.settled();
@@ -337,9 +338,12 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
     for (const mode of ["create", "replace", "restore"] as const) {
       this.disposables.push(vscode.commands.registerCommand(`eska.explorer.${mode}TextTemplate`, (selected?: Element) => {
         const tree = this.tree, state = this.connection.state, entry = selected ?? this.view.selection[0];
-        if (!tree || state.kind !== "ready" || !state.textTemplateImport || !entry || !("node" in entry)
-          || entry.project.info.type !== "configuration" || !tree.projects.includes(entry.project)) return;
-        return this.textTemplateEditor.run(tree, entry, mode, state.textTemplateImport,
+        if (!tree || state.kind !== "ready" || !entry || !("node" in entry)
+          || !tree.projects.includes(entry.project)) return;
+        const external = mode === "replace" && isExternalTemplateTarget(entry);
+        const limits = external ? state.externalTextTemplateImport : entry.project.info.type === "configuration" ? state.textTemplateImport : undefined;
+        if (!limits) return;
+        return this.textTemplateEditor.run(tree, entry, external ? "externalText" : mode, limits,
           () => this.tree === tree && !this.disposed, this.treeLanguage);
       }));
     }
@@ -355,33 +359,47 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
     }));
     this.disposables.push(vscode.commands.registerCommand("eska.explorer.editSpreadsheetCell", (selected?: Element) => {
       const tree = this.tree, state = this.connection.state, entry = selected ?? this.view.selection[0];
-      if (!tree || state.kind !== "ready" || !state.spreadsheetCellEditing || !entry || !("node" in entry)
-        || entry.project.info.type !== "configuration" || !tree.projects.includes(entry.project)) return;
-      return this.spreadsheetCellEditor.run(tree, entry, () => this.tree === tree && !this.disposed, this.treeLanguage, state.spreadsheetCells);
+      if (!tree || state.kind !== "ready" || !entry || !("node" in entry)
+        || !tree.projects.includes(entry.project)) return;
+      if (!this.canEditSpreadsheetCell(entry, state)) return;
+      const nested = entry.node.metadataKind !== "common-template";
+      return this.spreadsheetCellEditor.run(tree, entry, () => this.tree === tree && !this.disposed, this.treeLanguage, nested || state.spreadsheetCells);
     }));
     this.disposables.push(vscode.commands.registerCommand("eska.explorer.replaceSpreadsheetTemplate", (selected?: Element) => {
       const tree = this.tree, state = this.connection.state, entry = selected ?? this.view.selection[0];
       if (!tree || state.kind !== "ready" || !entry || !("node" in entry)
-        || entry.project.info.type !== "configuration" || !tree.projects.includes(entry.project)) return;
-      const nested = entry.node.metadataKind === "template" && entry.node.id.kind === "object"
-        && /^document:[^/]+\/template:[^/]+$/.test(entry.node.id.objectId);
-      const limits = nested ? state.documentSpreadsheetTemplateImport : state.spreadsheetTemplateImport;
-      if (!limits) return;
-      return this.textTemplateEditor.run(tree, entry, nested ? "documentSpreadsheet" : "spreadsheet", limits,
+        || !tree.projects.includes(entry.project)) return;
+      const replacement = this.spreadsheetReplacement(entry, state);
+      if (!replacement?.limits) return;
+      return this.textTemplateEditor.run(tree, entry, replacement.mode, replacement.limits,
         () => this.tree === tree && !this.disposed, this.treeLanguage);
     }));
     this.disposables.push(vscode.commands.registerCommand("eska.explorer.replaceBinaryTemplate", (selected?: Element) => {
       const tree = this.tree, state = this.connection.state, entry = selected ?? this.view.selection[0];
-      if (!tree || state.kind !== "ready" || !state.binaryTemplateImport || !entry || !("node" in entry)
-        || entry.project.info.type !== "configuration" || !tree.projects.includes(entry.project)) return;
-      return this.textTemplateEditor.run(tree, entry, "binary", state.binaryTemplateImport,
+      if (!tree || state.kind !== "ready" || !entry || !("node" in entry)
+        || !tree.projects.includes(entry.project)) return;
+      const external = isExternalTemplateTarget(entry);
+      const limits = external ? state.externalBinaryTemplateImport : entry.project.info.type === "configuration" ? state.binaryTemplateImport : undefined;
+      if (!limits) return;
+      return this.textTemplateEditor.run(tree, entry, external ? "externalBinary" : "binary", limits,
+        () => this.tree === tree && !this.disposed, this.treeLanguage);
+    }));
+    this.disposables.push(vscode.commands.registerCommand("eska.explorer.addHtmlTemplatePage", (selected?: Element) => {
+      const tree = this.tree, state = this.connection.state, entry = selected ?? this.view.selection[0];
+      if (!tree || state.kind !== "ready" || !state.htmlPageAdd || !entry || !("node" in entry)
+        || entry.project.info.type !== "configuration" || entry.node.metadataKind !== "common-template"
+        || !tree.projects.includes(entry.project)) return;
+      return this.textTemplateEditor.run(tree, entry, "htmlPageAdd", state.htmlPageAdd,
         () => this.tree === tree && !this.disposed, this.treeLanguage);
     }));
     this.disposables.push(vscode.commands.registerCommand("eska.explorer.replaceHtmlTemplate", (selected?: Element) => {
       const tree = this.tree, state = this.connection.state, entry = selected ?? this.view.selection[0];
-      if (!tree || state.kind !== "ready" || !state.htmlTemplateImport || !entry || !("node" in entry)
-        || entry.project.info.type !== "configuration" || !tree.projects.includes(entry.project)) return;
-      return this.textTemplateEditor.run(tree, entry, "html", state.htmlTemplateImport,
+      if (!tree || state.kind !== "ready" || !entry || !("node" in entry)
+        || !tree.projects.includes(entry.project)) return;
+      const external = entry.project.info.type === "processing" && isExternalTemplateTarget(entry);
+      const limits = external ? state.externalHtmlTemplateImport : entry.project.info.type === "configuration" ? state.htmlTemplateImport : undefined;
+      if (!limits) return;
+      return this.textTemplateEditor.run(tree, entry, external ? "externalHtml" : "html", limits,
         () => this.tree === tree && !this.disposed, this.treeLanguage);
     }));
     this.disposables.push(vscode.commands.registerCommand("eska.explorer.createDocumentSpreadsheetTemplate", (selected?: Element) => {
@@ -390,6 +408,54 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
         || !entry || !("node" in entry) || entry.project.info.type !== "configuration"
         || !tree.projects.includes(entry.project)) return;
       return this.textTemplateEditor.run(tree, entry, "documentSpreadsheetCreate", state.documentSpreadsheetTemplateImport,
+        () => this.tree === tree && !this.disposed, this.treeLanguage);
+    }));
+    this.disposables.push(vscode.commands.registerCommand("eska.explorer.createReportSpreadsheetTemplate", (selected?: Element) => {
+      const tree = this.tree, state = this.connection.state, entry = selected ?? this.view.selection[0];
+      if (!tree || state.kind !== "ready" || !state.reportSpreadsheetTemplateImport
+        || !entry || !("node" in entry) || entry.project.info.type !== "configuration"
+        || !tree.projects.includes(entry.project)) return;
+      return this.textTemplateEditor.run(tree, entry, "reportSpreadsheetCreate", state.reportSpreadsheetTemplateImport,
+        () => this.tree === tree && !this.disposed, this.treeLanguage);
+    }));
+    this.disposables.push(vscode.commands.registerCommand("eska.explorer.createExternalSpreadsheetTemplate", (selected?: Element) => {
+      const tree = this.tree, state = this.connection.state, entry = selected ?? this.view.selection[0];
+      if (!tree || state.kind !== "ready" || !state.externalSpreadsheetTemplateCreate
+        || !entry || !("node" in entry) || !isExternalTemplateOwner(entry)
+        || !tree.projects.includes(entry.project)) return;
+      return this.textTemplateEditor.run(tree, entry, "externalSpreadsheetCreate", state.externalSpreadsheetTemplateCreate,
+        () => this.tree === tree && !this.disposed, this.treeLanguage);
+    }));
+    this.disposables.push(vscode.commands.registerCommand("eska.explorer.createExternalTextTemplate", (selected?: Element) => {
+      const tree = this.tree, state = this.connection.state, entry = selected ?? this.view.selection[0];
+      if (!tree || state.kind !== "ready" || !state.externalTextTemplateCreate
+        || !entry || !("node" in entry) || !isExternalTemplateOwner(entry)
+        || !tree.projects.includes(entry.project)) return;
+      return this.textTemplateEditor.run(tree, entry, "externalTextCreate", state.externalTextTemplateCreate,
+        () => this.tree === tree && !this.disposed, this.treeLanguage);
+    }));
+    this.disposables.push(vscode.commands.registerCommand("eska.explorer.createExternalBinaryTemplate", (selected?: Element) => {
+      const tree = this.tree, state = this.connection.state, entry = selected ?? this.view.selection[0];
+      if (!tree || state.kind !== "ready" || !state.externalBinaryTemplateCreate
+        || !entry || !("node" in entry) || !isExternalTemplateOwner(entry)
+        || !tree.projects.includes(entry.project)) return;
+      return this.textTemplateEditor.run(tree, entry, "externalBinaryCreate", state.externalBinaryTemplateCreate,
+        () => this.tree === tree && !this.disposed, this.treeLanguage);
+    }));
+    this.disposables.push(vscode.commands.registerCommand("eska.explorer.createExternalHtmlTemplate", (selected?: Element) => {
+      const tree = this.tree, state = this.connection.state, entry = selected ?? this.view.selection[0];
+      if (!tree || state.kind !== "ready" || !state.externalHtmlTemplateCreate
+        || !entry || !("node" in entry) || !isExternalTemplateOwner(entry)
+        || entry.project.info.type !== "processing" || !tree.projects.includes(entry.project)) return;
+      return this.textTemplateEditor.run(tree, entry, "externalHtmlCreate", state.externalHtmlTemplateCreate,
+        () => this.tree === tree && !this.disposed, this.treeLanguage);
+    }));
+    this.disposables.push(vscode.commands.registerCommand("eska.explorer.createDataProcessorSpreadsheetTemplate", (selected?: Element) => {
+      const tree = this.tree, state = this.connection.state, entry = selected ?? this.view.selection[0];
+      if (!tree || state.kind !== "ready" || !state.dataProcessorSpreadsheetTemplateImport
+        || !entry || !("node" in entry) || entry.project.info.type !== "configuration"
+        || !tree.projects.includes(entry.project)) return;
+      return this.textTemplateEditor.run(tree, entry, "dataProcessorSpreadsheetCreate", state.dataProcessorSpreadsheetTemplateImport,
         () => this.tree === tree && !this.disposed, this.treeLanguage);
     }));
     this.disposables.push(vscode.commands.registerCommand("eska.explorer.createSpreadsheetTemplate", (selected?: Element) => {
@@ -780,32 +846,74 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
       && this.connection.state.documentSpreadsheetTemplateCreate && this.connection.state.documentSpreadsheetTemplateImport) {
       item.contextValue += "NewDocumentSpreadsheetTemplate";
     }
+    if (node.metadataKind === "report" && node.id.kind === "object" && /^report:[^/]+$/.test(node.id.objectId)
+      && entry.project.info.type === "configuration" && this.connection.state.kind === "ready"
+      && this.connection.state.reportSpreadsheetTemplateImport) {
+      item.contextValue += "NewReportSpreadsheetTemplate";
+    }
+    if (node.metadataKind === "data-processor" && node.id.kind === "object" && /^data-processor:[^/]+$/.test(node.id.objectId)
+      && entry.project.info.type === "configuration" && this.connection.state.kind === "ready"
+      && this.connection.state.dataProcessorSpreadsheetTemplateImport) {
+      item.contextValue += "NewDataProcessorSpreadsheetTemplate";
+    }
     if (node.metadataKind === "template" && node.id.kind === "object" && /^document:[^/]+\/template:[^/]+$/.test(node.id.objectId)
       && entry.project.info.type === "configuration" && this.connection.state.kind === "ready"
       && this.connection.state.documentSpreadsheetTemplateImport) {
       item.contextValue += "SpreadsheetTemplate";
     }
-    if (this.canChooseTemplateContents(entry)) item.contextValue += "TemplateContents";
-    if (this.connection.state.kind === "ready" && this.connection.state.roleRightsEditor && roleRightsTarget(entry)) {
-      item.contextValue += "RoleRights";
+    if (this.connection.state.kind === "ready" && isExternalTemplateOwner(entry)) {
+      if (this.connection.state.externalSpreadsheetTemplateCreate) item.contextValue += "NewExternalSpreadsheetTemplate";
+      if (this.connection.state.externalTextTemplateCreate) item.contextValue += "NewExternalTextTemplate";
+      if (this.connection.state.externalBinaryTemplateCreate) item.contextValue += "NewExternalBinaryTemplate";
+      if (entry.project.info.type === "processing" && this.connection.state.externalHtmlTemplateCreate) item.contextValue += "NewExternalHtmlTemplate";
     }
+    if (this.canChooseTemplateContents(entry)) item.contextValue += "TemplateContents";
+    const rightsTarget = this.connection.state.kind === "ready" && this.connection.state.roleRightsEditor
+      ? roleRightsTarget(entry) : undefined;
+    if (rightsTarget) item.contextValue += "RoleRights";
     item.accessibilityInformation = { label: support ? `${label}. ${this.support.explanation(entry)}` : label };
     item.iconPath = node.state === "error" ? new vscode.ThemeIcon("warning") : this.metadataIcon(entry);
     if (!node.parent) item.description = entry.project.info.scope.kind === "member"
       ? `${entry.project.info.scope.name} · ${this.text(entry.project.info.type)}` : this.text(entry.project.info.type);
     // A command on the form branch would limit native expansion to the chevron.
     if (node.id.kind === "standardAttribute") item.command = { command: "eska.explorer.properties", title: this.text("properties"), arguments: [entry] };
-    else if (node.id.kind !== "collection" && !formBranch) item.command = { command: "eska.explorer.openSource", title: this.text("openSource"), arguments: [entry] };
+    else if (rightsTarget && "roleId" in rightsTarget && vscode.workspace.isTrusted) {
+      item.command = { command: "eska.explorer.roleRights", title: this.text("roleRights"), arguments: [entry] };
+    } else if (node.id.kind !== "collection" && !formBranch) item.command = { command: "eska.explorer.openSource", title: this.text("openSource"), arguments: [entry] };
     return item;
+  }
+
+  private canEditSpreadsheetCell(entry: TreeEntry, state: Extract<ConnectionState, { kind: "ready" }>): boolean {
+    if (isExternalTemplateTarget(entry)) return state.externalSpreadsheetCellEditing === true;
+    if (entry.project.info.type !== "configuration") return false;
+    if (isDataProcessorSpreadsheetCellTarget(entry)) return state.dataProcessorSpreadsheetCellEditing === true;
+    if (isReportSpreadsheetCellTarget(entry)) return state.reportSpreadsheetCellEditing === true;
+    if (isDocumentSpreadsheetCellTarget(entry)) return state.documentSpreadsheetCellEditing === true;
+    return entry.node.metadataKind === "common-template" && state.spreadsheetCellEditing === true;
+  }
+
+  private spreadsheetReplacement(entry: TreeEntry, state: Extract<ConnectionState, { kind: "ready" }>) {
+    if (isExternalTemplateTarget(entry))
+      return { mode: "externalSpreadsheet", limits: state.externalSpreadsheetTemplateImport } as const;
+    if (entry.project.info.type !== "configuration") return;
+    if (isDataProcessorSpreadsheetCellTarget(entry))
+      return { mode: "dataProcessorSpreadsheet", limits: state.dataProcessorSpreadsheetTemplateImport } as const;
+    if (isReportSpreadsheetCellTarget(entry))
+      return { mode: "reportSpreadsheet", limits: state.reportSpreadsheetTemplateImport } as const;
+    if (isDocumentSpreadsheetCellTarget(entry))
+      return { mode: "documentSpreadsheet", limits: state.documentSpreadsheetTemplateImport } as const;
+    if (entry.node.metadataKind === "common-template")
+      return { mode: "spreadsheet", limits: state.spreadsheetTemplateImport } as const;
   }
 
   private canChooseTemplateContents(entry: TreeEntry): boolean {
     const state = this.connection.state, node = entry.node;
-    if (state.kind !== "ready" || !vscode.workspace.isTrusted || entry.project.info.type !== "configuration" || node.id.kind !== "object") return false;
+    if (state.kind !== "ready" || !vscode.workspace.isTrusted || node.id.kind !== "object") return false;
+    if (entry.project.info.type !== "configuration")
+      return (isExternalTemplateTarget(entry) && !!(state.externalTextTemplateImport || state.externalBinaryTemplateImport || (entry.project.info.type === "processing" && state.externalHtmlTemplateImport))) || !!this.spreadsheetReplacement(entry, state)?.limits || this.canEditSpreadsheetCell(entry, state);
     return node.metadataKind === "common-template"
-      ? !!(state.textTemplateImport || state.htmlTemplateImport || state.binaryTemplateImport || state.spreadsheetTemplateImport)
-      : node.metadataKind === "template" && /^document:[^/]+\/template:[^/]+$/.test(node.id.objectId)
-        && !!state.documentSpreadsheetTemplateImport;
+      ? !!(state.textTemplateImport || state.htmlTemplateImport || state.htmlPageAdd || state.binaryTemplateImport || state.spreadsheetTemplateImport)
+      : !!this.spreadsheetReplacement(entry, state)?.limits || this.canEditSpreadsheetCell(entry, state);
   }
 
   private async chooseTemplateContents(entry: TreeEntry): Promise<void> {
@@ -826,18 +934,24 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
           if (common && state.textTemplateImport) {
             add("replaceTextTemplate", "Заменить текст из файла", "Replace text from file");
             add("restoreTextTemplate", "Восстановить предыдущий текст", "Restore previous text");
+          } else if (isExternalTemplateTarget(entry) && state.externalTextTemplateImport) {
+            add("replaceTextTemplate", "Заменить текст из файла", "Replace text from file");
           }
           break;
         case "HTMLDocument":
-          if (common && state.htmlTemplateImport) add("replaceHtmlTemplate", "Заменить HTML-страницу из файла", "Replace HTML page from file");
+          if ((common && state.htmlTemplateImport) || (entry.project.info.type === "processing" && isExternalTemplateTarget(entry) && state.externalHtmlTemplateImport))
+            add("replaceHtmlTemplate", "Заменить HTML-страницу из файла", "Replace HTML page from file");
+          if (common && entry.project.info.type === "configuration" && state.htmlPageAdd)
+            add("addHtmlTemplatePage", "Добавить языковую страницу из файла", "Add language page from file");
           break;
         case "BinaryData":
-          if (common && state.binaryTemplateImport) add("replaceBinaryTemplate", "Заменить двоичное содержимое", "Replace binary contents");
+          if ((common && state.binaryTemplateImport) || (isExternalTemplateTarget(entry) && state.externalBinaryTemplateImport))
+            add("replaceBinaryTemplate", "Заменить двоичное содержимое", "Replace binary contents");
           break;
         case "SpreadsheetDocument":
-          if (common ? state.spreadsheetTemplateImport : state.documentSpreadsheetTemplateImport)
+          if (this.spreadsheetReplacement(entry, state)?.limits)
             add("replaceSpreadsheetTemplate", "Заменить табличный макет из XML", "Replace spreadsheet template from XML");
-          if (common && state.spreadsheetCellEditing)
+          if (this.canEditSpreadsheetCell(entry, state))
             add("editSpreadsheetCell", "Изменить текст ячейки", "Edit cell text");
           break;
       }
@@ -1653,6 +1767,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
     this.pictureImportEditor.stale();
     this.textTemplateEditor.stale();
     this.spreadsheetCellEditor.stale();
+    this.roleRightsEditor.stale();
     this.queries.stale();
     this.formPreview.changed(undefined);
     this.supportContextsPending = this.supportContexts.stop(); this.supportContextsKey = undefined;

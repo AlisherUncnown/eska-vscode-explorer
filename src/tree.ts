@@ -1,3 +1,4 @@
+import { isUnrepeatableMetadataRequest } from "./metadata-request-policy.js";
 import type { CreationKind } from "./metadata-creation-protocol.js";
 import { renameTransition, renamedIdentity, type RenameTransition } from "./metadata-rename.js";
 import { Connection } from "./connection.js";
@@ -231,7 +232,7 @@ export class MetadataTree {
     signal = signal ? AbortSignal.any([signal, scope.signal]) : scope.signal;
     // Watcher overflow itself performs refresh; synchronizing it again would await its own delivery.
     if (method !== "metadata/refresh") await this.synchronizeInputs();
-    const mutation = ["metadata/roleRightsApply", "metadata/spreadsheetCellApply", "metadata/documentSpreadsheetTemplateImportBegin", "metadata/documentSpreadsheetTemplateImportChunk", "metadata/documentSpreadsheetTemplateImportPreview", "metadata/documentSpreadsheetTemplateImportApply", "metadata/documentSpreadsheetTemplateImportClose", "metadata/spreadsheetTemplateImportBegin", "metadata/spreadsheetTemplateImportChunk", "metadata/spreadsheetTemplateImportPreview", "metadata/spreadsheetTemplateImportApply", "metadata/spreadsheetTemplateImportClose", "metadata/binaryTemplateImportBegin", "metadata/binaryTemplateImportChunk", "metadata/binaryTemplateImportPreview", "metadata/binaryTemplateImportApply", "metadata/binaryTemplateImportClose", "metadata/htmlTemplateImportBegin", "metadata/htmlTemplateImportChunk", "metadata/htmlTemplateImportPreview", "metadata/htmlTemplateImportApply", "metadata/htmlTemplateImportClose", "metadata/textTemplateImportBegin", "metadata/textTemplateImportChunk", "metadata/textTemplateImportPreview", "metadata/textTemplateImportApply", "metadata/textTemplateImportClose", "metadata/pictureImportBegin", "metadata/pictureImportChunk", "metadata/pictureImportApply", "metadata/pictureImportClose", "metadata/wsImportBegin", "metadata/wsImportChunk", "metadata/wsImportApply", "metadata/wsImportClose"].includes(method) || method === "metadata/applyXdtoEdit" || method === "metadata/updateProperty" || method === "metadata/undoProperty" || method === "metadata/renameApply" || method === "metadata/predefinedMoveApply" || method === "metadata/create" || method === "metadata/applyObject" || method === "metadata/applyFormEdit" || method === "metadata/replayFormEdit";
+    const mutation = isUnrepeatableMetadataRequest(method);
     for (let attempt = 0; attempt < (mutation ? 1 : 3); attempt++) {
       if (signal?.aborted) throw new ExplorerError("cancelled");
       if (this.disposed) throw new ExplorerError("obsolete");

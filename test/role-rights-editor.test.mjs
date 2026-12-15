@@ -12,60 +12,76 @@ const roleFile = "Roles/Бухгалтер/Ext/Rights.xml";
 const uri = fsPath => ({ fsPath, scheme: "file" });
 const wire = value => ({ value, encoding: "utf-8" });
 
-function setup(mode, byRole) {
-  const calls = [], reviews = [], errors = [];
+function setup(mode, byRole, many = 1) {
+  const calls = [], states = [];
   const project = { info: { type: "configuration", sourcePath: wire(root) } };
   const entry = { project, node: { id: { kind: "object", objectId: byRole ? roleId : objectId } } };
-  let reviewed = false;
+  let reviewed = false, listener, onDispose, opened = 0, revealed = 0;
+  const panel = { webview: { cspSource: "vscode-webview:", asWebviewUri: value => value.fsPath,
+    postMessage: async message => { states.push(message); return true; }, onDidReceiveMessage: fn => { listener = fn; } },
+    reveal: () => { revealed++; }, onDidDispose: fn => { onDispose = fn; }, dispose: () => onDispose() };
   const api = {
-    Uri: { file: uri },
+    Uri: { file: uri, joinPath: (base, ...parts) => uri(join(base.fsPath, ...parts)) },
+    ViewColumn: { Active: -1 },
     workspace: { isTrusted: true, get textDocuments() {
       return reviewed && mode === "dirty" ? [{ uri: uri(join(root, roleFile)), isDirty: true }] : [];
     } },
-    window: {
-      showQuickPick: async (items, options) => options.canPickMany ? items : items[0],
-      showErrorMessage: async message => errors.push(message),
-      showInformationMessage: async () => {},
-    },
+    window: { createWebviewPanel: (type, title, _column, options) => {
+      assert.equal(type, "eska.roleRights"); assert.equal(title, "Роли и права 1С");
+      assert.deepEqual(options.localResourceRoots, [uri(join(root, "out"))]); opened++; return panel;
+    } },
   };
-  const editor = new RoleRightsEditor(api, () => mode === "readonly");
-  editor.review.show = async (_title, body) => {
-    reviews.push(body);
-    reviewed = true;
-    return mode !== "cancel";
-  };
+  const editor = new RoleRightsEditor(api, () => mode === "readonly", uri(root));
   const tree = { request: async (scope, method, args) => {
     assert.equal(scope, project);
     calls.push([method, args]);
     const rights = [
-      { objectId, roleId, name: "Read", enabled: false, editable: true, restricted: false },
-      { objectId, roleId, name: "Update", enabled: false, editable: true, restricted: true },
+      { objectId: args.objectId, roleId: args.roleId, name: "Read", enabled: false, editable: true, restricted: false },
+      { objectId: args.objectId, roleId: args.roleId, name: "Update", enabled: false, editable: true, restricted: true },
     ];
     switch (method) {
       case "metadata/roleRights":
         return { snapshot: sha, writable: true, paths: [wire("Configuration.xml"), wire(roleFile)],
-          objects: [{ id: objectId, name: "Заявка" }], roles: [{ id: roleId, name: "Бухгалтер" }], rights };
+          objects: [{ id: objectId, name: "Заявка" }], roles: [{ id: roleId, name: "Бухгалтер" }, ...Array.from({ length: many - 1 }, (_, i) => ({ id: "role:Роль" + i, name: "Роль " + i }))], rights };
       case "metadata/roleRightsPreview":
+        reviewed = true;
         return { snapshot: sha, changed: true, outputSnapshot: output, paths: [wire(mode === "foreign" ? "Other.xml" : roleFile)] };
       case "metadata/roleRightsApply":
+        if (mode === "uncertain") throw new Error("transport disconnected after write");
         return { changed: true, outputSnapshot: output };
       default:
         assert.fail(method);
     }
   } };
-  return { calls, reviews, errors, run: () => editor.run(tree, entry, () => true, "ru-RU") };
+  return { calls, panel, listener: () => listener, last: () => states.at(-1), counts: () => [opened, revealed],
+    run: () => editor.run(tree, entry, () => true, "ru-RU"),
+    action: (type, extra = {}) => editor.receive([...editor.views.values()][0], { type, revision: states.at(-1).revision, ...extra }) };
 }
 
-test("role and object menus support one scoped review; RLS rows cannot be changed", async () => {
+test("role and object commands open a reusable tab; locked RLS never enters the reviewed plan", async () => {
   for (const byRole of [false, true]) {
     const f = setup("apply", byRole);
-    await f.run();
-    assert.deepEqual(f.errors, []);
-    assert.deepEqual(f.calls[0][1], byRole ? { roleId } : { objectId });
+    await f.run(); await f.run(); await f.action("ready");
+    assert.deepEqual(f.counts(), [1, 1]);
+    assert.match(f.panel.webview.html, /default-src 'none'.*role-rights\.js/s);
+    assert.ok(f.listener());
+    assert.equal(f.last().mode, byRole ? "role" : "object");
+    assert.equal(f.last().anchor, byRole ? roleId : objectId);
+    assert.deepEqual(f.calls[0][1], {});
     assert.deepEqual(f.calls[1][1], { objectId, roleId });
-    assert.deepEqual(f.calls[2][1].changes, [{ name: "Read", enabled: true }]);
+    const row = { id: byRole ? objectId : roleId };
+    await f.action("toggle", { ...row, name: "Update" });
+    await f.action("toggle", { ...row, name: "Read", revision: -1 });
+    await f.action("apply"); // no review, no write
+    assert.deepEqual(f.last().draft, []);
+    await f.action("toggle", { ...row, name: "Read" });
+    assert.equal(f.last().draft.length, 1);
+    await f.action("preview");
+    assert.deepEqual(f.last().review, { paths: [roleFile], changes: [{ name: "Read", enabled: true }] });
+    await f.action("apply");
     assert.deepEqual(f.calls[3][1], { ...f.calls[2][1], outputSnapshot: output });
-    assert.match(f.reviews[0], /Бухгалтер[\s\S]*\+ Чтение/);
+    assert.deepEqual(f.last().draft, []);
+    assert.match(f.last().notice, /сохранены/);
   }
 });
 
@@ -73,9 +89,47 @@ test("cancel, dirty source, read-only policy and unreviewed paths prevent role w
   for (const mode of ["cancel", "dirty", "readonly", "foreign"]) {
     const f = setup(mode, false);
     await f.run();
+    await f.action("toggle", { id: roleId, name: "Read" });
+    await f.action("preview");
+    if (mode === "cancel") await f.action("cancelReview");
+    await f.action("apply");
     assert.equal(f.calls.some(([method]) => method === "metadata/roleRightsApply"), false, mode);
-    assert.equal(f.errors.length, mode === "cancel" ? 0 : 1, mode);
+    assert.equal(f.last().draft.length, 1);
+    assert.equal(Boolean(f.last().notice), mode !== "cancel", mode);
   }
+});
+
+test("matrix reads one page, rejects navigation with a draft, and pivots from role to object", async () => {
+  const f = setup("apply", false, 40);
+  await f.run();
+  assert.equal(f.calls.length, 9);
+  assert.equal(f.last().total, 40);
+  assert.equal(f.last().rows.length, 8);
+  await f.action("toggle", { id: roleId, name: "Read" });
+  await f.action("page", { delta: 1 });
+  assert.equal(f.calls.length, 9);
+  assert.equal(f.last().offset, 0);
+  await f.action("reset");
+  await f.action("page", { delta: 1 });
+  assert.equal(f.last().offset, 8);
+  assert.equal(f.calls.length, 17);
+  const pivot = f.last().focus;
+  await f.action("mode", { mode: "role" });
+  assert.equal(f.last().mode, "role");
+  assert.equal(f.last().anchor, pivot);
+  assert.equal(f.last().focus, objectId);
+});
+
+test("uncertain write cannot be repeated without refreshing source", async () => {
+  const f = setup("uncertain", false);
+  await f.run();
+  await f.action("toggle", { id: roleId, name: "Read" });
+  await f.action("preview");
+  await f.action("apply");
+  assert.equal(f.last().needsRefresh, true);
+  await f.action("preview");
+  await f.action("apply");
+  assert.equal(f.calls.filter(([method]) => method === "metadata/roleRightsApply").length, 1);
 });
 
 test("role-editor command is a trusted tree context action; no newly exposed DCS UI", () => {
