@@ -26,6 +26,10 @@ export function binaryTemplateImportLimits(response: unknown): WsImportLimits | 
   return resourceLimits(response, "binaryTemplateImport", 74);
 }
 
+export function documentBinaryTemplateImportLimits(response: unknown): WsImportLimits | undefined {
+  return resourceLimits(response, "documentBinaryTemplateImport", 103);
+}
+
 export function spreadsheetTemplateImportLimits(response: unknown): WsImportLimits | undefined {
   return resourceLimits(response, "spreadsheetTemplateImport", 80, 8_388_608);
 }

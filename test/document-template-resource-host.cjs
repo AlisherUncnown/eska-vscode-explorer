@@ -6,9 +6,12 @@ const { find, snapshot } = require("./external-spreadsheet-cell-host.cjs");
 
 exports.run = async () => {
   const { root, source } = JSON.parse(process.env.ESKA_HOST_FIXTURE);
-  const object = "СогласиеНаОбработкуПерсональныхДанных", name = "ПредупреждениеОбУведомленииРКН_ru";
+  const binary = !!process.env.ESKA_HOST_DOCUMENT_BINARY_TEMPLATE;
+  const [object, name, suffix, capability, command] = binary
+    ? ["_ДемоСчетНаОплатуПокупателю", "ПФ_DOC_СчетНаОплату_ru", "bin", "documentBinaryTemplateImport", "eska.explorer.replaceBinaryTemplate"]
+    : ["СогласиеНаОбработкуПерсональныхДанных", "ПредупреждениеОбУведомленииРКН_ru", "txt", "documentTextTemplateImport", "eska.explorer.replaceTextTemplate"];
   const objectId = `document:${object}/template:${name}`;
-  const relative = `Documents/${object}/Templates/${name}/Ext/Template.txt`;
+  const relative = `Documents/${object}/Templates/${name}/Ext/Template.${suffix}`;
   const ext = vscode.extensions.all.find(e => e.packageJSON.name === "eska-explorer");
   const explorer = await ext.activate();
   const openEntry = async () => {
@@ -26,13 +29,13 @@ exports.run = async () => {
   assert.equal(entry?.node.id.objectId, objectId);
   assert.match(explorer.getTreeItem(entry).contextValue, /TemplateContents$/);
   const state = explorer.connection.state;
-  const limits = state.documentTextTemplateImport;
+  const limits = state[capability];
   assert.equal(limits?.maxBytes, 4_194_304);
   const original = await snapshot(source);
   const donor = path.join(path.dirname(root), "document-text-donor.txt");
   const restoration = path.join(path.dirname(root), "document-text-original.txt");
   let selected = donor;
-  const replacement = Buffer.from("\uFEFFСтрока для проверки\r\nПрежняя кодировка");
+  const replacement = binary ? Buffer.from([0x50, 0x4B, 3, 4, 0, 0xff, 0x21]) : Buffer.from("\uFEFFСтрока для проверки\r\nПрежняя кодировка");
   await fs.writeFile(donor, replacement);
   await fs.writeFile(restoration, original[relative]);
   const editor = explorer.textTemplateEditor;
@@ -48,15 +51,15 @@ exports.run = async () => {
   editor.review.show = async (_title, detail) => {
     reviews++;
     assert.ok(detail.includes(relative));
+    if (binary) assert.match(detail, /not unpacked or executed|не распаковывается и не выполняется/);
     assert.deepEqual(await snapshot(source), expectedBefore);
     return reviews !== 1;
   };
-  const command = "eska.explorer.replaceTextTemplate";
   try {
-    state.documentTextTemplateImport = undefined;
+    state[capability] = undefined;
     await vscode.commands.executeCommand(command, entry);
     assert.equal(selects, 0);
-    state.documentTextTemplateImport = limits;
+    state[capability] = limits;
     await vscode.commands.executeCommand(command, entry);
     assert.deepEqual(await snapshot(source), original);
     await vscode.commands.executeCommand(command, entry);
@@ -75,11 +78,11 @@ exports.run = async () => {
     assert.deepEqual(errors, [], `Restore failed after ${reviews} reviews and ${selects} selections`);
     assert.deepEqual(await snapshot(source), original);
   } finally {
-    state.documentTextTemplateImport = limits;
+    state[capability] = limits;
     editor.api = api;
     editor.review.show = show;
   }
   assert.equal(reviews, 3);
   assert.equal(selects, 3);
-  await fs.writeFile(path.join(root, "host-result.json"), JSON.stringify({ passed: true, documentTextTemplate: "BSP 2.21 cancel/replace/restore", editor: vscode.version }));
+  await fs.writeFile(path.join(root, "host-result.json"), JSON.stringify({ passed: true, profile: "BSP 2.21 cancel/replace/restore", kind: binary ? "BinaryData" : "TextDocument", editor: vscode.version }));
 };
