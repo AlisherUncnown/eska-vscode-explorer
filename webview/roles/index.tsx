@@ -16,6 +16,7 @@ const permissions = [
   ["Edit", "Редактирование", "Edit"], ["InteractiveDelete", "Интер. удаление", "Interactive delete"],
 ] as const;
 const additionalPermissions = [
+  ["Use", "Использование", "Use"],
   ["InteractiveSetDeletionMark", "Интер. пометка удаления", "Interactive set deletion mark"],
   ["InteractiveClearDeletionMark", "Интер. снятие пометки удаления", "Interactive clear deletion mark"],
   ["InteractiveDeleteMarked", "Интер. удаление помеченных", "Interactive delete marked"],
@@ -52,6 +53,8 @@ const label = (name: string) => {
   return match ? t(match[1], match[2]) : name;
 };
 const caption = ({ id, name, kind }: Identity) => {
+  if (kind === "Report") return t("Отчёт.", "Report.") + name;
+  if (kind === "DataProcessor") return t("Обработка.", "Data processor.") + name;
   if (kind === "AccumulationRegister") return t("Регистр накопления.", "Accumulation register.") + name;
   if (kind === "InformationRegister") return t("Регистр сведений.", "Information register.") + name;
   if (id.startsWith("catalog:")) return t("Справочник.", "Catalog.") + name;

@@ -6,6 +6,7 @@ import type { MetadataTree, TreeEntry } from "./tree.js";
 
 type Language = "ru-RU" | "en-US";
 type Identity = { id: string; name: string; kind?: string | undefined; configuration?: true | undefined };
+const additionalObjectKinds = ["information-register", "accumulation-register", "report", "data-processor"];
 type Right = { objectId: string; roleId: string; name: string; enabled: boolean; editable: boolean; restricted: boolean; category?: string | undefined; caption?: Record<Language, string> | undefined };
 const hash = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
 export function roleRightsTarget(entry: TreeEntry, extensions = false): { roleId: string } | { objectId: string } | undefined {
@@ -14,7 +15,7 @@ export function roleRightsTarget(entry: TreeEntry, extensions = false): { roleId
   const id = entry.node.id.objectId;
   if (/^role:[^/]+$/.test(id)) return { roleId: id };
   if ((type === "extension" ? /^catalog:[^/]+$/ : /^(catalog|document):[^/]+$/).test(id)
-    || type === "configuration" && (entry.node.metadataKind === "information-register" || entry.node.metadataKind === "accumulation-register") && !id.includes("/")) return { objectId: id };
+    || type === "configuration" && additionalObjectKinds.includes(entry.node.metadataKind ?? "") && !id.includes("/")) return { objectId: id };
 }
 
 function identities(value: unknown): Identity[] {
