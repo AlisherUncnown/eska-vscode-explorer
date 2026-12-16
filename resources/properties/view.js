@@ -235,7 +235,7 @@ function propertyView(property, path, query) {
     title.append(document.createTextNode(" "), move);
   }
   head.append(title);
-  if (snapshot.sourceAvailable !== false) head.append(button);
+  if (snapshot.sourceAvailable !== false && Number.isSafeInteger(property.index)) head.append(button);
   card.append(head);
   if (editors.length && !directBoolean) {
     card.append(editorView(document, property, editors, snapshot, input => vscode.postMessage(input)));

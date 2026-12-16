@@ -12,6 +12,7 @@ import { presentedItems, referenceTargets } from "./property-presentation.js";
 import { revealHit } from "./search.js";
 import { metadataIcons } from "./icons.js";
 import { picturePreview, type PicturePreview } from "./picture.js";
+import { visiblePropertyRows, type VisibleProperty } from "./property-rows.js";
 import { nodeKey, type MetadataTree, type TreeEntry } from "./tree.js";
 
 const scopedReferenceReviews = {
@@ -43,7 +44,7 @@ interface ViewState {
   icons: Record<string, Record<string, string>>;
   picture: PicturePreview | { status: "loading" } | undefined;
   editing: EditingView;
-  properties: Pick<PropertyChoice, "index" | "label" | "key" | "caption" | "qualifiers" | "value" | "description" | "presentation">[];
+  properties: VisibleProperty[];
 }
 
 /** One editor tab belongs to one project-scoped metadata identity. */
@@ -752,8 +753,7 @@ class PropertyTab implements vscode.Disposable {
         pictureUnsupported: text("pictureUnsupported"), pictureInvalid: text("pictureInvalid"),
         pictureTooLarge: text("pictureTooLarge"), pictureUnavailable: text("pictureUnavailable"),
       },
-      properties: this.choices.map(({ index, label, key, caption, qualifiers, value, description, presentation }) =>
-        ({ index, label, key, ...(caption ? { caption } : {}), qualifiers, value, description, ...(presentation ? { presentation } : {}) })),
+      properties: visiblePropertyRows(this.choices, this.editor),
     };
   }
 
