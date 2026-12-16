@@ -32,7 +32,7 @@ const compare = (left: Address, right: Address) => left.row - right.row || left.
   || (left.language < right.language ? -1 : left.language === right.language ? 0 : 1);
 const formatAddress = (cell: Address) => `R${cell.row + 1}C${cell.column + 1} · ${cell.language}`;
 
-export function isDocumentSpreadsheetCellTarget(entry: TreeEntry): boolean {
+export function isDocumentTemplateTarget(entry: TreeEntry): boolean {
   return entry.node.metadataKind === "template" && entry.node.id.kind === "object"
     && /^document:[^/]+\/template:[^/]+$/.test(entry.node.id.objectId);
 }
@@ -64,7 +64,7 @@ export class SpreadsheetCellEditor {
   dispose(): void { this.stale(); }
 
   async run(tree: MetadataTree, entry: TreeEntry, current: () => boolean, locale: "ru-RU" | "en-US", listing = false): Promise<void> {
-    const nested = isDocumentSpreadsheetCellTarget(entry) || isReportSpreadsheetCellTarget(entry) || isDataProcessorSpreadsheetCellTarget(entry);
+    const nested = isDocumentTemplateTarget(entry) || isReportSpreadsheetCellTarget(entry) || isDataProcessorSpreadsheetCellTarget(entry);
     const external = isExternalTemplateTarget(entry);
     if (this.active || !this.api.workspace.isTrusted || (!external && entry.project.info.type !== "configuration")
       || (!nested && entry.node.metadataKind !== "common-template") || entry.node.id.kind !== "object") return;
@@ -148,7 +148,7 @@ export class SpreadsheetCellEditor {
         : reason === "unsupported_type" || reason === "unsupported_layout" || reason === "unsupported_version"
         ? external
           ? t("Нужен табличный макет внешнего объекта в XML 2.20, 2.21 или 2.22 с совпадающими дескрипторами.", "External spreadsheets require matching Designer XML 2.20, 2.21, or 2.22 descriptors.")
-          : t("Нужен табличный макет в XML 2.20 или 2.22 с совпадающими дескрипторами.", "Spreadsheets require matching Designer XML 2.20 or 2.22 descriptors.")
+          : t("Нужен табличный макет в поддерживаемой версии XML с совпадающими дескрипторами.", "Spreadsheets require a supported Designer XML version and matching descriptors.")
         : code === "spreadsheet_listing_stale"
         ? t("Макет изменился после загрузки списка. Открой список заново.", "The template changed after listing. Open the list again.")
         : code === "template_dirty"

@@ -6,12 +6,32 @@ export function wsImportLimits(response: unknown): WsImportLimits | undefined {
   return resourceLimits(response, "wsImport", 69);
 }
 
-export function pictureImportLimits(response: unknown): WsImportLimits | undefined {
-  return resourceLimits(response, "pictureImport", 70);
+export type PictureImportLimits = WsImportLimits & { extension?: true };
+
+export function pictureImportLimits(response: unknown): PictureImportLimits | undefined {
+  const limits = resourceLimits(response, "pictureImport", 70);
+  if (!limits) return undefined;
+  return resourceLimits(response, "pictureImport", 112) ? { ...limits, extension: true } : limits;
 }
 
 export function textTemplateImportLimits(response: unknown): WsImportLimits | undefined {
   return resourceLimits(response, "textTemplateImport", 71);
+}
+
+export function reportBinaryTemplateImportLimits(response: unknown): WsImportLimits | undefined {
+  return resourceLimits(response, "reportBinaryTemplateImport", 111);
+}
+
+export function reportTextTemplateImportLimits(response: unknown): WsImportLimits | undefined {
+  return resourceLimits(response, "reportTextTemplateImport", 110);
+}
+
+export function dataProcessorTextTemplateImportLimits(response: unknown): WsImportLimits | undefined {
+  return resourceLimits(response, "dataProcessorTextTemplateImport", 105);
+}
+
+export function documentTextTemplateImportLimits(response: unknown): WsImportLimits | undefined {
+  return resourceLimits(response, "documentTextTemplateImport", 102);
 }
 
 export function htmlTemplateImportLimits(response: unknown): WsImportLimits | undefined {
@@ -20,6 +40,18 @@ export function htmlTemplateImportLimits(response: unknown): WsImportLimits | un
 
 export function binaryTemplateImportLimits(response: unknown): WsImportLimits | undefined {
   return resourceLimits(response, "binaryTemplateImport", 74);
+}
+
+export function dataProcessorHtmlTemplateImportLimits(response: unknown): WsImportLimits | undefined {
+  return resourceLimits(response, "dataProcessorHtmlTemplateImport", 108);
+}
+
+export function dataProcessorBinaryTemplateImportLimits(response: unknown): WsImportLimits | undefined {
+  return resourceLimits(response, "dataProcessorBinaryTemplateImport", 107);
+}
+
+export function documentBinaryTemplateImportLimits(response: unknown): WsImportLimits | undefined {
+  return resourceLimits(response, "documentBinaryTemplateImport", 103);
 }
 
 export function spreadsheetTemplateImportLimits(response: unknown): WsImportLimits | undefined {

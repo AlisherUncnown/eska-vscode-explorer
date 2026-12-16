@@ -34,7 +34,7 @@ async function treeBytes(root, relative = "") {
 exports.run = async () => {
   const { root, source } = JSON.parse(process.env.ESKA_HOST_FIXTURE);
   const fixture = process.env.ESKA_HOST_PROCESSOR_AUTHORING;
-  assert.ok(fixture, "set ESKA_HOST_PROCESSOR_AUTHORING to the pinned Unica XML 2.22 fixture");
+  assert.ok(fixture, "set ESKA_HOST_PROCESSOR_AUTHORING to the pinned Unica XML fixture");
   const ownerId = "data-processor:Обработка";
   const ownerFolder = "DataProcessors/Обработка";
   const existing = ownerFolder + "/Templates/Макет/Ext/Template.xml";
@@ -42,15 +42,11 @@ exports.run = async () => {
   const newDescriptor = ownerFolder + "/Templates/НовыйМакет.xml";
   const extension = vscode.extensions.all.find(e => e.packageJSON.name === "eska-explorer");
   const explorer = await extension.activate();
-  await vscode.commands.executeCommand("eska.explorer.disconnect");
-  const configuration = await fs.readFile(path.join(fixture, "Configuration.xml"), "utf8");
-  const compact = configuration.replace(/<ChildObjects>[\s\S]*?<\/ChildObjects>/, "<ChildObjects><DataProcessor>Обработка</DataProcessor></ChildObjects>");
-  assert.notEqual(compact, configuration);
-  await fs.writeFile(path.join(source, "Configuration.xml"), compact);
-  await fs.cp(path.join(fixture, "DataProcessors"), path.join(source, "DataProcessors"), { recursive: true });
+  const profile = process.env.ESKA_HOST_SPREADSHEET_XML ?? "2.22";
+  const donor = process.env.ESKA_HOST_PROCESSOR_DONOR;
   const initial = await treeBytes(source);
   const selected = path.join(root, "donor.xml");
-  const candidate = Buffer.concat([initial[existing], Buffer.from("\n")]);
+  const candidate = donor ? await fs.readFile(donor) : Buffer.concat([initial[existing], Buffer.from("\n")]);
   await fs.writeFile(selected, candidate);
 
   await vscode.commands.executeCommand("eska.explorer.connect");
@@ -68,8 +64,9 @@ exports.run = async () => {
   const api = editor.api, review = editor.review.show;
   const errors = [];
   const requests = [];
-  const originalRequest = explorer.tree.request;
-  explorer.tree.request = async function (...args) {
+  const creationTree = explorer.tree;
+  const originalRequest = creationTree.request;
+  creationTree.request = async function (...args) {
     try { return await originalRequest.apply(this, args); }
     catch (error) {
       if (args[1].includes("SpreadsheetTemplate")) requests.push([args[1], error.code, error.domain, error.details]);
@@ -108,20 +105,55 @@ exports.run = async () => {
     created = await treeBytes(source);
     assert.deepEqual(created[added], candidate);
     const descriptor = created[newDescriptor].toString();
-    assert.match(descriptor, /version="2\.22"/);
+    assert.ok(descriptor.includes(`version="${profile}"`), descriptor);
     assert.match(descriptor, /<TemplateType>SpreadsheetDocument<\/TemplateType>/);
     const ownerXML = created[ownerFolder + ".xml"];
     const ownerAfter = ownerXML.toString().replace(/^[ \t]*<Template>НовыйМакет<\/Template>\r?\n/m, "");
     assert.equal(ownerAfter, initial[ownerFolder + ".xml"].toString());
     assert.deepEqual(created, { ...initial, [added]: candidate, [newDescriptor]: created[newDescriptor], [ownerFolder + ".xml"]: ownerXML });
 
+    await vscode.commands.executeCommand("eska.explorer.disconnect");
+    await vscode.commands.executeCommand("eska.explorer.connect");
     const sheet = await waitFor(() => find(explorer, ownerId + "/template:Макет"));
     await vscode.commands.executeCommand("eska.explorer.replaceSpreadsheetTemplate", sheet);
     assert.deepEqual(await treeBytes(source), created);
     await vscode.commands.executeCommand("eska.explorer.replaceSpreadsheetTemplate", sheet);
     assert.deepEqual(await treeBytes(source), { ...created, [existing]: candidate });
-  } finally { explorer.tree.request = originalRequest; state.dataProcessorSpreadsheetTemplateImport = limits; editor.api = api; editor.review.show = review; }
+  } finally { creationTree.request = originalRequest; state.dataProcessorSpreadsheetTemplateImport = limits; editor.api = api; editor.review.show = review; }
   assert.equal(reviews, 4);
   assert.deepEqual(errors, []);
-  await fs.writeFile(path.join(root, "host-result.json"), JSON.stringify({ passed: true, processorAuthoring: true, xmlProfile: "2.22", editor: vscode.version }));
+  if (donor) {
+    await vscode.commands.executeCommand("eska.explorer.disconnect");
+    await vscode.commands.executeCommand("eska.explorer.connect");
+    const sheet = await waitFor(() => find(explorer, ownerId + "/template:Макет"));
+    const cell = explorer.spreadsheetCellEditor, api = cell.api, review = cell.review.show;
+    const before = await treeBytes(source);
+    let reviewed = false;
+    cell.api = { workspace: vscode.workspace, Uri: vscode.Uri, window: {
+      showQuickPick: async choices => {
+        assert.ok(!choices.some(choice => choice.choice === "cell" && /R1C4|R4C3|R5C2/.test(choice.label)));
+        return choices.find(choice => choice.choice === "cell" && choice.label.includes("R11C1"));
+      },
+      showInputBox: async () => "Контроль & <проба>",
+      showInformationMessage: async () => {},
+      showErrorMessage: async message => errors.push(message),
+    } };
+    cell.review.show = async (_title, detail) => {
+      assert.match(detail, /R11C1 · ru[\s\S]*Примечание[\s\S]*Контроль & <проба>/);
+      assert.deepEqual(await treeBytes(source), before);
+      reviewed = true;
+      return true;
+    };
+    try {
+      await vscode.commands.executeCommand("eska.explorer.editSpreadsheetCell", sheet);
+      assert.deepEqual(errors, []);
+      assert.ok(reviewed, "cell edit reached review");
+      const updated = candidate.toString("utf8").replace(">Примечание<", ">Контроль &amp; &lt;проба&gt;<");
+      assert.notEqual(updated, candidate.toString("utf8"));
+      assert.deepEqual(await treeBytes(source), { ...before, [existing]: Buffer.from(updated) });
+    } finally { cell.api = api; cell.review.show = review; }
+  }
+  await fs.writeFile(path.join(root, "host-result.json"), JSON.stringify({
+    passed: true, processorAuthoring: true, processorCell: !!donor, xmlProfile: profile, editor: vscode.version,
+  }));
 };

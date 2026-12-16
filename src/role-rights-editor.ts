@@ -8,11 +8,12 @@ type Language = "ru-RU" | "en-US";
 type Identity = { id: string; name: string };
 type Right = { objectId: string; roleId: string; name: string; enabled: boolean; editable: boolean; restricted: boolean };
 const hash = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
-export function roleRightsTarget(entry: TreeEntry): { roleId: string } | { objectId: string } | undefined {
-  if (entry.project.info.type !== "configuration" || entry.node.id.kind !== "object") return;
+export function roleRightsTarget(entry: TreeEntry, extensions = false): { roleId: string } | { objectId: string } | undefined {
+  const type = entry.project.info.type;
+  if ((type !== "configuration" && !(extensions && type === "extension")) || entry.node.id.kind !== "object") return;
   const id = entry.node.id.objectId;
   if (/^role:[^/]+$/.test(id)) return { roleId: id };
-  if (/^(catalog|document):[^/]+$/.test(id)) return { objectId: id };
+  if ((type === "extension" ? /^catalog:[^/]+$/ : /^(catalog|document):[^/]+$/).test(id)) return { objectId: id };
 }
 
 function identities(value: unknown): Identity[] {
@@ -70,8 +71,8 @@ export class RoleRightsEditor {
   stale(): void { for (const view of this.views.values()) view.panel.dispose(); this.views.clear(); }
   dispose(): void { this.disposed = true; this.stale(); }
 
-  async run(tree: MetadataTree, entry: TreeEntry, current: () => boolean, language: Language): Promise<void> {
-    const target = roleRightsTarget(entry);
+  async run(tree: MetadataTree, entry: TreeEntry, current: () => boolean, language: Language, extensions = false): Promise<void> {
+    const target = roleRightsTarget(entry, extensions);
     if (!target || this.disposed || !this.api.workspace.isTrusted) return;
     let view = this.views.get(entry.project);
     if (view && !this.valid(view)) { view.panel.dispose(); view = undefined; }

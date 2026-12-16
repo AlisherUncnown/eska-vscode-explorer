@@ -42,6 +42,60 @@ try {
   const fixture = await createTreeProject(join(root, "project"), ["language-reference-host.cjs", "language-library-host.cjs", "language-add-host.cjs"].includes(basename(suite)) ? "processing" : process.env.ESKA_HOST_PROJECT_TYPE ?? "configuration");
   if (basename(suite) === "scm-history-host.cjs") await (await import(pathToFileURL(suite).href)).prepare(fixture);
   // Auto-activation can open metadata before the suite starts; publish this fixture first.
+  const commonTemplateFixture = {
+    "common-binary-profiles-host.cjs": "ESKA_HOST_COMMON_BINARY",
+    "common-text-profile-host.cjs": "ESKA_HOST_COMMON_TEXT",
+  }[basename(suite)];
+  if (commonTemplateFixture) {
+    const source = process.env[commonTemplateFixture];
+    if (!source || !isAbsolute(source)) throw new Error(`Set ${commonTemplateFixture} to an absolute pinned configuration fixture.`);
+    await rm(fixture.source, { recursive: true });
+    await cp(join(source, "src"), fixture.source, { recursive: true });
+    await cp(join(source, "eska.toml"), join(fixture.root, "eska.toml"));
+    fixture.profile = JSON.parse(await readFile(join(source, "manifest.json"), "utf8")).format;
+    if (commonTemplateFixture === "ESKA_HOST_COMMON_TEXT") {
+      const donor = process.env.ESKA_HOST_COMMON_TEXT_DONOR;
+      if (!donor || !isAbsolute(donor)) throw new Error("Set ESKA_HOST_COMMON_TEXT_DONOR to an absolute TextDocument payload.");
+      fixture.textDonor = join(root, "donor.txt");
+      await cp(donor, fixture.textDonor);
+    }
+  }
+  const nestedTemplateFixture = {
+    "extension-own-form-module-host.cjs": process.env.ESKA_HOST_EXTENSION_COMMON,
+    "extension-own-common-form-module-host.cjs": process.env.ESKA_HOST_EXTENSION_COMMON,
+    "extension-own-role-rights-host.cjs": process.env.ESKA_HOST_EXTENSION_COMMON,
+    "extension-own-picture-host.cjs": process.env.ESKA_HOST_EXTENSION_COMMON,
+    "extension-own-picture-png-host.cjs": process.env.ESKA_HOST_EXTENSION_COMMON,
+    "extension-own-catalog-modules-host.cjs": process.env.ESKA_HOST_EXTENSION_COMMON,
+    "extension-own-common-host.cjs": process.env.ESKA_HOST_EXTENSION_COMMON,
+    "queue-qualifiers-host.cjs": process.env.ESKA_HOST_QUEUE_QUALIFIERS,
+    "data-processor-html-host.cjs": process.env.ESKA_HOST_PROCESSOR_HTML,
+    "data-processor-html-create-host.cjs": process.env.ESKA_HOST_PROCESSOR_HTML,
+    "document-spreadsheet-cell-host.cjs": process.env.ESKA_HOST_REPORT_SPREADSHEET,
+    "data-processor-spreadsheet-authoring-host.cjs": process.env.ESKA_HOST_PROCESSOR_AUTHORING,
+    "common-document-spreadsheet-profile-host.cjs": process.env.ESKA_HOST_COMMON_DOCUMENT_SPREADSHEET,
+    "document-template-resource-host.cjs": process.env.ESKA_HOST_DOCUMENT_BINARY_TEMPLATE ?? process.env.ESKA_HOST_DOCUMENT_TEXT_TEMPLATE ?? process.env.ESKA_HOST_PROCESSOR_TEXT_TEMPLATE,
+    "document-template-create-host.cjs": process.env.ESKA_HOST_DOCUMENT_CREATE,
+  }[basename(suite)];
+  if (nestedTemplateFixture) {
+    const source = nestedTemplateFixture;
+    if (!isAbsolute(source)) throw new Error("Set an absolute path to the spreadsheet fixture.");
+    await rm(fixture.source, { recursive: true });
+    await cp(source, fixture.source, { recursive: true, filter: path => !["upstream-blobs.json", "ConfigDumpInfo.xml"].includes(basename(path)) });
+    if (basename(suite) === "common-document-spreadsheet-profile-host.cjs") {
+      // Only two owners are downloaded; remove references to objects absent from the host fixture.
+      // The separate CLI acceptance uses the original Configuration.xml.
+      const configuration = join(fixture.source, "Configuration.xml");
+      const original = await readFile(configuration, "utf8");
+      const compact = original.replace(/<ChildObjects>[\s\S]*?<\/ChildObjects>/, block => {
+        const owners = block.match(/<(?:CommonTemplate|Document)>(?:ОписаниеИзмененийСистемы|_ДемоСчетНаОплатуПокупателю)<\/(?:CommonTemplate|Document)>/g);
+        if (owners?.length !== 2) throw new Error("Missing registered fixture owners.");
+        return "<ChildObjects>" + owners.join("") + "</ChildObjects>";
+      });
+      if (compact === original) throw new Error("Expected a complete source registration list.");
+      await writeFile(configuration, compact);
+    }
+  }
   if (basename(suite) === "role-rights-host.cjs") {
     fixture.roleRights = await (await import("./role-rights-fixture.cjs")).prepare(fixture);
   }

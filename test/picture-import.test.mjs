@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PictureImportEditor } from '../out/picture-import.js';
+import { PictureImportEditor, pictureImportTarget } from '../out/picture-import.js';
 import { pictureImportLimits } from '../out/ws-import-protocol.js';
 import { Connection } from '../out/connection.js';
 import { MetadataTree } from '../out/tree.js';
@@ -75,6 +75,8 @@ test('PNG replacement only appears on a compatible backend', () => {
   const hello = minor => ({apiVersion:{major:1,minor},capabilities:{pictureImport:{maxBytes:4_194_304,chunkBytes:131_072}}});
   assert.equal(pictureImportLimits(hello(69)), undefined);
   assert.deepEqual(pictureImportLimits(hello(70)), {maxBytes:4_194_304,chunkBytes:131_072});
+  assert.deepEqual(pictureImportLimits(hello(111)), {maxBytes:4_194_304,chunkBytes:131_072});
+  assert.deepEqual(pictureImportLimits(hello(112)), {maxBytes:4_194_304,chunkBytes:131_072,extension:true});
 });
 
 for (const options of [{}, { cancel: true }, { replaceFile: true }, { dirty: true }]) {
@@ -98,6 +100,19 @@ for (const options of [{}, { cancel: true }, { replaceFile: true }, { dirty: tru
     }
   });
 }
+
+test('PNG menu and command share the project and object gate', () => {
+  const entry = (type, kind = "object", metadataKind = "common-picture") =>
+    ({project:{info:{type}},node:{id:{kind},metadataKind}});
+  const legacy = {maxBytes:4_194_304,chunkBytes:131_072};
+  const current = {...legacy,extension:true};
+  assert.equal(pictureImportTarget(entry("configuration"),legacy),true);
+  assert.equal(pictureImportTarget(entry("extension"),legacy),false);
+  assert.equal(pictureImportTarget(entry("extension"),current),true);
+  assert.equal(pictureImportTarget(entry("processing"),current),false);
+  assert.equal(pictureImportTarget(entry("extension","collection"),current),false);
+  assert.equal(pictureImportTarget(entry("extension","object","catalog"),current),false);
+});
 
 const executable = process.env.ESKA_TEST_BINARY;
 test('Explorer and real Rust add then replace PNG while retaining owner and wrapper bytes', {skip:!executable}, async t => {
