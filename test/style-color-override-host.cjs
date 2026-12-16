@@ -153,15 +153,22 @@ exports.run = async () => {
     await ui.evaluate('document.getElementById("style-hex").select()');
     await workbench.typeText("#1379CA");
     await until(async () => await paletteValue() === "#1379CA", "exact RGB entered via HEX");
-    assert.equal(await readText(".comparison .sample:first-child .muted"), t("Текущий цвет", "Current color"));
+    assert.equal(await readText("#style-color-change"), t("Текущий цвет #FF00FF; новый цвет #1379CA", "Current color #FF00FF; new color #1379CA"));
     assert.deepEqual(await ui.evaluate('Array.from(document.querySelectorAll(".rgb-inputs input")).map(input => [input.getAttribute("aria-label"),input.parentElement.title])'),
       t(["Красный", "Зелёный", "Синий"], ["Red", "Green", "Blue"]).map(label => [label, label]));
     assert.deepEqual(await ui.evaluate(`(() => {
       const boxes = Array.from(document.querySelectorAll(".rgb-inputs input")).map(input => input.getBoundingClientRect());
-      const samples = Array.from(document.querySelectorAll(".comparison .sample")).map(sample => sample.getBoundingClientRect());
+      const row = document.querySelector(".expanded-row"), button = row.querySelector(".row-button");
+      const form = row.querySelector("form"), draft = button.querySelector(".row-draft");
       return [Math.max(...boxes.map(box => box.width)) - Math.min(...boxes.map(box => box.width)) < 1,
-        Math.abs(samples[0].width - samples[1].width) < 1, samples[0].top === samples[1].top];
-    })()`), [true, true, true], "uniform RGB fields and aligned current/new comparison");
+        button.getAttribute("aria-expanded") === "true" && button.getAttribute("aria-controls") === form.id,
+        !button.contains(form) && draft.querySelector("code").textContent === "#1379CA" && !form.querySelector(".comparison"),
+        [".row-kind", ".row-swatch", ".row-hex", ".row-lock"].every(selector =>
+          button.querySelector(selector).getBoundingClientRect().x ===
+          row.parentElement.querySelector("li:not(.expanded-row) .row-button " + selector).getBoundingClientRect().x),
+        innerWidth >= document.documentElement.scrollWidth,
+        row.getBoundingClientRect().right - form.getBoundingClientRect().right < 2];
+    })()`), [true, true, true, true, true, true], "expanded row keeps aligned columns and right-aligned picker");
     assert.deepEqual(await ui.evaluate('Array.from(document.querySelectorAll(".rgb-inputs input")).map(input=>input.value)'), ["19", "121", "202"]);
     await ui.evaluate('document.querySelector(".rgb-inputs input").focus(); document.querySelector(".rgb-inputs input").select()');
     await workbench.typeText("256");
@@ -179,7 +186,7 @@ exports.run = async () => {
     const alternateLanguage = ru ? "en-US" : "ru-RU";
     await treeLanguage.update("treeLanguage", alternateLanguage, localeConfig);
     await until(async () => await ui.evaluate("document.documentElement.lang") === alternateLanguage, "open picker relabelled");
-    assert.equal(await readText(".comparison .sample:first-child .muted"), t("Current color", "Текущий цвет"));
+    assert.equal(await readText("#style-color-change"), t("Current color #FF00FF; new color #1379CA", "Текущий цвет #FF00FF; новый цвет #1379CA"));
     const alternateName = localized ? t("Report style", "Стиль отчёта") : "F_ReportStyle";
     assert.equal(await readText(".style-pane h1"), alternateName);
     await until(() => vscode.window.tabGroups.activeTabGroup.activeTab?.label === alternateName + " · " + t("Style", "Стиль"), "live localized tab");

@@ -117,6 +117,7 @@ function App() {
   function choose(row: StyleRow) {
     if (locked() || changed()) return;
     select(row.name);
+    if (active()?.name === row.name) { edit(null); return; }
     if (!row.writable || !row.itemId || !row.value) { edit(null); return; }
     edit({ itemId: row.itemId, value: row.value, reset: state().reset, hsv: rgbToHsv(parseHex(row.value) ?? [0, 0, 0]) });
     requestAnimationFrame(() => { const input = document.querySelector<HTMLInputElement>("#style-hex"); input?.focus(); input?.select(); });
@@ -131,10 +132,13 @@ function App() {
       <section class="elements" aria-labelledby="style-elements">
         <h2 id="style-elements" class="section-title">{t("Переопределения", "Overrides")} <span>{state().rows.length}</span></h2>
         <ul class="row-list"><For each={state().rows}>{row =>
-          <li>
+          <li class={active()?.name === row.name ? "expanded-row" : undefined}>
             <button type="button" class={row.writable ? "row-button row-action" : "row-button"}
               data-row={row.name} title={row.name}
-              aria-pressed={selection()?.name === row.name ? "true" : "false"}
+              aria-pressed={!row.writable ? selection()?.name === row.name ? "true" : "false" : undefined}
+              aria-expanded={row.writable ? active()?.name === row.name ? "true" : "false" : undefined}
+              aria-controls={active()?.name === row.name ? "style-picker" : undefined}
+              aria-describedby={active()?.name === row.name ? "style-color-change" : undefined}
               aria-disabled={locked() || changed() ? "true" : "false"}
               aria-label={row.writable ? `${t("Изменить цвет", "Edit color")}: ${row.name}` : `${row.name}, ${kindLabel(row.kind)}, ${t("Только просмотр", "Read-only")}`}
               onClick={() => choose(row)}>
@@ -143,6 +147,14 @@ function App() {
               <span class="row-swatch" aria-hidden="true"><Swatch value={row.value}/></span>
               <code class="row-hex" aria-hidden={row.value ? undefined : "true"}>{row.value}</code>
               <span class="row-lock" aria-hidden="true"><Show when={!row.writable}><LockIcon/></Show></span>
+              <Show when={active()?.name === row.name}>
+                <span class="row-draft" title={t("Новый цвет", "New color")} aria-hidden="true">
+                  <span class="draft-arrow">→</span><Swatch value={invalid() ? null : value()}/><code>{invalid() ? "—" : value()}</code>
+                </span>
+                <span class="sr-only" id="style-color-change">
+                  {t(`Текущий цвет ${row.value}; новый цвет ${invalid() ? "не задан" : value()}`, `Current color ${row.value}; new color ${invalid() ? "not set" : value()}`)}
+                </span>
+              </Show>
             </button>
             <Show when={selection()?.name === row.name && !row.writable}>
               <section class="inspector readonly-info">
@@ -152,7 +164,7 @@ function App() {
               </section>
             </Show>
             <Show when={active()?.name === row.name}>
-              <form class="draft" aria-label={t("Палитра цвета", "Color picker")} onSubmit={event => {
+              <form id="style-picker" class="draft" aria-label={t("Палитра цвета", "Color picker")} onSubmit={event => {
                 event.preventDefault();
                 if (locked() || invalid() || !changed() || !row.itemId) return;
                 send("commit", { itemId: row.itemId, value: value() });
@@ -163,10 +175,6 @@ function App() {
                   hue: t("Цветовой тон", "Hue"),
                 }}/>
                 <div class="picker-inputs">
-                  <div class="comparison">
-                    <div class="sample"><span class="muted">{t("Текущий цвет", "Current color")}</span><div><Swatch value={row.value}/><code>{row.value}</code></div></div>
-                    <div class="sample"><span class="muted">{t("Новый цвет", "New color")}</span><div><Swatch value={toHex(hsvToRgb(hsv()))}/><code>{invalid() ? "—" : value()}</code></div></div>
-                  </div>
                   <div class="picker-fields">
                     <label class="picker-caption" for="style-hex">HEX</label>
                     <input id="style-hex" type="text" spellcheck={false} aria-invalid={invalidHex() ? "true" : "false"} maxlength={7} value={value()}
