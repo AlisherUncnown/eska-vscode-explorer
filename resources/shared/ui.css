@@ -87,3 +87,32 @@ body.vscode-dark, body.vscode-high-contrast { color-scheme: dark; }
 .eska-tree-item { border-color: transparent; background: transparent; color: inherit; text-align: start; }
 .eska-tree-item[aria-selected=true] { color: var(--vscode-list-activeSelectionForeground); background: var(--vscode-list-activeSelectionBackground); }
 .eska-tree-item:hover:not(:disabled):not([aria-selected=true]) { background: var(--vscode-list-hoverBackground); }
+
+.property-context-menu {
+  position: fixed;
+  z-index: 4;
+  min-width: min(154px, calc(100vw - 8px));
+  max-width: calc(100vw - 8px);
+  padding: 3px;
+  border: 1px solid var(--vscode-menu-border, var(--vscode-editorWidget-border, transparent));
+  border-radius: 4px;
+  background: var(--vscode-menu-background, var(--vscode-editorWidget-background));
+  color: var(--vscode-menu-foreground, var(--vscode-foreground));
+  box-shadow: 0 2px 8px var(--vscode-widget-shadow);
+}
+.property-context-menu [role="menuitem"] {
+  display: block;
+  width: 100%;
+  padding: 4px 10px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.property-context-menu [role="menuitem"]:is(:focus, :hover) {
+  border-color: var(--vscode-menu-selectionBorder, transparent);
+  background: var(--vscode-menu-selectionBackground, var(--vscode-list-activeSelectionBackground));
+  color: var(--vscode-menu-selectionForeground, var(--vscode-list-activeSelectionForeground));
+}

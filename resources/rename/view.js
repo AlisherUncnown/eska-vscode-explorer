@@ -1,6 +1,9 @@
+import { propertyContextMenu } from "../../out/properties-context-menu.js";
+
 const api = acquireVsCodeApi();
 let plan, stale = false;
 const get = id => document.getElementById(id);
+const sourceMenu = propertyContextMenu(get("files"));
 /** Workspace data only reaches text nodes; no source snippet is interpreted as HTML. */
 function text(tag, value, className = "") {
   const node = document.createElement(tag); node.textContent = value; node.className = className; return node;
@@ -13,6 +16,7 @@ get("cancel").addEventListener("click", () => api.postMessage({ type: "cancel" }
 window.addEventListener("message", event => {
   if (event.data.type === "error") { get("notice").textContent = event.data.text; stale = true; update(); return; }
   if (event.data.type !== "plan") return;
+  sourceMenu.dismiss();
   const labels = event.data.labels; plan = event.data.plan;
   get("title").textContent = `${plan.oldName} → ${plan.newName}`;
   const changes = plan.files.reduce((count, file) => count + file.replacements.length, 0);
@@ -43,9 +47,16 @@ window.addEventListener("message", event => {
         const row = text("div", "", "change");
         row.append(text("pre", isUncertain ? item.text : item.before, isUncertain ? "uncertain" : "before"));
         if (!isUncertain) row.append(text("pre", item.after, "after"));
-        const button = text("button", labels.renameOpenLocation, "eska-link-button"); button.type = "button";
-        button.addEventListener("click", () => api.postMessage({ type: "open", file: fileIndex, index, uncertain: isUncertain }));
-        row.append(button); section.append(row);
+        const open = type => api.postMessage({ type, file: fileIndex, index, uncertain: isUncertain });
+        if (file.xml) {
+          sourceMenu.bind(row, { label: labels.openXml, open: () => open("openXml") });
+          row.setAttribute("aria-keyshortcuts", "Shift+F10 ContextMenu");
+        } else {
+          const button = text("button", labels.renameOpenLocation, "eska-link-button"); button.type = "button";
+          button.addEventListener("click", () => open("open"));
+          row.append(button);
+        }
+        section.append(row);
       });
     }
     };

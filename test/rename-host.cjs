@@ -7,14 +7,9 @@ const { frame, until } = require('./webview-host.cjs');
 /** Exercise input, review, navigation, confirmed publication and identity-preserving undo in VSCodium. */
 exports.run = async function () {
   const fixture = JSON.parse(process.env.ESKA_HOST_FIXTURE);
-  await fs.rm(path.join(fixture.source, 'Catalogs/Товары/Ext/ManagerModule.bin'));
-  await fs.mkdir(path.join(fixture.source, 'Ext'), { recursive: true });
-  await fs.writeFile(path.join(fixture.source, 'Ext/ParentConfigurations.bin'), '{6,0,0,0,0,0}');
   const codePath = path.join(fixture.source, 'Ext/SessionModule.bsl');
-  const code = '\ufeffA = Catalogs.Товары;\r\nB = "Товары";\r\n';
-  await fs.writeFile(codePath, code);
+  const code = await fs.readFile(codePath, 'utf8');
   const original = await fs.readFile(fixture.descriptor, 'utf8');
-  await vscode.workspace.getConfiguration('eska.explorer').update('executable', process.env.ESKA_TEST_BINARY, vscode.ConfigurationTarget.Workspace);
   const extension = vscode.extensions.all.find(item => item.packageJSON.name === 'eska-explorer');
   const explorer = await extension.activate();
   await vscode.commands.executeCommand('eska.explorer.connect');
@@ -58,6 +53,28 @@ exports.run = async function () {
       assert.equal(await preview.evaluate("document.getElementById('apply').disabled"), true);
       assert.match(await preview.evaluate("document.getElementById('summary').textContent"), /(?:Confirmed replacements|Подтверждённых замен): 3.*(?:Moves|Перемещений): 2.*(?:review|проверки): 1/);
       assert.equal(await preview.evaluate("document.documentElement.scrollWidth > innerWidth"), false);
+      const xml = ".change[data-property-context]";
+      const menu = '#property-source-menu [role="menuitem"]';
+      const sourceFile = await preview.evaluate("document.querySelector('.change[data-property-context]').closest('details').querySelector('summary').textContent.split(' · ')[0]");
+      const expectedXml = path.join(fixture.source, sourceFile);
+      const xmlVisible = () => vscode.window.visibleTextEditors.some(editor => editor.document.uri.fsPath === expectedXml);
+      assert.equal(await preview.evaluate("document.querySelector('.change[data-property-context] button')"), null);
+      await preview.pointer(xml, true);
+      assert.equal(xmlVisible(), false, "clicking the review row does not open XML");
+      await preview.screenshot('rename-xml-review.png');
+      await preview.pointer(xml, "right");
+      await until(() => preview.evaluate("document.querySelector('#property-source-menu button')?.textContent === " +
+        JSON.stringify(vscode.env.language.startsWith("ru") ? "Открыть XML" : "Open XML")), "right click offers explicit XML");
+      assert.equal(await preview.evaluate("document.activeElement?.getAttribute('role')"), "menuitem");
+      await preview.screenshot('rename-xml-context.png');
+      await preview.key("Escape", "Escape", 27);
+      await until(() => preview.evaluate("!document.querySelector('#property-source-menu') && document.activeElement?.matches('.change[data-property-context]')"),
+        "Escape returns focus to the same review row");
+      await preview.key("F10", "F10", 121, 8);
+      await until(() => preview.evaluate("document.activeElement?.getAttribute('role') === 'menuitem'"), "Shift+F10 opens the same XML action");
+      await preview.pointer(menu, true);
+      await until(() => vscode.window.activeTextEditor?.document.uri.fsPath === expectedXml &&
+        vscode.window.activeTextEditor.document.getText(vscode.window.activeTextEditor.selection).includes('Товары'), "checked XML source and exact selection");
       await preview.evaluate("document.querySelector('.uncertain').parentElement.querySelector('button').click()");
       await until(() => vscode.window.activeTextEditor?.document.uri.fsPath === codePath
         && vscode.window.activeTextEditor.document.getText(vscode.window.activeTextEditor.selection).includes('Товары'), 'uncertain source navigation and selection');

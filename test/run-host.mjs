@@ -102,6 +102,13 @@ try {
   if (basename(suite) === "role-rights-host.cjs") {
     fixture.roleRights = await (await import("./role-rights-fixture.cjs")).prepare(fixture);
   }
+  if (basename(suite) === "rename-host.cjs") {
+    // The watcher must start with the complete rename source, not a partially updated project.
+    await rm(join(fixture.source, "Catalogs/Товары/Ext/ManagerModule.bin"));
+    await mkdir(join(fixture.source, "Ext"), { recursive: true });
+    await writeFile(join(fixture.source, "Ext/ParentConfigurations.bin"), "{6,0,0,0,0,0}");
+    await writeFile(join(fixture.source, "Ext/SessionModule.bsl"), '\ufeffA = Catalogs.Товары;\r\nB = "Товары";\r\n');
+  }
   if (basename(suite) === "module-tab-labels-host.cjs") {
     fixture.documentModules = await addDocumentModules(fixture);
     await addCommonModules(fixture);
