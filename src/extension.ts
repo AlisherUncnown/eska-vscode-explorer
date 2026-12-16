@@ -359,8 +359,8 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
     this.disposables.push(vscode.commands.registerCommand("eska.explorer.roleRights", (selected?: Element) => {
       const tree = this.tree, state = this.connection.state, entry = selected ?? this.view.selection[0];
       if (!tree || state.kind !== "ready" || !state.roleRightsEditor || !entry || !("node" in entry)
-        || !roleRightsTarget(entry) || !tree.projects.includes(entry.project)) return;
-      return this.roleRightsEditor.run(tree, entry, () => this.tree === tree && !this.disposed, this.treeLanguage);
+        || !roleRightsTarget(entry, state.extensionRoleRights) || !tree.projects.includes(entry.project)) return;
+      return this.roleRightsEditor.run(tree, entry, () => this.tree === tree && !this.disposed, this.treeLanguage, state.extensionRoleRights);
     }));
     this.disposables.push(vscode.commands.registerCommand("eska.explorer.editSpreadsheetCell", (selected?: Element) => {
       const tree = this.tree, state = this.connection.state, entry = selected ?? this.view.selection[0];
@@ -908,7 +908,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
     }
     if (this.canChooseTemplateContents(entry)) item.contextValue += "TemplateContents";
     const rightsTarget = this.connection.state.kind === "ready" && this.connection.state.roleRightsEditor
-      ? roleRightsTarget(entry) : undefined;
+      ? roleRightsTarget(entry, this.connection.state.extensionRoleRights) : undefined;
     if (rightsTarget) item.contextValue += "RoleRights";
     item.accessibilityInformation = { label: support ? `${label}. ${this.support.explanation(entry)}` : label };
     item.iconPath = node.state === "error" ? new vscode.ThemeIcon("warning") : this.metadataIcon(entry);
