@@ -67,7 +67,10 @@ exports.run = async function () {
     };
     const preview = await openPreview();
     if (process.env.ESKA_RENAME_CANCEL_ONLY === '1') {
-      try { await preview.pointer('#cancel', true); } finally { releaseCaptions(); preview.close(); }
+      try {
+        await preview.evaluate("document.getElementById('cancel').focus()");
+        await preview.key(' ', 'Space', 32);
+      } finally { releaseCaptions(); preview.close(); }
       await until(() => !tab.state.editing.busy, 'cancel leaves the primary properties tab ready');
       assert.equal(await fs.readFile(fixture.descriptor, 'utf8'), original);
       assert.equal(await fs.readFile(codePath, 'utf8'), code);
@@ -97,9 +100,18 @@ exports.run = async function () {
         workbench = await connectWorkbench(until);
         await workbench.viewport(760, 600);
         await until(() => preview.evaluate("document.body.classList.contains('vscode-high-contrast') && innerWidth <= 540"), 'narrow, high-contrast editor');
-        await preview.evaluate('document.scrollingElement.scrollTop = document.scrollingElement.scrollHeight');
-        assert.ok(await preview.evaluate("document.getElementById('apply').getBoundingClientRect().bottom < innerHeight"), 'Apply remains visible during scroll');
-        await preview.evaluate('document.scrollingElement.scrollTop = 0');
+        const position = await preview.evaluate(`(() => {
+          const content = document.querySelector('main'), footer = document.querySelector('footer');
+          const initial = footer.getBoundingClientRect().top;
+          content.scrollTop = content.scrollHeight;
+          const result = { initial, after: footer.getBoundingClientRect().top, scrolled: content.scrollTop,
+            last: document.querySelector('.change.manual').getBoundingClientRect().bottom,
+            buttonBottom: document.getElementById('apply').getBoundingClientRect().bottom, viewport: innerHeight };
+          content.scrollTop = 0;
+          return result;
+        })()`);
+        assert.ok(position.scrolled > 0 && position.initial === position.after, 'footer stays still while content really scrolls');
+        assert.ok(position.last <= position.after && position.buttonBottom <= position.viewport, 'footer does not obscure the last row');
       }
       assert.match(await preview.evaluate("document.getElementById('summary').textContent"), /(?:Confirmed replacements|Подтверждённых замен): 3.*(?:Moves|Перемещений): 2.*(?:review|проверки): 1/);
       assert.equal(await preview.evaluate("document.documentElement.scrollWidth > innerWidth"), false);
@@ -114,6 +126,8 @@ exports.run = async function () {
       assert.equal(await preview.evaluate("document.querySelector('.change[data-property-context] button')"), null);
       await preview.pointer(xml, true);
       assert.equal(xmlVisible(), false, "clicking the review row does not open XML");
+      await vscode.commands.executeCommand('notifications.clearAll');
+      await until(async () => !(await preview.workbench("!!document.querySelector('.notifications-toasts .notification-toast-container')")), 'notifications clear before evidence');
       await preview.screenshot('rename-polished.png');
       await preview.pointer(xml, "right");
       await until(() => preview.evaluate("document.querySelector('#property-source-menu button')?.textContent === " +
@@ -132,7 +146,15 @@ exports.run = async function () {
       await until(() => vscode.window.activeTextEditor?.document.uri.fsPath === codePath
         && vscode.window.activeTextEditor.document.getText(vscode.window.activeTextEditor.selection).includes('Товары'), 'uncertain source navigation and selection');
       await preview.screenshot('rename-review.png');
-      await preview.evaluate("document.getElementById('reviewed').click();document.getElementById('apply').click()");
+      await preview.pointer('#reviewed', true);
+      await preview.evaluate("[...document.querySelectorAll('.change button')].at(-1).focus()");
+      await preview.key('Tab', 'Tab', 9);
+      assert.equal(await preview.evaluate("document.activeElement?.id"), 'apply');
+      await preview.key('Tab', 'Tab', 9);
+      assert.equal(await preview.evaluate("document.activeElement?.id"), 'cancel');
+      await preview.key('Tab', 'Tab', 9, 8);
+      assert.ok(await preview.evaluate("document.activeElement?.id === 'apply' && document.activeElement.matches(':focus-visible')"));
+      await preview.key(' ', 'Space', 32);
     } finally { releaseCaptions(); preview.close(); }
     const renamedFile = path.join(fixture.source, 'Catalogs/Материалы.xml');
     await until(async () => !tab.state.editing.busy && (await fs.readFile(renamedFile, 'utf8').catch(() => '')) === original.replace('<Name>Товары</Name>', '<Name>Материалы</Name>'), 'rename autosave');

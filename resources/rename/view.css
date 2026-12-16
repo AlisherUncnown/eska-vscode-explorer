@@ -1,13 +1,13 @@
-main { max-width: 860px; margin: auto; padding: 0 24px 24px; }
+body { display: grid; height: 100vh; grid-template-rows: minmax(0, 1fr) auto; }
+main, footer { padding-inline: max(24px, (100% - 812px) / 2); }
+main { overflow: auto; padding-bottom: 24px; }
 .review-header { position: sticky; inset-block-start: 0; z-index: 1; background: var(--vscode-editor-background); border-bottom: 1px solid var(--eska-border); padding: 16px 0 12px; }
-.heading { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 16px; }
-.identity { min-width: 0; flex: 1 1 260px; }
 .kicker, #summary, .direction, .old-name, .file-count { color: var(--vscode-descriptionForeground); }
 .kicker, #summary, .file-count { font-size: 12px; }
 h1 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: 20px; font-weight: 600; margin: 4px 0; overflow-wrap: anywhere; }
 h2 { font-size: 13px; font-weight: 600; margin: 0 0 6px; }
 p { margin: 0; }
-.actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; padding-block: 8px; border-top: 1px solid var(--eska-border); }
 .actions button { min-height: 28px; }
 #review:not([hidden]) { display: flex; gap: 8px; align-items: center; margin-top: 10px; padding-inline-start: 8px; border-inline-start: 2px solid var(--vscode-editorWarning-foreground); }
 #notice:not(:empty) { color: var(--vscode-errorForeground); margin-top: 8px; }
@@ -30,7 +30,7 @@ pre { margin: 0; padding: 4px 7px; white-space: pre-wrap; overflow-wrap: anywher
 .after { background: var(--vscode-diffEditor-insertedTextBackground); }
 .uncertain { border-inline-start: 2px solid var(--vscode-editorWarning-foreground); }
 @media (max-width: 540px) {
-  main { padding-inline: 12px; }
+  main, footer { padding-inline: 12px; }
   .change { grid-template-columns: minmax(0, 1fr) max-content minmax(0, 1fr); padding-inline-start: 8px; }
   .change:not(.manual) > button { grid-column: 1 / -1; justify-self: start; }
   .manual-title { margin-inline-start: 8px; }
