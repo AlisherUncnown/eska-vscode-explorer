@@ -1534,7 +1534,10 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
         return target;
       } catch (error) {
         current();
-        if (attempt >= 2 || !(error instanceof ExplorerError) || error.code !== "sourceChanged"
+        // A follow-up file notification can evict a lazy child between reveal and source lookup.
+        // Rehydrate its ancestry only on an observed revision change; never repeat the write.
+        if (attempt >= 2 || !(error instanceof ExplorerError)
+          || !["sourceChanged", "sourceMissing"].includes(error.code)
           || (generation === project.info.generation && eventSequence === project.info.eventSequence)) throw error;
       }
     }

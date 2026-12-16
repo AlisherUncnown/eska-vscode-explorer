@@ -1,16 +1,12 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
-const vscode = require("vscode");
-const { find } = require("./external-spreadsheet-cell-host.cjs");
-const { until } = require("./webview-host.cjs");
 
 const docName = "Заявка";
 const list = "СписокЗаявок";
 const card = "ФормаЗаявки";
 const owner = "document:" + docName;
 const preparedField = (name, value) => ({ name, value });
-const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 exports.prepare = async fixture => {
   const seed = process.env.ESKA_HOST_DOCUMENT_FORM_WIZARD_SOURCE;
@@ -29,6 +25,9 @@ exports.prepare = async fixture => {
 };
 
 exports.run = async () => {
+  const vscode = require("vscode");
+  const { find } = require("./external-spreadsheet-cell-host.cjs");
+  const { until } = require("./webview-host.cjs");
   const f = JSON.parse(process.env.ESKA_HOST_FIXTURE);
   const russian = vscode.env.language.startsWith("ru");
   const T = (ru, en) => russian ? ru : en;
@@ -36,6 +35,7 @@ exports.run = async () => {
   const explorer = await extension.activate();
   await until(() => explorer.connection.state.kind === "ready" && explorer.tree, "metadata ready");
   assert.equal(explorer.connection.state.documentFormWizard, true);
+  await vscode.commands.executeCommand("eska.explorer.projects.focus");
   let entry;
   await until(async () => !!(entry = await find(explorer, owner)), "document in current tree");
   const base = "http://127.0.0.1:" + process.env.ESKA_HOST_DEBUG_PORT;
@@ -95,8 +95,16 @@ exports.run = async () => {
     const targetPath = path.join(f.source, "Documents", docName, "Forms", name, "Ext", "Form.xml");
     const xml = await fs.readFile(targetPath, "utf8");
     for (const field of fields) assert.ok(xml.includes(field.value), field.value);
-    await until(() => [...explorer.formPreview.views.values()].some(view => view.path === targetPath && view.phase === "ready"
-      && [...view.frames.values()].some(frame => frame.ready)), "native-style preview opened");
+    try {
+      await until(() => [...explorer.formPreview.views.values()].some(view => view.path === targetPath && view.phase === "ready"
+        && [...view.frames.values()].some(frame => frame.ready)), "native-style preview opened");
+    } catch (error) {
+      const current = [...explorer.formPreview.views.values()].map(view => ({
+        path: view.path, phase: view.phase, notice: view.notice, frames: [...view.frames.values()].map(frame => frame.ready),
+      }));
+      const notifications = await evalx("[...document.querySelectorAll('.notification-list-item-message')].map(e=>e.innerText)");
+      throw new Error(JSON.stringify({ problem: error.message, name, current, notifications, tabs: vscode.window.tabGroups.all.flatMap(g => g.tabs.map(t => t.label)) }));
+    }
     return Date.now() - started;
   }
   try {
