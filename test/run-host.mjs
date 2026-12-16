@@ -33,6 +33,7 @@ try {
   await mkdir(join(root, "profile", "User"), { recursive: true });
   await writeFile(join(root, "profile", "User", "settings.json"), JSON.stringify({
     "workbench.startupEditor": "none", "onboarding.enabled": false,
+    ...(basename(suite) === "style-color-override-host.cjs" ? { "window.dialogStyle": "custom", "chat.disableAIFeatures": true } : {}),
     "telemetry.telemetryLevel": "off", "extensions.autoUpdate": false,
     "extensions.autoCheckUpdates": false, "update.mode": "none",
     ...(!nativeFormContext && ["scm-form-review-host.cjs", "scm-form-context-host.cjs", "scm-lines-host.cjs", "scm-history-host.cjs"].includes(basename(suite)) ? { "git.enabled": false, "eska.explorer.scm.mode": "eska" } : {}),
@@ -215,7 +216,7 @@ try {
   if (basename(suite) === "form-button-links-host.cjs") fixture.buttonTypes = await (await import("./form-fixture.mjs")).createButtonLinksSource(fixture);
   if (basename(suite) === "form-button-types-host.cjs") fixture.buttonTypes = await (await import("./form-fixture.mjs")).createButtonTypesSource(fixture);
   if (basename(suite) === "form-picture-composition-host.cjs") fixture.pictureComposition = await (await import("./form-fixture.mjs")).createPictureCompositionSource(fixture);
-  if (basename(suite) === "form-style-composition-host.cjs") fixture.styleComposition = await (await import("./form-fixture.mjs")).createStyleCompositionSource(fixture);
+  if (["form-style-composition-host.cjs", "style-color-override-host.cjs"].includes(basename(suite))) fixture.styleComposition = await (await import("./form-fixture.mjs")).createStyleCompositionSource(fixture);
   if (basename(suite) === "form-owners-host.cjs") fixture.formOwners = await (await import("./form-fixture.mjs")).createOwnerFormSource(fixture);
   if (basename(suite) === "form-composition-host.cjs") fixture.formComposition = await (await import("./form-fixture.mjs")).createCompositionFormSource(fixture);
   if (basename(suite) === "form-activity-host.cjs") fixture.formActivity = await (await import("./form-fixture.mjs")).createFormActivitySource(fixture);
@@ -489,7 +490,7 @@ exports.activate = async function () {
 };\n`);
   }
   let installedStartupProbe = false;
-  if (process.env.ESKA_HOST_RESTART || process.env.ESKA_HOST_NORMAL) {
+  if (process.env.ESKA_HOST_RESTART || process.env.ESKA_HOST_NORMAL || basename(suite) === "style-color-override-host.cjs") {
     // VS Code deliberately skips editor restoration in extension-test mode. Run the
     // same assertions from a disposable startup extension in a normal development host.
     const probe = join(root, "restore-probe");
