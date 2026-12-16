@@ -22,6 +22,7 @@ class FormPayloadTests(unittest.TestCase):
                       'out/query-designer.css': 'query styles', 'out/properties-context-menu.js': 'properties menu',
                       'out/properties-editing.js': 'properties editor', 'out/rename-review.js': 'rename review runtime',
                       'out/rename-review.css': 'rename review styles',
+                      'out/properties-view.css': 'properties styles',
                       'out/project-settings.js': 'settings runtime',
                       'out/project-settings.css': 'settings styles',
                       'resources/forms/jet/UserTemplateDelete/100.png': 'command picture',
@@ -91,7 +92,7 @@ class FormPayloadTests(unittest.TestCase):
                     self.module.check(self.archive, self.source)
 
     def test_project_settings_require_the_exact_bundle_and_styles(self):
-        for name in ['out/project-settings.js', 'out/project-settings.css']:
+        for name in ['out/project-settings.js', 'out/project-settings.css', 'out/properties-view.css']:
             with self.subTest(asset=name, failure='missing'):
                 self.package(removed=name)
                 with self.assertRaisesRegex(AssertionError, 'missing archive files:.*' + name):

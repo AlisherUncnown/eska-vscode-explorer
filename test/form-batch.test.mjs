@@ -27,6 +27,7 @@ const runtime={
   'resources/properties/view.js':'property bytes',
   'out/properties-context-menu.js':'property context menu bytes',
   'out/properties-editing.js':'property editing bytes',
+  'out/properties-view.css':'property stylesheet bytes',
   'out/query-designer.css':'query stylesheet bytes',
   'out/project-settings.css':'settings stylesheet bytes',
   'out/form-preview.js':'form bytes',
