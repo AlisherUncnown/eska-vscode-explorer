@@ -1595,11 +1595,15 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
     }
   }
 
-  /** Pin only file-backed rows through the same source and support checks as ordinary navigation. */
+  /** Open forms visually and pin file-backed text through ordinary source checks. */
   private async openInNewTab(entry: Element): Promise<void> {
     if (!entry) return;
     if ("fileKind" in entry) { await this.openFile(entry, false); return; }
-    if ("owner" in entry && "target" in entry) { await this.open(entry.owner, entry.target, undefined, false); return; }
+    if ("owner" in entry && "target" in entry) {
+      if (entry.target === "form") await this.openForm(entry.owner);
+      else await this.open(entry.owner, entry.target, undefined, false);
+      return;
+    }
     if ("node" in entry && (entry.node.id.kind === "module" || directModuleRole(entry))) {
       await this.open(entry, "default", undefined, false);
     }
