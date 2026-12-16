@@ -123,7 +123,7 @@ function App() {
   }
   return <article class="style-pane" aria-busy={state().busy ? "true" : "false"}>
     <header class="heading">
-      <div class="identity"><span class="overline">{t("Стиль расширения", "Extension style")}</span><h1>{state().name || t("Стиль", "Style")}</h1></div>
+      <div class="identity"><span class="overline">{t("Стиль расширения", "Extension style")}</span><h1 title={state().technicalName}>{state().name || t("Стиль", "Style")}</h1></div>
       <button class="secondary" type="button" disabled={state().busy || (changed() && !state().stale)}
         onClick={() => { edit(null); select(null); send("refresh"); }}>{t("Обновить", "Refresh")}</button>
     </header>

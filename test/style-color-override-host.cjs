@@ -21,6 +21,7 @@ exports.run = async () => {
   await extension.activate();
   const ru = vscode.env.language.startsWith("ru");
   const t = (ruText, enText) => ru ? ruText : enText;
+  const localized = process.env.ESKA_STYLE_LOCALIZED_DEMO === "1";
   const narrowLight = process.env.ESKA_STYLE_NARROW_LIGHT === "1";
   if (narrowLight) await vscode.workspace.getConfiguration("workbench").update("colorTheme", "Default Light Modern", vscode.ConfigurationTarget.Global);
   const descriptor = path.join(first, "Styles/F_ReportStyle.xml");
@@ -84,7 +85,10 @@ exports.run = async () => {
     await clickWorkbench(row, "F_ReportStyle");
     ui = await connect(until, ".style-pane");
     await until(() => ui.evaluate('document.querySelector(".style-pane")?.getAttribute("aria-busy") === "false"'), "styles loaded");
-    assert.equal(await readText(".style-pane h1"), "F_ReportStyle");
+    const styleName = localized ? t("Стиль отчёта", "Report style") : "F_ReportStyle";
+    await until(async () => await readText(".style-pane h1") === styleName, "style heading in editor language");
+    await until(() => vscode.window.tabGroups.activeTabGroup.activeTab?.label === styleName + " · " + t("Стиль", "Style"), "style tab in editor language");
+    assert.equal(await ui.evaluate('document.querySelector(".style-pane h1").getAttribute("title")'), localized ? "F_ReportStyle" : null);
     assert.equal(await ui.evaluate('document.querySelectorAll(".row-action").length'), 1, "only owned literal RGB can be edited");
     assert.equal(await ui.evaluate('Array.from(document.querySelectorAll(".row-button")).some(r=>r.textContent.includes("F_ProbeFont") && !r.classList.contains("row-action"))'), true);
     const geometry = await ui.evaluate(`(() => {
@@ -176,9 +180,14 @@ exports.run = async () => {
     await treeLanguage.update("treeLanguage", alternateLanguage, localeConfig);
     await until(async () => await ui.evaluate("document.documentElement.lang") === alternateLanguage, "open picker relabelled");
     assert.equal(await readText(".comparison .sample:first-child .muted"), t("Current color", "Текущий цвет"));
+    const alternateName = localized ? t("Report style", "Стиль отчёта") : "F_ReportStyle";
+    assert.equal(await readText(".style-pane h1"), alternateName);
+    await until(() => vscode.window.tabGroups.activeTabGroup.activeTab?.label === alternateName + " · " + t("Style", "Стиль"), "live localized tab");
+    await capture("02-style-alternate-language");
     assert.equal(await paletteValue(), "#1379CA", "live localization preserves the selected draft");
     await treeLanguage.update("treeLanguage", originalLanguage, localeConfig);
     await until(async () => await ui.evaluate("document.documentElement.lang") === t("ru-RU", "en-US"), "return to editor language");
+    assert.equal(await readText(".style-pane h1"), styleName);
     await capture("02-style-draft");
     assert.deepEqual(await snapshot(first), before, "typing does not write");
     await clickUi(".actions .secondary");

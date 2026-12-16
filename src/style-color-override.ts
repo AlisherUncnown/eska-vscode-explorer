@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type * as vscode from "vscode";
 import { ExplorerError, isRecord, isWirePath, projectEnabled, type WirePath } from "./protocol.js";
+import { objectSynonym, propertyChoices } from "./properties.js";
 import { hasDirtySource, resolveSourcePath, sourceKey } from "./source.js";
 import type { MetadataTree, TreeEntry } from "./tree.js";
 import { isRgb, sameRgb, type Language, type StyleRow, type StyleState, type StyleNotice } from "./style-color-view.js";
@@ -35,7 +36,12 @@ type ColorSource = { before: string; native: string[]; snapshot: string };
 type View = {
   panel: vscode.WebviewPanel; tree: MetadataTree; entry: TreeEntry; styleId: string; current: () => boolean;
   canWrite: boolean; state: StyleState; ready: boolean;
+  displayNames?: Record<Language, string | undefined>; naming?: AbortController;
 };
+
+function styleTitle(name: string, language: Language): string {
+  return `${name} · ${language === "ru-RU" ? "Стиль" : "Style"}`;
+}
 
 function verifyEdit(result: Record<string, unknown>, request: Intent, source: ColorSource, root: WirePath, expected?: string): string {
   const known = new Set(source.native.map(sourceKey));
@@ -62,16 +68,23 @@ export class StyleColorOverrideEditor {
   }
   dispose(): void { this.disposed = true; this.stale(); }
 
+  private updateIdentity(view: View): void {
+    const { language } = view.state, label = view.entry.node.label;
+    const technicalName = label.kind === "name" ? label.text : label.translations[language];
+    const name = view.displayNames?.[language] ?? technicalName;
+    view.state.name = name;
+    if (name === technicalName) delete view.state.technicalName;
+    else view.state.technicalName = technicalName;
+    view.panel.title = styleTitle(name, language);
+    this.publish(view, false);
+  }
+
   /** Relabel open tabs without reloading the document or invalidating the current draft. */
   relabel(language: Language): void {
     for (const view of this.views.values()) {
       if (!this.valid(view) || view.state.language === language) continue;
-      const label = view.entry.node.label;
-      const name = label.kind === "name" ? label.text : label.translations[language];
       view.state.language = language;
-      view.state.name = name;
-      view.panel.title = `${name} · ${language === "ru-RU" ? "Стиль" : "Style"}`;
-      this.publish(view, false);
+      this.updateIdentity(view);
     }
   }
 
@@ -83,12 +96,15 @@ export class StyleColorOverrideEditor {
     const label = entry.node.label;
     const name = label.kind === "name" ? label.text : label.translations[language];
     const assets = this.api.Uri.joinPath(this.extensionUri, "out");
-    const panel = this.api.window.createWebviewPanel("eska.styleColor", `${name} · ${language === "ru-RU" ? "Стиль" : "Style"}`,
+    const panel = this.api.window.createWebviewPanel("eska.styleColor", styleTitle(name, language),
       this.api.ViewColumn.Active, { enableScripts: true, localResourceRoots: [assets] });
     const view: View = { panel, tree, entry, current, styleId: entry.node.id.objectId, canWrite, ready: false,
       state: { language, name, revision: 0, reset: 0, rows: [], busy: true, stale: false, notice: "loading" } };
     this.views.set(entry.key, view);
-    panel.onDidDispose(() => { if (this.views.get(entry.key) === view) this.views.delete(entry.key); });
+    panel.onDidDispose(() => {
+      view.naming?.abort();
+      if (this.views.get(entry.key) === view) this.views.delete(entry.key);
+    });
     panel.webview.onDidReceiveMessage(message => { void this.receive(view, message); });
     const nonce = randomBytes(18).toString("base64");
     const uri = (name: string) => panel.webview.asWebviewUri(this.api.Uri.joinPath(assets, name));
@@ -109,12 +125,33 @@ export class StyleColorOverrideEditor {
     return v.tree.request(v.entry.project, method, args);
   }
   private async load(v: View, saved = false): Promise<void> {
-    const { items } = await this.request(v, "metadata/styleColorOverrides", { styleId: v.styleId });
+    const rows = this.request(v, "metadata/styleColorOverrides", { styleId: v.styleId });
+    if (!saved) void this.loadIdentity(v);
+    const { items } = await rows;
     this.check(v);
     v.state.rows = readStyleColorRows(items).map(row => ({ ...row, writable: row.writable && v.canWrite && this.api.workspace.isTrusted }));
     v.state.stale = false; v.state.reset++;
     v.state.notice = saved ? "saved" : v.state.rows.length ? "ready" : "empty";
   }
+  /** Optional presentation: never delay rows or change a write revision. */
+  private async loadIdentity(v: View): Promise<void> {
+    v.naming?.abort();
+    const naming = new AbortController();
+    v.naming = naming;
+    let names: View["displayNames"];
+    try {
+      this.check(v);
+      const properties = propertyChoices(await v.tree.request(v.entry.project, "metadata/properties",
+        { objectId: v.styleId }, naming.signal), "en-US");
+      names = { "ru-RU": objectSynonym(properties, "ru-RU"), "en-US": objectSynonym(properties, "en-US") };
+    } catch { /* Older or unavailable property data must not prevent editing the style. */ }
+    if (!this.valid(v) || v.naming !== naming || naming.signal.aborted) return;
+    delete v.naming;
+    if (names) v.displayNames = names;
+    else delete v.displayNames;
+    this.updateIdentity(v);
+  }
+
   private async guard(v: View, source: ColorSource): Promise<void> {
     this.check(v);
     if (!v.canWrite || !this.api.workspace.isTrusted) throw new ExplorerError("requestFailed", "property_read_only");

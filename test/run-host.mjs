@@ -217,7 +217,17 @@ try {
   if (basename(suite) === "form-button-links-host.cjs") fixture.buttonTypes = await (await import("./form-fixture.mjs")).createButtonLinksSource(fixture);
   if (basename(suite) === "form-button-types-host.cjs") fixture.buttonTypes = await (await import("./form-fixture.mjs")).createButtonTypesSource(fixture);
   if (basename(suite) === "form-picture-composition-host.cjs") fixture.pictureComposition = await (await import("./form-fixture.mjs")).createPictureCompositionSource(fixture);
-  if (["form-style-composition-host.cjs", "style-color-override-host.cjs", "extension-own-style-font-height-host.cjs"].includes(basename(suite))) fixture.styleComposition = await (await import("./form-fixture.mjs")).createStyleCompositionSource(fixture);
+  if (["form-style-composition-host.cjs", "style-color-override-host.cjs", "extension-own-style-font-height-host.cjs"].includes(basename(suite))) {
+    fixture.styleComposition = await (await import("./form-fixture.mjs")).createStyleCompositionSource(fixture);
+    if (basename(suite) === "style-color-override-host.cjs" && process.env.ESKA_STYLE_LOCALIZED_DEMO === "1") {
+      // Only the disposable demo copy gets authored synonyms; the native fixture remains byte-exact.
+      const descriptor = join(fixture.styleComposition.members.first.source, "Styles", "F_ReportStyle.xml");
+      const content = await readFile(descriptor, "utf8");
+      const localized = content.replace("<Synonym/>", "<Synonym><v8:item><v8:lang>ru</v8:lang><v8:content>Стиль отчёта</v8:content></v8:item><v8:item><v8:lang>en</v8:lang><v8:content>Report style</v8:content></v8:item></Synonym>");
+      if (localized === content) throw new Error("Style demo expects the empty authored synonym in the native donor");
+      await writeFile(descriptor, localized);
+    }
+  }
   if (basename(suite) === "form-owners-host.cjs") fixture.formOwners = await (await import("./form-fixture.mjs")).createOwnerFormSource(fixture);
   if (basename(suite) === "form-composition-host.cjs") fixture.formComposition = await (await import("./form-fixture.mjs")).createCompositionFormSource(fixture);
   if (basename(suite) === "form-activity-host.cjs") fixture.formActivity = await (await import("./form-fixture.mjs")).createFormActivitySource(fixture);

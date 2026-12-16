@@ -97,3 +97,61 @@ test("host consumes one exact preview, blocks unsafe/stale inputs and does not r
     if (mode === "unknown") assert.equal(state!.notice, "unknownWrite");
   }
 });
+
+test("late authored names are optional, localize the panel and do not advance its edit revision", async () => {
+  const { StyleColorOverrideEditor } = await import("../src/style-color-override");
+  type State = import("../src/style-color-view").StyleState;
+  let state: State | undefined;
+  let receive = (_message: unknown): void => {};
+  const panel = { title: "", dispose() {}, onDidDispose() {}, webview: {
+    asWebviewUri: (value: string) => value, onDidReceiveMessage: (handler: typeof receive) => { receive = handler; },
+    postMessage: (message: { state: State }) => { state = structuredClone(message.state); },
+  } };
+  const entry = { key: "project/style", project: { info: { type: "extension" } }, node: {
+    id: { kind: "object", objectId: "opaque-style" }, parent: { kind: "object", objectId: "root" },
+    metadataKind: "style", label: { kind: "name", text: "F_ReportStyle" },
+  } };
+  const api = { ViewColumn: { Active: 1 }, Uri: { joinPath: (_root: unknown, name: string) => name },
+    workspace: { isTrusted: true }, window: { createWebviewPanel: (_kind: string, title: string) => {
+      panel.title = title; return panel;
+    } } };
+  let resolveName = (_value: unknown) => {};
+  const localize = new Promise(resolve => { resolveName = resolve; });
+  let calls = 0;
+  const tree = { request: async (_project: unknown, method: string) => {
+    if (method === "metadata/styleColorOverrides") return { items: [
+      { name: "Color", itemId: "opaque-item", kind: "color", value: "#FF00FF", writable: true },
+    ] };
+    assert.equal(method, "metadata/properties");
+    if (++calls > 1) throw Error("unavailable properties");
+    return localize;
+  } };
+  const editor = new StyleColorOverrideEditor(api as never, () => false, {} as never);
+  await editor.run(tree as never, entry as never, () => true, "ru-RU", true);
+  receive({ type: "ready" });
+  assert.equal(panel.title, "F_ReportStyle · Стиль");
+  assert.equal(state?.busy, false, "the table is ready before the name lookup settles");
+  assert.equal(state?.rows[0]?.writable, true);
+  const revision = state?.revision, reset = state?.reset;
+  editor.relabel("en-US");
+  resolveName({ properties: [{ key: { namespace: "http://v8.1c.ru/8.3/MDClasses", name: "Synonym" },
+    range: { start: 0, end: 1 }, value: { kind: "localized", items: [
+      { language: "ru", content: "Стиль отчёта" }, { language: "en", content: "Report style" },
+    ] },
+  }] });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(panel.title, "Report style · Style");
+  assert.equal(state?.technicalName, "F_ReportStyle");
+  editor.relabel("ru-RU");
+  assert.equal(state?.name, "Стиль отчёта");
+  assert.equal(state?.revision, revision);
+  assert.equal(state?.reset, reset);
+  assert.equal(calls, 1, "locale changes do not request properties again");
+  receive({ type: "refresh", revision });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(panel.title, "F_ReportStyle · Стиль");
+  assert.equal(state?.technicalName, undefined);
+  assert.equal(state?.rows[0]?.writable, true, "failed name lookup keeps the table usable");
+  assert.equal(calls, 2);
+  editor.dispose();
+});
