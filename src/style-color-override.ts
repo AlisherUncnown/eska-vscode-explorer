@@ -14,6 +14,31 @@ export function styleColorOverrideTarget(entry: TreeEntry): boolean {
     && entry.node.id.kind === "object" && !!entry.node.parent && entry.node.metadataKind === "style";
 }
 
+// Built-in corporate color names from the 1C 8.3.27 runtime, not custom StyleItem names.
+const corporateColors = new Map<string, NonNullable<StyleRow["captions"]>>([
+  ["ActivityColor", ["Цвет активности", "Activity color"]],
+  ["NavigationColor", ["Цвет навигации", "Navigation color"]],
+  ["AuxiliaryNavigationColor", ["Цвет дополнительной навигации", "Auxiliary navigation color"]],
+  ["AccentColor", ["Цвет акцентирования", "Accent color"]],
+  ["ImportantColor", ["Цвет важного", "Important color"]],
+]);
+
+function readCaptions(name: string, kind: StyleRow["kind"], synonyms: unknown): StyleRow["captions"] {
+  if (!name.startsWith("StyleItem.")) return kind === "color" ? corporateColors.get(name) : undefined;
+  if (synonyms === undefined) return undefined;
+  if (!Array.isArray(synonyms)) throw new ExplorerError("protocolInvalid");
+  const names = new Map<string, string>();
+  for (const item of synonyms) {
+    if (!isRecord(item) || typeof item.language !== "string" || typeof item.content !== "string")
+      throw new ExplorerError("protocolInvalid");
+    const language = item.language.toLowerCase(), text = item.content.trim();
+    if (text && !names.has(language)) names.set(language, text);
+  }
+  const first = names.values().next().value;
+  return first === undefined ? undefined : [names.get("ru-ru") ?? names.get("ru") ?? first,
+    names.get("en-us") ?? names.get("en") ?? first];
+}
+
 export function readStyleColorRows(value: unknown): StyleRow[] {
   if (!Array.isArray(value) || value.length > 10_000) throw new ExplorerError("protocolInvalid");
   const names = new Set<string>(), ids = new Set<string>();
@@ -27,7 +52,9 @@ export function readStyleColorRows(value: unknown): StyleRow[] {
     }
     names.add(row.name);
     if (row.itemId !== null) ids.add(row.itemId);
-    return { name: row.name, itemId: row.itemId, value: row.value, kind: row.kind, writable: row.writable };
+    const captions = readCaptions(row.name, row.kind, row.synonyms);
+    return { name: row.name, itemId: row.itemId, value: row.value, kind: row.kind, writable: row.writable,
+      ...(captions ? { captions } : {}) };
   });
 }
 

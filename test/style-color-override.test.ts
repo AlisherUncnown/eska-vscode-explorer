@@ -2,7 +2,7 @@ import { test } from "bun:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { readStyleColorRows } from "../src/style-color-override";
-import { isRgb } from "../src/style-color-view";
+import { isRgb, styleRowLabels } from "../src/style-color-view";
 import { changesSourceAuthorization, isStructuralMetadataRequest, isUnrepeatableMetadataRequest } from "../src/metadata-request-policy";
 
 test("style listing preserves declared names and limits editing to an existing owned RGB row", () => {
@@ -154,4 +154,26 @@ test("late authored names are optional, localize the panel and do not advance it
   assert.equal(state?.rows[0]?.writable, true, "failed name lookup keeps the table usable");
   assert.equal(calls, 2);
   editor.dispose();
+});
+
+test("corporate captions are exact and authored style item synonyms stay distinct from protocol identity", () => {
+  const builtIn = (name: string) => ({ name, itemId: null, kind: "color", value: "#123456", writable: false });
+  const russian = ["Цвет активности", "Цвет навигации", "Цвет дополнительной навигации", "Цвет акцентирования", "Цвет важного"];
+  const english = ["Activity color", "Navigation color", "Auxiliary navigation color", "Accent color", "Important color"];
+  const rows = readStyleColorRows(["ActivityColor", "NavigationColor", "AuxiliaryNavigationColor", "AccentColor", "ImportantColor"].map(builtIn));
+  assert.deepEqual([...styleRowLabels(rows, "ru-RU").values()], russian);
+  assert.deepEqual([...styleRowLabels(rows, "en-US").values()], english);
+  assert.deepEqual([...styleRowLabels(readStyleColorRows([builtIn("AdditionalNavigationColor"),
+    builtIn("StyleItem.ActivityColor"), builtIn("activityColor")]), "ru-RU").values()],
+  ["AdditionalNavigationColor", "ActivityColor", "activityColor"]);
+
+  const synonyms = [{ language: "en", content: "Own color" }, { language: "ru", content: " Свой цвет " },
+    { language: "ru-RU", content: "Цвет отчёта" }];
+  const a = { ...builtIn("StyleItem.First"), itemId: "style-item:first", writable: true, synonyms };
+  const b = { ...builtIn("StyleItem.Second"), synonyms };
+  const both = readStyleColorRows([a, b]);
+  assert.deepEqual(both.map(row => [row.name, row.itemId]), [[a.name, a.itemId], [b.name, null]]);
+  assert.deepEqual([...styleRowLabels(both, "ru-RU").values()], ["Цвет отчёта · StyleItem.First", "Цвет отчёта · StyleItem.Second"]);
+  assert.deepEqual([...styleRowLabels(both, "en-US").values()], ["Own color · StyleItem.First", "Own color · StyleItem.Second"]);
+  assert.throws(() => readStyleColorRows([{ ...a, synonyms: [{ language: "ru", content: 42 }] }]));
 });

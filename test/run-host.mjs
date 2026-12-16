@@ -221,11 +221,18 @@ try {
     fixture.styleComposition = await (await import("./form-fixture.mjs")).createStyleCompositionSource(fixture);
     if (basename(suite) === "style-color-override-host.cjs" && process.env.ESKA_STYLE_LOCALIZED_DEMO === "1") {
       // Only the disposable demo copy gets authored synonyms; the native fixture remains byte-exact.
-      const descriptor = join(fixture.styleComposition.members.first.source, "Styles", "F_ReportStyle.xml");
-      const content = await readFile(descriptor, "utf8");
-      const localized = content.replace("<Synonym/>", "<Synonym><v8:item><v8:lang>ru</v8:lang><v8:content>Стиль отчёта</v8:content></v8:item><v8:item><v8:lang>en</v8:lang><v8:content>Report style</v8:content></v8:item></Synonym>");
-      if (localized === content) throw new Error("Style demo expects the empty authored synonym in the native donor");
-      await writeFile(descriptor, localized);
+      for (const [file, ru, en] of [
+        ["Styles/F_ReportStyle.xml", "Стиль отчёта", "Report style"],
+        ["StyleItems/F_ProbeColor.xml", "Цвет отчёта", "Report color"],
+        ["StyleItems/F_ProbeFont.xml", "Шрифт отчёта", "Report font"],
+      ]) {
+        const descriptor = join(fixture.styleComposition.members.first.source, file);
+        const content = await readFile(descriptor, "utf8");
+        const localized = content.replace("<Synonym/>", "<Synonym><v8:item><v8:lang>ru</v8:lang><v8:content>"
+          + ru + "</v8:content></v8:item><v8:item><v8:lang>en</v8:lang><v8:content>" + en + "</v8:content></v8:item></Synonym>");
+        if (localized === content) throw new Error("Style demo expects an empty authored synonym: " + file);
+        await writeFile(descriptor, localized);
+      }
     }
   }
   if (basename(suite) === "form-owners-host.cjs") fixture.formOwners = await (await import("./form-fixture.mjs")).createOwnerFormSource(fixture);

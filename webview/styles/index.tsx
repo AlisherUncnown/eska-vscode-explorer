@@ -1,6 +1,6 @@
 import { createSignal, createMemo, For, Show } from "solid-js";
 import { render } from "@solidjs/web";
-import { isRgb, sameRgb, type StyleNotice, type StyleRow, type StyleState } from "../../src/style-color-view";
+import { isRgb, sameRgb, styleRowLabels, type StyleNotice, type StyleRow, type StyleState } from "../../src/style-color-view";
 import { hsvToRgb, parseChannels, parseHex, rgbToHsv, toHex, type Hsv } from "../../src/style-color-model";
 import { ColorPalette } from "./color-palette";
 import "./style.css";
@@ -69,23 +69,18 @@ function App() {
   const invalidChannels = () => !parseChannels(channels());
   const invalid = () => invalidHex() || invalidChannels();
   const changed = () => !!active() && (invalid() || !sameRgb(active()?.value ?? null, value()));
-  const labels = createMemo(() => {
-    const raw = state().rows.map(row => row.name.replace(/^StyleItem\./, ""));
-    const counts = new Map<string, number>();
-    for (const label of raw) counts.set(label, (counts.get(label) ?? 0) + 1);
-    return new Map(state().rows.map((row, i) => [row.name, counts.get(raw[i]!) === 1 ? raw[i]! : row.name]));
-  });
+  const labels = createMemo(() => styleRowLabels(state().rows, state().language));
   const rowName = (row: StyleRow) => labels().get(row.name) ?? row.name;
   const palette = createMemo(() => {
     const current = active();
     const seen = new Set(current?.value ? [current.value.toUpperCase()] : []);
-    const choices: { name: string; value: string }[] = [];
+    const choices: { row: StyleRow; value: string }[] = [];
     for (const row of state().rows) {
       if (!isRgb(row.value) || row.kind !== "color") continue;
       const value = row.value.toUpperCase();
       if (seen.has(value)) continue;
       seen.add(value);
-      choices.push({ name: row.name, value });
+      choices.push({ row, value });
       if (choices.length === 6) break;
     }
     return choices;
@@ -140,7 +135,7 @@ function App() {
               aria-controls={active()?.name === row.name ? "style-picker" : undefined}
               aria-describedby={active()?.name === row.name ? "style-color-change" : undefined}
               aria-disabled={locked() || changed() ? "true" : "false"}
-              aria-label={row.writable ? `${t("Изменить цвет", "Edit color")}: ${row.name}` : `${row.name}, ${kindLabel(row.kind)}, ${t("Только просмотр", "Read-only")}`}
+              aria-label={row.writable ? `${t("Изменить цвет", "Edit color")}: ${rowName(row)}` : `${rowName(row)}, ${kindLabel(row.kind)}, ${t("Только просмотр", "Read-only")}`}
               onClick={() => choose(row)}>
               <span class="row-kind">{kindLabel(row.kind)}</span>
               <span class="row-name">{rowName(row)}</span>
@@ -194,8 +189,8 @@ function App() {
                       <div class="reuse-swatches" role="group" aria-label={t("Цвета из этого стиля", "Colors from this style")}>
                         <For each={palette()}>{item =>
                           <button type="button" class="reuse-color" aria-pressed={!invalid() && sameRgb(item.value, value()) ? "true" : "false"} disabled={locked()}
-                            title={t(`Взять цвет из ${item.name} · ${item.value}`, `Use color from ${item.name} · ${item.value}`)}
-                            aria-label={t(`Цвет ${item.value} из ${item.name}`, `Color ${item.value} from ${item.name}`)}
+                            title={t(`Взять цвет из ${rowName(item.row)} · ${item.value}`, `Use color from ${rowName(item.row)} · ${item.value}`)}
+                            aria-label={t(`Цвет ${item.value} из ${rowName(item.row)}`, `Color ${item.value} from ${rowName(item.row)}`)}
                             onClick={() => setValue(item.value)}><Swatch value={item.value}/></button>
                         }</For>
                       </div>

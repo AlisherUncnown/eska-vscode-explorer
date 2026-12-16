@@ -22,6 +22,9 @@ exports.run = async () => {
   const ru = vscode.env.language.startsWith("ru");
   const t = (ruText, enText) => ru ? ruText : enText;
   const localized = process.env.ESKA_STYLE_LOCALIZED_DEMO === "1";
+  const colorName = localized ? t("Цвет отчёта", "Report color") : "F_ProbeColor";
+  const fontName = localized ? t("Шрифт отчёта", "Report font") : "F_ProbeFont";
+  const activityName = t("Цвет активности", "Activity color");
   const narrowLight = process.env.ESKA_STYLE_NARROW_LIGHT === "1";
   if (narrowLight) await vscode.workspace.getConfiguration("workbench").update("colorTheme", "Default Light Modern", vscode.ConfigurationTarget.Global);
   const descriptor = path.join(first, "Styles/F_ReportStyle.xml");
@@ -63,7 +66,7 @@ exports.run = async () => {
   const clickUi = selector => ui.evaluate(`document.querySelector(${JSON.stringify(selector)})?.click()`);
   const paletteValue = () => ui.evaluate('document.querySelector("#style-hex")?.value');
   async function openDraft() {
-    await clickUi('.row-action[aria-label$="StyleItem.F_ProbeColor"]');
+    await clickUi('.row-action[data-row="StyleItem.F_ProbeColor"]');
     await until(() => ui.evaluate('document.activeElement?.id === "style-hex"'), "HEX focused for keyboard");
     assert.equal(await paletteValue(), "#FF00FF");
   }
@@ -90,7 +93,13 @@ exports.run = async () => {
     await until(() => vscode.window.tabGroups.activeTabGroup.activeTab?.label === styleName + " · " + t("Стиль", "Style"), "style tab in editor language");
     assert.equal(await ui.evaluate('document.querySelector(".style-pane h1").getAttribute("title")'), localized ? "F_ReportStyle" : null);
     assert.equal(await ui.evaluate('document.querySelectorAll(".row-action").length'), 1, "only owned literal RGB can be edited");
-    assert.equal(await ui.evaluate('Array.from(document.querySelectorAll(".row-button")).some(r=>r.textContent.includes("F_ProbeFont") && !r.classList.contains("row-action"))'), true);
+    assert.equal(await ui.evaluate(`!document.querySelector('.row-button[data-row="StyleItem.F_ProbeFont"]').classList.contains('row-action')`), true);
+    assert.equal(await readText('.row-button[data-row="ActivityColor"] .row-name'), activityName);
+    assert.equal(await readText('.row-button[data-row="StyleItem.F_ProbeColor"] .row-name'), colorName);
+    assert.equal(await readText('.row-button[data-row="StyleItem.F_ProbeFont"] .row-name'), fontName);
+    assert.equal(await ui.evaluate(`document.querySelector('.row-button[data-row="ActivityColor"]').title`), 'ActivityColor');
+    assert.equal(await ui.evaluate(`document.querySelector('.row-button[data-row="StyleItem.F_ProbeColor"]').getAttribute('aria-label')`),
+      t('Изменить цвет: ', 'Edit color: ') + colorName);
     const geometry = await ui.evaluate(`(() => {
       const row = name => document.querySelector('.row-button[data-row="' + name + '"]');
       const coords = button => {
@@ -120,7 +129,7 @@ exports.run = async () => {
     assert.ok(geometry.editable.kindX < geometry.editable.nameX, "type precedes the name");
     assert.ok(!vscode.window.visibleTextEditors.some(editor => editor.document.uri.fsPath === descriptor), "ordinary click must not reopen XML");
     await clickUi('.row-button[data-row="StyleItem.F_ProbeFont"]');
-    await until(async () => await readText(".inspector h2") === "F_ProbeFont", "select and inspect a read-only item");
+    await until(async () => await readText(".inspector h2") === fontName, "select and inspect a read-only item");
     assert.equal(await readText(".entry-status"), t("Только просмотр", "Read-only"));
     assert.equal(await ui.evaluate('!!document.querySelector(".draft")'), false);
     await capture("01-style-layout");
@@ -139,7 +148,7 @@ exports.run = async () => {
     const reused = await ui.evaluate('document.querySelector(".reuse-color")?.title.split(" · ").at(-1)');
     assert.equal(reused, "#228800");
     assert.equal(await ui.evaluate('document.querySelector(".reuse-color").title'),
-      t("Взять цвет из ActivityColor · #228800", "Use color from ActivityColor · #228800"));
+      t("Взять цвет из ", "Use color from ") + activityName + " · #228800");
     await clickUi(".reuse-color");
     await until(async () => await paletteValue() === reused, "reused color is a local draft");
     assert.deepEqual(await snapshot(first), before, "swatch reuse does not write");
@@ -189,6 +198,9 @@ exports.run = async () => {
     assert.equal(await readText("#style-color-change"), t("Current color #FF00FF; new color #1379CA", "Текущий цвет #FF00FF; новый цвет #1379CA"));
     const alternateName = localized ? t("Report style", "Стиль отчёта") : "F_ReportStyle";
     assert.equal(await readText(".style-pane h1"), alternateName);
+    assert.equal(await readText('.row-button[data-row="ActivityColor"] .row-name'), t("Activity color", "Цвет активности"));
+    assert.equal(await readText('.row-button[data-row="StyleItem.F_ProbeColor"] .row-name'),
+      localized ? t("Report color", "Цвет отчёта") : "F_ProbeColor");
     await until(() => vscode.window.tabGroups.activeTabGroup.activeTab?.label === alternateName + " · " + t("Style", "Стиль"), "live localized tab");
     await capture("02-style-alternate-language");
     assert.equal(await paletteValue(), "#1379CA", "live localization preserves the selected draft");
