@@ -23,7 +23,12 @@
 !out/THIRD-PARTY-NOTICES.txt
 !resources/analyzer-notices/*
 !resources/language/*
-!resources/icons/**/*.svg
+!resources/icons/actions/*.svg
+!resources/icons/contrast/*.svg
+!resources/icons/contrast-light/*.svg
+!resources/icons/dark/*.svg
+!resources/icons/light/*.svg
+!resources/icons/support/generated/*/*.svg
 !out/properties-view.css
 !resources/properties/*.js
 !resources/properties/model.mjs

@@ -504,6 +504,25 @@ class VsixPayloadTests(unittest.TestCase):
                 with self.assertRaisesRegex(AssertionError, 'missing archive files:.*' + re.escape(name)):
                     self.module.check(self.archive, self.source)
 
+    def test_support_icon_templates_do_not_ship_but_composites_are_verified(self):
+        templates = {f'resources/icons/support/{name}.svg': f'template {name}'
+                     for name in ('lock', 'lock_open_right', 'no_encryption')}
+        for name, content in templates.items():
+            (self.source / name).write_text(content, encoding='utf-8')
+        output = 'resources/icons/support/generated/dark/catalog-lock.svg'
+        self.files[output] = 'self-contained composite'
+        composite = self.source / output
+        composite.parent.mkdir(parents=True)
+        composite.write_text(self.files[output], encoding='utf-8')
+        self.package()
+        self.module.check(self.archive, self.source)
+        self.package(extra=templates)
+        with self.assertRaisesRegex(AssertionError, 'Unexpected archive files:.*support/lock.svg'):
+            self.module.check(self.archive, self.source)
+        self.package(changed={output: 'incorrect composite'})
+        with self.assertRaisesRegex(AssertionError, output):
+            self.module.check(self.archive, self.source)
+
     def test_compressed_payload_cannot_hide_installed_or_javascript_growth(self):
         """Each budget rejects a real archive independently of its compression ratio."""
         name = 'out/extension.js'
