@@ -1,9 +1,11 @@
 import { createSignal, createMemo, For, Show } from "solid-js";
 import { render } from "@solidjs/web";
 import { isRgb, sameRgb, type StyleNotice, type StyleRow, type StyleState } from "../../src/style-color-view";
+import { hsvToRgb, parseChannels, parseHex, rgbToHsv, toHex, type Hsv } from "../../src/style-color-model";
+import { ColorPalette } from "./color-palette";
 import "./style.css";
 
-type Draft = { itemId: string; value: string; reset: number };
+type Draft = { itemId: string; value: string; reset: number; hsv?: Hsv; channels?: [string, string, string] };
 declare function acquireVsCodeApi(): { postMessage(message: unknown): void; getState(): Draft | undefined; setState(draft: Draft | null): void };
 
 const notices: Record<StyleNotice, [string, string]> = {
@@ -26,16 +28,25 @@ const [draft, setDraft] = createSignal<Draft | null>(api.getState() ?? null);
 const t = (ru: string, en: string) => state().language === "ru-RU" ? ru : en;
 const send = (type: string, fields: Record<string, unknown> = {}) => api.postMessage({ type, revision: state().revision, ...fields });
 function edit(value: Draft | null) { setDraft(value); api.setState(value); }
+let pendingRowFocus: string | null = null;
+function focusRow(name: string) {
+  requestAnimationFrame(() => [...document.querySelectorAll<HTMLButtonElement>(".row-button")].find(button => button.dataset.row === name)?.focus());
+}
 window.addEventListener("message", event => {
   const data = event.data as { type: string; state: StyleState } | undefined;
   if (data?.type !== "styleState") return;
+  const newReset = data.state.reset !== state().reset;
   setState(data.state);
+  if (!data.state.busy && newReset && pendingRowFocus) {
+    focusRow(pendingRowFocus);
+    pendingRowFocus = null;
+  }
   if (!data.state.busy && draft() && draft()?.reset !== data.state.reset) edit(null);
 });
 
-function Swatch(props: { value: string | null; large?: boolean }) {
+function Swatch(props: { value: string | null }) {
   return <Show when={isRgb(props.value)}>
-    <svg class={props.large ? "swatch swatch-large" : "swatch"} viewBox="0 0 16 16" preserveAspectRatio="none" aria-hidden="true"><rect width="16" height="16" fill={props.value ?? ""}/></svg>
+    <svg class="swatch" viewBox="0 0 16 16" preserveAspectRatio="none" aria-hidden="true"><rect width="16" height="16" fill={props.value ?? ""}/></svg>
   </Show>;
 }
 function LockIcon() {
@@ -51,8 +62,12 @@ function App() {
   const notice = () => t(...notices[state().notice]);
   const locked = () => state().busy || state().stale;
   const kindLabel = (kind: string) => kind === "color" ? t("Цвет", "Color") : kind === "font" ? t("Шрифт", "Font") : t("Другое", "Other");
-  const invalid = () => value() !== "" && !isRgb(value());
-  const changed = () => !!active() && !sameRgb(active()?.value ?? null, value());
+  const hsv = () => draft()?.hsv ?? rgbToHsv(parseHex(active()?.value ?? "") ?? [0, 0, 0]);
+  const channels = (): [string, string, string] => draft()?.channels ?? hsvToRgb(hsv()).map(String) as [string, string, string];
+  const invalidHex = () => !isRgb(value());
+  const invalidChannels = () => !parseChannels(channels());
+  const invalid = () => invalidHex() || invalidChannels();
+  const changed = () => !!active() && (invalid() || !sameRgb(active()?.value ?? null, value()));
   const labels = createMemo(() => {
     const raw = state().rows.map(row => row.name.replace(/^StyleItem\./, ""));
     const counts = new Map<string, number>();
@@ -60,17 +75,49 @@ function App() {
     return new Map(state().rows.map((row, i) => [row.name, counts.get(raw[i]!) === 1 ? raw[i]! : row.name]));
   });
   const rowName = (row: StyleRow) => labels().get(row.name) ?? row.name;
-  const setValue = (value: string) => { const current = draft(); if (current) edit({ ...current, value }); };
+  const palette = createMemo(() => {
+    const current = active();
+    const seen = new Set(current?.value ? [current.value.toUpperCase()] : []);
+    const choices: { name: string; value: string }[] = [];
+    for (const row of state().rows) {
+      if (!isRgb(row.value) || row.kind !== "color") continue;
+      const value = row.value.toUpperCase();
+      if (seen.has(value)) continue;
+      seen.add(value);
+      choices.push({ name: row.name, value });
+      if (choices.length === 6) break;
+    }
+    return choices;
+  });
+  function setValue(value: string) {
+    const current = draft();
+    if (!current) return;
+    const rgb = parseHex(value), coordinates = hsv();
+    edit({ itemId: current.itemId, reset: current.reset, value, hsv: rgb ? rgbToHsv(rgb, coordinates) : coordinates });
+  }
+  function setColor(coordinates: Hsv) {
+    const current = draft();
+    if (current) edit({ itemId: current.itemId, reset: current.reset, value: toHex(hsvToRgb(coordinates)), hsv: coordinates });
+  }
+  function setChannel(index: number, value: string) {
+    const current = draft();
+    if (!current) return;
+    const next = [...channels()] as [string, string, string];
+    next[index] = value;
+    const rgb = parseChannels(next);
+    if (rgb) edit({ itemId: current.itemId, reset: current.reset, value: toHex(rgb), hsv: rgbToHsv(rgb, hsv()) });
+    else edit({ ...current, channels: next });
+  }
   const cancel = () => {
     const name = active()?.name;
+    if (name) { pendingRowFocus = name; focusRow(name); }
     edit(null); send("cancel");
-    requestAnimationFrame(() => [...document.querySelectorAll<HTMLButtonElement>(".row-button")].find(button => button.dataset.row === name)?.focus());
   };
   function choose(row: StyleRow) {
     if (locked() || changed()) return;
     select(row.name);
     if (!row.writable || !row.itemId || !row.value) { edit(null); return; }
-    edit({ itemId: row.itemId, value: row.value, reset: state().reset });
+    edit({ itemId: row.itemId, value: row.value, reset: state().reset, hsv: rgbToHsv(parseHex(row.value) ?? [0, 0, 0]) });
     requestAnimationFrame(() => { const input = document.querySelector<HTMLInputElement>("#style-hex"); input?.focus(); input?.select(); });
   }
   return <article class="style-pane" aria-busy={state().busy ? "true" : "false"}>
@@ -80,63 +127,73 @@ function App() {
         onClick={() => { edit(null); select(null); send("refresh"); }}>{t("Обновить", "Refresh")}</button>
     </header>
     <Show when={state().rows.length > 0}>
-      <div class="workspace">
-        <section class="elements" aria-labelledby="style-elements">
-          <h2 id="style-elements" class="section-title">{t("Переопределения", "Overrides")} <span>{state().rows.length}</span></h2>
-          <ul class="row-list"><For each={state().rows}>{row =>
-            <li><button type="button" class={row.writable ? "row-button row-action" : "row-button"}
+      <section class="elements" aria-labelledby="style-elements">
+        <h2 id="style-elements" class="section-title">{t("Переопределения", "Overrides")} <span>{state().rows.length}</span></h2>
+        <ul class="row-list"><For each={state().rows}>{row =>
+          <li>
+            <button type="button" class={row.writable ? "row-button row-action" : "row-button"}
               data-row={row.name} title={row.name}
               aria-pressed={selection()?.name === row.name ? "true" : "false"}
               aria-disabled={locked() || changed() ? "true" : "false"}
               aria-label={row.writable ? `${t("Изменить цвет", "Edit color")}: ${row.name}` : `${row.name}, ${kindLabel(row.kind)}, ${t("Только просмотр", "Read-only")}`}
               onClick={() => choose(row)}>
               <div class="row-label"><span>{rowName(row)}</span><small>{kindLabel(row.kind)}</small></div>
-              <span class="row-detail"><Show when={row.value}><Swatch value={row.value}/></Show><Show when={!row.writable}><LockIcon/></Show></span>
-            </button></li>
-          }</For></ul>
-        </section>
-        <section class="inspector" aria-label={t("Свойства элемента", "Item details")}>
-          <Show when={selection()} fallback={<div class="empty-selection">
-            <h2>{t("Выберите элемент", "Select an item")}</h2><p>{t("Здесь появятся его значение и доступные действия.", "Its value and available actions will appear here.")}</p>
-          </div>}>
-            <div class="inspector-title">
-              <div><span class="overline">{kindLabel(selection()!.kind)}</span><h2 title={selection()!.name}>{rowName(selection()!)}</h2></div>
-              <Show when={!selection()!.writable || changed()}>
-                <span class="entry-status"><Show when={!selection()!.writable}><LockIcon/></Show>{selection()!.writable ? t("Черновик", "Draft") : t("Только просмотр", "Read-only")}</span>
-              </Show>
-            </div>
-            <Show when={active()?.name === selection()!.name} fallback={<Show when={selection()!.value}
-              fallback={<p class="muted">{selection()!.writable ? t("Выберите элемент в списке, чтобы изменить цвет.", "Select the item in the list to edit its color.") : t("Редактирование этого значения пока недоступно.", "Editing this value is not available yet.")}</p>}>
-              <div class="sample"><span class="muted">{t("Текущее значение", "Current value")}</span><Swatch value={selection()!.value} large/><code>{selection()!.value}</code></div>
-            </Show>}>
-              <form class="draft" onSubmit={event => {
+              <span class="row-detail"><Show when={row.value}><Swatch value={row.value}/><code>{row.value}</code></Show><Show when={!row.writable}><LockIcon/></Show></span>
+            </button>
+            <Show when={selection()?.name === row.name && !row.writable}>
+              <section class="inspector readonly-info">
+                <h2 title={row.name}>{rowName(row)}</h2>
+                <span class="entry-status"><LockIcon/>{t("Только просмотр", "Read-only")}</span>
+                <Show when={row.value}><code>{row.value}</code></Show>
+              </section>
+            </Show>
+            <Show when={active()?.name === row.name}>
+              <form class="draft" aria-label={t("Палитра цвета", "Color picker")} onSubmit={event => {
                 event.preventDefault();
-                if (locked()) return;
-                if (isRgb(value()) && changed()) send("commit", { itemId: selection()!.itemId, value: value() });
+                if (locked() || invalid() || !changed() || !row.itemId) return;
+                send("commit", { itemId: row.itemId, value: value() });
               }} onKeyDown={event => { if (event.key === "Escape" && !state().busy) { event.preventDefault(); cancel(); } }}>
-                <div class="pair">
-                  <div class="sample"><span class="muted">{t("Текущий цвет", "Current color")}</span>
-                    <Swatch value={selection()!.value} large/><code>{selection()!.value}</code></div>
-                  <div class="sample"><label class="muted" for="style-hex">{t("Новый цвет", "New color")}</label>
-                    <input class="color-pick" type="color" value={isRgb(value()) ? value() : selection()!.value ?? "#000000"}
-                      aria-label={t("Выбрать цвет", "Pick color")} disabled={locked()} onInput={event => setValue(event.currentTarget.value)}/>
-                    <input id="style-hex" type="text" spellcheck={false} aria-invalid={invalid() ? "true" : "false"} maxlength={7} value={value()}
-                      disabled={locked()} placeholder="#RRGGBB" onInput={event => setValue(event.currentTarget.value)}/>
-                    <Show when={invalid()}><span class="validation">{t("Формат: #RRGGBB", "Format: #RRGGBB")}</span></Show>
+                <ColorPalette color={hsv()} disabled={locked()} onColor={setColor} labels={{
+                  plane: t("Насыщенность и яркость. Стрелки вправо и влево меняют насыщенность, вверх и вниз — яркость.", "Saturation and brightness. Left and right change saturation; up and down change brightness."),
+                  planeValue: (s, v) => t(`Насыщенность ${s}%, яркость ${v}%`, `Saturation ${s}%, brightness ${v}%`),
+                  hue: t("Цветовой тон", "Hue"),
+                }}/>
+                <div class="picker-inputs">
+                  <div class="comparison">
+                    <div class="sample"><span class="muted">{t("Текущий", "Current")}</span><div><Swatch value={row.value}/><code>{row.value}</code></div></div>
+                    <div class="sample"><span class="muted">{t("Новый", "New")}</span><div><Swatch value={toHex(hsvToRgb(hsv()))}/><code>{invalid() ? "—" : value()}</code></div></div>
                   </div>
-                </div>
-                <div class="actions">
-                  <button class="primary" type="submit" disabled={locked() || !isRgb(value()) || !changed()}>{t("Применить", "Apply")}</button>
-                  <button type="button" class="secondary" disabled={state().busy} onClick={cancel}>{t("Отменить", "Cancel")}</button>
+                  <label class="hex-label" for="style-hex">HEX
+                    <input id="style-hex" type="text" spellcheck={false} aria-invalid={invalidHex() ? "true" : "false"} maxlength={7} value={value()}
+                      disabled={locked()} placeholder="#RRGGBB" onInput={event => setValue(event.currentTarget.value)}/>
+                  </label>
+                  <div class="rgb-inputs" role="group" aria-label="RGB"><For each={["R", "G", "B"]}>{(channel, i) =>
+                    <label>{channel}<input type="text" inputmode="numeric" maxlength={3} value={channels()[i()]}
+                      aria-invalid={/^\d{1,3}$/.test(channels()[i()]!) && Number(channels()[i()]) <= 255 ? "false" : "true"}
+                      disabled={locked()} onInput={event => setChannel(i(), event.currentTarget.value)}/></label>
+                  }</For></div>
+                  <Show when={invalid()}><span class="validation" role="status">{invalidHex() ? t("Формат: #RRGGBB", "Format: #RRGGBB") : t("Введите значения RGB от 0 до 255.", "Enter RGB values from 0 to 255.")}</span></Show>
+                  <Show when={palette().length > 0}><div class="reuse-colors" role="group" aria-label={t("Из этого стиля", "From this style")}>
+                    <span class="muted">{t("Из этого стиля", "From this style")}</span>
+                    <div class="reuse-swatches"><For each={palette()}>{item =>
+                      <button type="button" class="reuse-color" aria-pressed={!invalid() && sameRgb(item.value, value()) ? "true" : "false"}
+                        disabled={locked()} title={`${item.name} · ${item.value}`}
+                        aria-label={t(`Цвет ${item.value} из ${item.name}`, `Color ${item.value} from ${item.name}`)}
+                        onClick={() => setValue(item.value)}><Swatch value={item.value}/></button>
+                    }</For></div>
+                  </div></Show>
+                  <div class="actions">
+                    <button class="primary" type="submit" disabled={locked() || invalid() || !changed()}>{t("Применить", "Apply")}</button>
+                    <button type="button" class="secondary" disabled={state().busy} onClick={cancel}>{t("Отменить", "Cancel")}</button>
+                  </div>
                 </div>
               </form>
             </Show>
-          </Show>
-          <Show when={notice()}><p class={state().stale || state().notice === "failed" ? "notice warning" : "notice"} role="status">{notice()}</p></Show>
-        </section>
-      </div>
+          </li>
+        }</For></ul>
+      </section>
     </Show>
-    <Show when={!state().rows.length && notice()}><p class="notice" role="status">{notice()}</p></Show>
+    <Show when={notice()}><p class="notice" role="status">{notice()}</p></Show>
   </article>;
 }
 const root = document.getElementById("root");

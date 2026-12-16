@@ -60,13 +60,25 @@ exports.run = async () => {
   const row = '.monaco-list-row[aria-label^="F_ReportStyle."] .label-name';
   const readText = selector => ui.evaluate(`document.querySelector(${JSON.stringify(selector)})?.textContent?.trim()`);
   const clickUi = selector => ui.evaluate(`document.querySelector(${JSON.stringify(selector)})?.click()`);
-  async function openRgb() {
+  const paletteValue = () => ui.evaluate('document.querySelector("#style-hex")?.value');
+  async function openDraft() {
     await clickUi('.row-action[aria-label$="StyleItem.F_ProbeColor"]');
     await until(() => ui.evaluate('document.activeElement?.id === "style-hex"'), "HEX focused for keyboard");
-    assert.equal(await ui.evaluate('document.getElementById("style-hex").value'), "#FF00FF");
+    assert.equal(await paletteValue(), "#FF00FF");
+  }
+  async function openRgb() {
+    await openDraft();
     await workbench.typeText("#1379CA");
-    await until(() => ui.evaluate('document.querySelector("#style-hex")?.value === "#1379CA"'), "draft received keyboard input");
+    await until(async () => await paletteValue() === "#1379CA", "draft received keyboard input");
     await until(() => ui.evaluate('document.querySelector(".actions button[type=submit]")?.disabled === false'), "valid draft");
+  }
+  async function visualPointer(selector, startX, startY, endX = startX, endY = startY) {
+    const rect = await ui.evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
+      return { x: r.x, y: r.y, w: r.width, h: r.height }; })()`);
+    const point = (fractionX, fractionY) => [rect.x + fractionX * rect.w, rect.y + fractionY * rect.h];
+    await ui.pointer("mousePressed", ...point(startX, startY));
+    await ui.pointer("mouseMoved", ...point(endX, endY));
+    await ui.pointer("mouseReleased", ...point(endX, endY));
   }
   try {
     await clickWorkbench(row, "F_ReportStyle");
@@ -81,16 +93,45 @@ exports.run = async () => {
     assert.equal(await readText(".entry-status"), t("Только просмотр", "Read-only"));
     assert.equal(await ui.evaluate('!!document.querySelector(".draft")'), false);
     await capture("01-style-layout");
-    await openRgb();
-    if (narrowLight) {
-      await until(() => ui.evaluate('document.body.classList.contains("vscode-light")'), "light theme applied");
-      assert.deepEqual(await ui.evaluate(`(() => {
-        const rect = selector => document.querySelector(selector).getBoundingClientRect();
-        const current = rect(".draft .swatch-large"), next = rect(".draft .color-pick");
-        return [rect(".inspector").top >= rect(".elements").bottom,
-          document.documentElement.scrollWidth <= window.innerWidth, current.width === next.width, current.height === next.height];
-      })()`), [true, true, true, true], "narrow layout stacks, stays within bounds and has equal swatches");
-    }
+    await openDraft();
+    await visualPointer(".hue-field", .5, .45, .5, .55);
+    await until(async () => await paletteValue() !== "#FF00FF", "native hue drag changes the draft");
+    const hueColor = await paletteValue();
+    await visualPointer(".sv-field", .5, .28, 1.15, .55);
+    await until(async () => await paletteValue() !== hueColor, "native saturation/brightness drag through boundary changes the draft");
+    assert.equal(await ui.evaluate('document.activeElement?.className'), "sv-field");
+    assert.deepEqual(await snapshot(first), before, "dragging only changes the local draft");
+    await workbench.key("Escape", "Escape", 27);
+    await until(() => ui.evaluate('!document.querySelector(".draft") && document.activeElement?.classList.contains("row-action")'), "Escape closes and restores focus");
+    assert.deepEqual(await snapshot(first), before, "Escape did not write");
+    await openDraft();
+    const reused = await ui.evaluate('document.querySelector(".reuse-color")?.title.split(" · ").at(-1)');
+    assert.equal(reused, "#228800");
+    assert.match(await ui.evaluate('document.querySelector(".reuse-color").title'), /^ActivityColor /);
+    await clickUi(".reuse-color");
+    await until(async () => await paletteValue() === reused, "reused color is a local draft");
+    assert.deepEqual(await snapshot(first), before, "swatch reuse does not write");
+    await clickUi(".actions .secondary");
+    await until(() => ui.evaluate('!document.querySelector(".draft")'), "reuse cancelled");
+    await openDraft();
+    await workbench.typeText("#1");
+    assert.equal(await ui.evaluate('document.querySelector("button[type=submit]").disabled'), true, "partial HEX cannot apply");
+    const lastHue = await ui.evaluate('document.querySelector(".hue-field").getAttribute("aria-valuenow")');
+    assert.equal(lastHue, "300", "partial HEX did not move hue");
+    await ui.evaluate('document.getElementById("style-hex").select()');
+    await workbench.typeText("#1379CA");
+    await until(async () => await paletteValue() === "#1379CA", "exact RGB entered via HEX");
+    assert.deepEqual(await ui.evaluate('Array.from(document.querySelectorAll(".rgb-inputs input")).map(input=>input.value)'), ["19", "121", "202"]);
+    await ui.evaluate('document.querySelector(".rgb-inputs input").focus(); document.querySelector(".rgb-inputs input").select()');
+    await workbench.typeText("256");
+    await until(() => ui.evaluate('document.querySelector(".rgb-inputs input").getAttribute("aria-invalid") === "true" && document.querySelector("button[type=submit]").disabled'), "RGB outside byte range cannot apply");
+    assert.equal(await paletteValue(), "#1379CA");
+    await ui.evaluate('document.querySelector(".rgb-inputs input").select()');
+    await workbench.typeText("20");
+    await until(async () => await paletteValue() === "#1479CA", "exact RGB changes HEX");
+    await ui.evaluate('document.querySelector(".rgb-inputs input").select()');
+    await workbench.typeText("19");
+    await until(async () => await paletteValue() === "#1379CA", "exact RGB restores expected draft");
     await capture("02-style-draft");
     assert.deepEqual(await snapshot(first), before, "typing does not write");
     await clickUi(".actions .secondary");
