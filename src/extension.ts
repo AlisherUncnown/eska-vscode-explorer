@@ -1487,7 +1487,9 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
     const identity = () => JSON.stringify([project.info.projectId, project.info.root.objectId,
       project.info.scope, project.info.rootPath, project.info.sourcePath]);
     const originalIdentity = identity();
-    const receipt = await this.metadataObjects.run(tree, entry, operation, () => this.tree, this.treeLanguage);
+    const connection = this.connection.state;
+    const receipt = await this.metadataObjects.run(tree, entry, operation, () => this.tree, this.treeLanguage,
+      connection.kind === "ready" && connection.documentFormWizard === true);
     if (!receipt || this.disposed) return;
     const current = () => {
       if (this.tree !== tree || this.disposed || !tree.projects.includes(project) || !projectEnabled(project.info)
