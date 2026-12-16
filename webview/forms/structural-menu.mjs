@@ -1,3 +1,4 @@
+import { xmlAction } from './xml-context-menu.js';
 import { dataAuthoringStrings } from './DataAuthoring.jsx';
 import { elementTarget, targetKey } from './editor-model.mjs';
 import { formAddPlacement } from './form-drag.mjs';
@@ -48,6 +49,8 @@ export function openStructuralMenu(c, index, row, anchor, point) {
   if (structuralEditing && row.node.kind==='Table') actions.push({id:'tableColumns',label:dataAuthoringStrings(state.locale).dataColumns,icon:'add',run:()=>c.openEditor('tableColumns',target)});
   const parent = index.nodes.get(row.parent);
   if (parent) actions.push({id:'selectParent',label:s.editSelectParent,icon:'up',run:()=>c.select(parent.node,true)});
-  actions.push({id:'locate',label:s.source,icon:'xml',run:()=>c.post({type:'locate',target:{kind:'element',identity:row.node.identity}})});
+  if (state.phase === 'ready') actions.push(xmlAction(state, 'locate', s.source, () =>
+    c.post({ type: 'locate', target: { kind: 'element', identity: row.node.identity }, revision: state.revision, formSessionId: state.formSessionId })));
+  if (!actions.length) return;
   c.menu.open({anchor,...point,label:row.label,actions});
 }

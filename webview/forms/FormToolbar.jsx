@@ -11,7 +11,6 @@ export function FormToolbar(props) {
     const s = strings();
     const actions = [
       { id: 'appearance', label: s.editAppearance, icon: 'format', get disabled() { return !c.writable(); }, run: () => c.openEditor('appearance') },
-      { id: 'source', label: s.xml, icon: 'xml', run: () => c.post({ type: 'source' }) },
       { id: 'refresh', label: s.refresh, icon: 'reset', run: () => c.post({ type: 'refresh' }) },
     ];
     if (c.state.detached) actions.push(

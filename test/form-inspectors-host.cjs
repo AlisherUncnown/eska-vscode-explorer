@@ -3,6 +3,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const vscode = require('vscode');
 const { until, frame } = require('./webview-host.cjs');
+const { showPropertyXmlMenu } = require('./form-xml-context-host.cjs');
 
 exports.run = async () => {
   const fixture = JSON.parse(process.env.ESKA_HOST_FIXTURE), file = fixture.form.path;
@@ -11,8 +12,7 @@ exports.run = async () => {
   await vscode.commands.executeCommand('eska.explorer.connect');
   await vscode.commands.executeCommand('workbench.action.closeAuxiliaryBar');
   const document = await vscode.workspace.openTextDocument(vscode.Uri.file(file));
-  await vscode.window.showTextDocument(document, {preview:false});
-  await vscode.commands.executeCommand('eska.explorer.previewForm');
+  await vscode.commands.executeCommand('eska.explorer.previewForm', document.uri);
   const service = explorer.formPreview;
   await until(() => service.views.size === 1 && [...service.views.values()][0].phase === 'ready', 'inspector form ready');
   const view = [...service.views.values()][0], main = view.frames.get('main'), ui = await frame({fixedFormArea:true,state:{title:main.panel.title}});
@@ -49,8 +49,25 @@ exports.run = async () => {
   const received = [], failures = [], receive = service.receive.bind(service), failure = service.failure.bind(service);
   service.receive = async (...args) => { received.push(args[2]); return receive(...args); };
   service.failure = (...args) => { failures.push(String(args[1]?.stack ?? args[1])); return failure(...args); };
-  await ui.evaluate("const row=document.querySelector('.form-properties [data-property-name=Visible]');row.focus();row.dispatchEvent(new KeyboardEvent('keydown',{key:'F12',bubbles:true}))");
-  try { await until(() => vscode.window.activeTextEditor?.document.uri.fsPath === file && !vscode.window.activeTextEditor.selection.isEmpty, 'property F12 reaches source'); }
+  const property = "document.querySelector('.form-properties [data-property-name=Visible]')";
+  await ui.evaluate(`(() => {
+    const row = ${property};
+    row.focus();
+    for (const key of ["Enter", "F12"]) row.dispatchEvent(new KeyboardEvent("keydown",{ key, bubbles:true, cancelable:true }));
+  })()`);
+  await new Promise(resolve => setTimeout(resolve, 150));
+  assert.ok(!received.some(message => message.type === 'locate' || message.type === 'source'), 'Enter/F12 leave XML closed');
+  assert.ok(!vscode.window.tabGroups.all.flatMap(group => group.tabs).some(tab => tab.input instanceof vscode.TabInputText
+    && tab.input.uri.fsPath === file), 'inspectors do not create an XML tab');
+  assert.ok(!await ui.evaluate("document.querySelector('.form-property-actions button[aria-label=\"Open XML\"]') || document.querySelector('.form-property-actions button[aria-label=\"Открыть XML\"]')"));
+  // Menu visibility alone must not issue navigation.
+  await showPropertyXmlMenu(ui, property, true);
+  assert.ok(!received.some(message => message.type === 'locate' || message.type === 'source'));
+  await ui.screenshot(`form-property-xml-context-${vscode.env.language}.png`);
+  await ui.evaluate("document.querySelector('.form-action-menu').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))");
+  await showPropertyXmlMenu(ui, property);
+  await ui.evaluate("document.querySelector('.form-action-menu [data-edit-action=locateProperty]').click()");
+  try { await until(() => vscode.window.activeTextEditor?.document.uri.fsPath === file && !vscode.window.activeTextEditor.selection.isEmpty, 'explicit property XML context action reaches source'); }
   catch (error) {
     await fs.writeFile(path.join(fixture.root,'host-result.json'), JSON.stringify({passed:false,error:String(error.stack??error),received,failures,
       phase:view.phase,notice:view.notice,editor:vscode.window.activeTextEditor?.document.uri.toString(),selection:vscode.window.activeTextEditor?.selection}));

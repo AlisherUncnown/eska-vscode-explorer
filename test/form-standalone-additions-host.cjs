@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const { openPropertyXml } = require('./form-xml-context-host.cjs');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const vscode = require('vscode');
@@ -109,7 +110,7 @@ async function dirtyAndDetached(service, { ui, view, main, document, source }) {
   await awaitRevision(view);
   const property = platformRow('Source');
   await until(() => ui.evaluate(`!!${property}`), 'standalone source shown in palette');
-  await ui.evaluate(`${property}.dispatchEvent(new KeyboardEvent('keydown',{key:'F12',bubbles:true}))`);
+  await openPropertyXml(ui, `${property}`);
   await until(() => {
     const editor = vscode.window.activeTextEditor;
     return editor?.document === document && editor.document.getText(editor.selection).includes('<Item>Rows</Item>');

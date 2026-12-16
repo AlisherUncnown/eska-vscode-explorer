@@ -1,4 +1,5 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from 'solid-js';
+import { isContextMenuKey, openXmlContext, xmlAction, xmlMenuKeys } from './xml-context-menu.js';
 import { PropertyPalette } from './PropertyPalette.jsx';
 import { PropertyGroups } from './PropertyGroups.jsx';
 import { PropertyValue } from './PropertyValue.jsx';
@@ -35,23 +36,25 @@ function DeclaredProperties(props) {
     return result;
   });
   const state = props.state;
-  const source = field => {
-    if (!props.locate || state.phase !== 'ready') return;
+  const canLocate = () => props.locate && state.phase === 'ready';
+  const label = field => field.caption?.[state.locale.startsWith('ru') ? 'ru-RU' : 'en-US'] ?? field.key.name;
+  const sourceMenu = (field, event) => {
+    if (!canLocate()) return;
     const occurrence = props.fields.slice(0, props.fields.indexOf(field))
       .filter(item => item.key.name === field.key.name && item.key.namespace === field.key.namespace).length;
-    props.locate({ kind: 'property', property: field.key, occurrence });
+    const target = { kind: 'property', property: field.key, occurrence };
+    openXmlContext(props.menu, event, label(field), [xmlAction(state, 'locateProperty', state.strings.source, () => props.locate(target))]);
   };
   return <For each={['propertyMain', 'propertyLayout', 'propertyBehavior', 'propertyData', 'events', 'propertyAdditional']}>{group =>
     <Show when={groups().get(group)?.length}>
       <table class="form-properties"><tbody>
       <Show when={!state.authoring}><tr class="form-declared-category"><th colspan="2">{state.strings[group]}</th></tr></Show>
-      <For each={groups().get(group)}>{field => <tr tabindex={props.locate ? 0 : undefined}
+      <For each={groups().get(group)}>{field => <tr tabindex={canLocate() ? 0 : undefined} aria-keyshortcuts={canLocate() ? xmlMenuKeys : undefined}
         data-property-name={field.key.name} data-property-namespace={field.key.namespace ?? ''} data-palette-source="declared"
         title={`{${field.key.namespace ?? ''}}${field.key.name}`}
-        onKeyDown={event => {
-          if (event.target === event.currentTarget && props.locate && ['F12', 'Enter'].includes(event.key)) { event.preventDefault(); source(field); }
-        }}>
-        <th>{field.caption?.[state.locale.startsWith('ru') ? 'ru-RU' : 'en-US'] ?? field.key.name}</th>
+        onContextMenu={event => sourceMenu(field, event)}
+        onKeyDown={event => { if (isContextMenuKey(event)) sourceMenu(field, event); }}>
+        <th>{label(field)}</th>
         <td><PropertyValue field={field} state={state}/></td>
       </tr>}</For>
       </tbody></table>
@@ -103,7 +106,7 @@ export function PropertyInspector(props) {
   const palette = createMemo(() => !data() && state.palette?.revision === state.revision && state.palette?.formSessionId === state.formSessionId
     && key({identity: state.palette.identity}) === node().key ? state.palette : null);
   const locate = target => c.post({ type: 'locate', revision: state.revision, formSessionId: state.formSessionId,
-    target: { ...target, identity: node().identity } });
+    target: { identity: node().identity, ...target } });
   const openHandler = index => c.post({ type: 'handler', index, revision: state.revision, formSessionId: state.formSessionId });
 
   const paletteHandlers = createMemo(() => {
@@ -258,13 +261,24 @@ export function PropertyInspector(props) {
     && handlers().filter(item => item.handler.event === entry.handler.event).length === 1;
   const canShow = () => !data() && node().presentation.displayed !== false;
   const canLocate = () => state.phase === 'ready' && (!data() || props.canLocateData(data()));
+  const canLocateBinding = () => state.phase === 'ready' && !data() && !related() && node().presentation.binding;
+  const contextMenu = event => {
+    const row = data(), identity = node().identity, actions = [];
+    if (canLocate()) actions.push(xmlAction(state, 'locateContext', state.strings.source,
+      () => row ? props.locateData(row) : locate({ kind: 'element', identity })));
+    if (canLocateBinding()) actions.push(xmlAction(state, 'locateBinding', state.strings.sourceBinding,
+      () => locate({ kind: 'binding', identity }), 'link'));
+    openXmlContext(c.menu, event, label(), actions);
+  };
 
   return <section class="form-pane form-pane--properties" aria-label={state.strings.properties}>
     <header class="form-pane-heading"><h2>{state.strings.properties}</h2>
       <Show when={state.authoring}><label class="form-overrides"><input type="checkbox" checked={overridden()} onChange={event=>setOverridden(event.currentTarget.checked)}/>{state.strings.editOverridden}</label></Show>
     </header>
     <div ref={scroll} class="form-table-scroll form-property-scroll">
-      <div class="form-property-context">
+      <div class="form-property-context" tabindex={canLocate() ? 0 : undefined}
+        aria-keyshortcuts={canLocate() ? xmlMenuKeys : undefined}
+        onContextMenu={contextMenu} onKeyDown={event => { if (isContextMenuKey(event)) contextMenu(event); }}>
         <div class="form-context-kind"><InspectorIcon name={data() ? dataGlyph(data(), props.index) : nodeGlyph(node().kind)}/>{kind()}</div>
         <h3 title={path() ?? data()?.name ?? label()}>{label()}</h3>
         <Show when={contextPath()}><div class="form-context-path" title={path()}>{contextPath()}</div></Show>
@@ -272,8 +286,6 @@ export function PropertyInspector(props) {
           <Show when={titleField()}><button type="button" class="form-icon-button" data-edit-action="editTitle" disabled={!c.writable()} aria-keyshortcuts="F2"
             title={`${state.strings.editTitle} (F2)`} aria-label={state.strings.editTitle} onClick={editTitle}><InspectorIcon name="edit"/></button></Show>
           <Show when={canShow()}><InspectorIconButton icon="preview" label={state.strings.showOnForm} onClick={() => props.showOnForm(node())}/></Show>
-          <Show when={canLocate()}><InspectorIconButton icon="xml" label={state.strings.source} onClick={() => data() ? props.locateData(data()) : locate({ kind: 'element' })}/></Show>
-          <Show when={!data() && !related() && node().presentation.binding}><InspectorIconButton icon="link" label={state.strings.binding} onClick={() => locate({ kind: 'binding' })}/></Show>
         </div>
       </div>
       <Show when={usages().length}><section class="form-usage-list" aria-label={state.strings.usages}>
@@ -303,9 +315,9 @@ export function PropertyInspector(props) {
         <Show when={!multi() && !overridden() && !data() && palette()?.rows} fallback={<>
           <Show when={multi() || overridden() || data() || palette() || !state.authoring}>{sidebarForm()}</Show>
           <Show when={!multi() && !overridden()}><DeclaredProperties fields={(data() ? contextFields() : node().properties).filter(field => !fields().has(field.key.name))}
-            state={state} locate={data() ? undefined : locate}/></Show>
+            state={state} menu={c.menu} locate={data() ? undefined : locate}/></Show>
         </>}>
-          <PropertyPalette palette={palette()} node={node()} state={state} locate={locate}
+          <PropertyPalette palette={palette()} node={node()} state={state} menu={c.menu} locate={locate}
             exclude={row => frequent().includes(row.id.replace(/^platform:/, '')) || !!commandSetField() && row.id === 'platform:CommandSet'}
             field={editField} control={control} handlers={paletteHandlers()} openHandler={openHandler} editableHandler={editableHandler}/>
           {sidebarForm(additionalField)}
