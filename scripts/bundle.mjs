@@ -34,8 +34,11 @@ const browserOptions = { ...bundleOptions, outdir: "out", minifyIdentifiers: tru
     });
   } }]
 };
-const [query, form, settings, scm, history, roles, styles, properties] = await Promise.all([
+const [query, queryStyles, form, settings, scm, history, roles, styles, properties] = await Promise.all([
   build({ ...browserOptions, entryPoints: { "query-designer": "webview/query/index.jsx" } }),
+  // Preserve CSS values, selector ordering and style semantics; only drop whitespace from the packaged asset.
+  build({ entryPoints: ["resources/query/designer.css"], outfile: "out/query-designer.css",
+    metafile: true, minifyWhitespace: true }),
   build({ ...browserOptions, entryPoints: { "form-preview": "webview/forms/index.jsx" } }),
   build({ ...browserOptions, entryPoints: { "project-settings": "webview/settings/index.jsx" } }),
   build({ ...browserOptions, entryPoints: { "scm-view": "webview/scm/index.jsx" } }),
@@ -45,8 +48,8 @@ const [query, form, settings, scm, history, roles, styles, properties] = await P
   build({ ...browserOptions, format: "esm", entryPoints: { "properties-context-menu": "webview/properties/context-menu.ts", "properties-editing": "resources/properties/editing.mjs" } }),
 ]);
 const browser = {
-  inputs: { ...query.metafile.inputs, ...form.metafile.inputs, ...settings.metafile.inputs, ...scm.metafile.inputs, ...history.metafile.inputs, ...roles.metafile.inputs, ...styles.metafile.inputs, ...properties.metafile.inputs },
-  outputs: { ...query.metafile.outputs, ...form.metafile.outputs, ...settings.metafile.outputs, ...scm.metafile.outputs, ...history.metafile.outputs, ...roles.metafile.outputs, ...styles.metafile.outputs, ...properties.metafile.outputs },
+  inputs: { ...query.metafile.inputs, ...queryStyles.metafile.inputs, ...form.metafile.inputs, ...settings.metafile.inputs, ...scm.metafile.inputs, ...history.metafile.inputs, ...roles.metafile.inputs, ...styles.metafile.inputs, ...properties.metafile.inputs },
+  outputs: { ...query.metafile.outputs, ...queryStyles.metafile.outputs, ...form.metafile.outputs, ...settings.metafile.outputs, ...scm.metafile.outputs, ...history.metafile.outputs, ...roles.metafile.outputs, ...styles.metafile.outputs, ...properties.metafile.outputs },
 };
 // Asset names include hashes; an incremental build must not package older font engines.
 const assets = new Set(Object.keys(browser.outputs).map(file => resolve(file)));

@@ -15,6 +15,7 @@ STYLE_BUNDLES = ('out/style-colors.js', 'out/style-colors.css')
 SETTINGS_BUNDLE = 'out/project-settings.js'
 PROPERTY_CONTEXT_BUNDLE = 'out/properties-context-menu.js'
 PROPERTY_EDITING_BUNDLE = 'out/properties-editing.js'
+QUERY_STYLESHEET = 'out/query-designer.css'
 SCM_BUNDLES = {
     'eska.explorer.scm.commit': ('out/scm-view.js', 'out/scm-view.css'),
     'eska.explorer.scmHistory.refresh': ('out/scm-history.js', 'out/scm-history.css'),
@@ -63,7 +64,7 @@ def form_runtime_assets(root, manifest):
         assert set(STYLE_BUNDLES) <= outputs, 'Missing style browser output metadata'
         outputs.difference_update(STYLE_BUNDLES)
     entrypoints = {'out/query-designer.js', 'out/form-preview.js'}
-    required = entrypoints | {'out/form-preview.css'}
+    required = entrypoints | {'out/form-preview.css', QUERY_STYLESHEET}
     assert required <= outputs, 'Missing form browser output metadata'
     fonts = outputs - required
     assert all(re.fullmatch(r'out/form-fonts/[A-Za-z0-9_-]+\.(?:ttf|wasm)', name) for name in fonts), 'Unexpected form browser output'
@@ -76,7 +77,7 @@ def form_runtime_assets(root, manifest):
     pictures += [f'{picture_root}/UserTemplateDelete/100.png', f'{picture_root}/NOTICE.md', f'{picture_root}/LICENSE-MIT']
     for name in pictures:
         assert (root / name).is_file(), f'Missing form picture resource: {name}'
-    return sorted(outputs - {'out/query-designer.js'}) + pictures
+    return sorted(outputs - {'out/query-designer.js', QUERY_STYLESHEET}) + pictures
 
 
 def check(archive, source=None):
@@ -94,10 +95,10 @@ def check(archive, source=None):
         assert identity.attrib['Version'] == manifest['version']
         shipped = json.loads(package.read('extension/package.json'))
         assert all(shipped.get(key) == value for key, value in manifest.items()), 'Packaged manifest differs'
-        required = ['package.json', 'package.nls.json', 'package.nls.ru.json', 'README.md', 'CHANGELOG.md', 'LICENSE', 'resources/icons/support/LICENSE', 'resources/icons/support/NOTICE.md', 'out/extension.js', 'out/query-designer.js', PROPERTY_CONTEXT_BUNDLE, PROPERTY_EDITING_BUNDLE, 'docs/setup.md', 'docs/setup.ru.md']
+        required = ['package.json', 'package.nls.json', 'package.nls.ru.json', 'README.md', 'CHANGELOG.md', 'LICENSE', 'resources/icons/support/LICENSE', 'resources/icons/support/NOTICE.md', 'out/extension.js', 'out/query-designer.js', QUERY_STYLESHEET, PROPERTY_CONTEXT_BUNDLE, PROPERTY_EDITING_BUNDLE, 'docs/setup.md', 'docs/setup.ru.md']
         if manifest.get('icon'):
             required.append(manifest['icon'])
-        required += [path.relative_to(root).as_posix() for pattern in ['out/THIRD-PARTY-NOTICES.txt', 'resources/analyzer-notices/*', 'resources/language/*', 'resources/icons/**/*.svg', 'resources/properties/*.css', 'resources/properties/*.js', 'resources/properties/*.mjs', 'resources/rename/*.css', 'resources/rename/*.js', 'resources/shared/*.css', 'resources/query/*.css'] for path in root.glob(pattern) if path.relative_to(root).as_posix() != 'resources/properties/editing.mjs']
+        required += [path.relative_to(root).as_posix() for pattern in ['out/THIRD-PARTY-NOTICES.txt', 'resources/analyzer-notices/*', 'resources/language/*', 'resources/icons/**/*.svg', 'resources/properties/*.css', 'resources/properties/*.js', 'resources/properties/*.mjs', 'resources/rename/*.css', 'resources/rename/*.js', 'resources/shared/*.css'] for path in root.glob(pattern) if path.relative_to(root).as_posix() != 'resources/properties/editing.mjs']
         required += form_runtime_assets(root, manifest)
         if contributes_command(manifest, 'eska.explorer.configureProject'):
             required += [SETTINGS_BUNDLE, 'resources/settings/settings.css']

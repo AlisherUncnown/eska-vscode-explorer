@@ -6,6 +6,7 @@
 !CHANGELOG.md
 !out/extension.js
 !out/query-designer.js
+!out/query-designer.css
 !out/project-settings.js
 !out/scm-view.js
 !out/scm-view.css
@@ -38,7 +39,6 @@
 !resources/forms/jet/UserTemplateDelete/100.png
 !resources/forms/jet/NOTICE.md
 !resources/forms/jet/LICENSE-MIT
-!resources/query/*.css
 !resources/shared/*.css
 !resources/settings/*.css
 

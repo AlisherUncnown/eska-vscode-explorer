@@ -37,7 +37,7 @@ export async function verifyRuntime(vsix, {checkout,installed,forms = false} = {
       zip.readEntry();
     });
   } finally { zip.close(); }
-  const required = ['out/extension.js','resources/properties/view.js','out/properties-context-menu.js','out/properties-editing.js',...(forms ? ['out/form-preview.js','out/form-preview.css'] : [])];
+  const required = ['out/extension.js','resources/properties/view.js','out/properties-context-menu.js','out/properties-editing.js','out/query-designer.css',...(forms ? ['out/form-preview.js','out/form-preview.css'] : [])];
   if (required.some(path => !names.has(path.toLowerCase())) || forms && (!files.some(file => /^out\/form-fonts\/.*\.wasm$/.test(file.path)) || !files.some(file => /^out\/form-fonts\/.*\.ttf$/.test(file.path)))) throw harnessFailure('vsix_runtime_missing');
   files.sort((a,b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
   return {vsixSha256:digest(data),manifestSha256:digest(JSON.stringify(files)),files};
