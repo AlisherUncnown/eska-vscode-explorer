@@ -53,6 +53,7 @@ const label = (name: string) => {
   return match ? t(match[1], match[2]) : name;
 };
 const caption = ({ id, name, kind }: Identity) => {
+  if (kind === "DocumentJournal") return t("Журнал документов.", "Document journal.") + name;
   if (kind === "ChartOfAccounts") return t("План счетов.", "Chart of accounts.") + name;
   if (kind === "ChartOfCalculationTypes") return t("План видов расчёта.", "Chart of calculation types.") + name;
   if (kind === "AccountingRegister") return t("Регистр бухгалтерии.", "Accounting register.") + name;
