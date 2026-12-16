@@ -291,9 +291,14 @@ class PropertyTab implements vscode.Disposable {
     this.editorNotice(key);
   }
 
+  private editingHint(): Parameters<typeof message>[1] {
+    return this.editor.schema?.fields.some(field => field.schema.domain === "styleFontHeight")
+      ? "propertyStyleFontHeightEditingHint" : "propertyEditingHint";
+  }
+
   /** Editing status updates reuse the current values rather than starting another source load. */
   private editorNotice(key: Parameters<typeof message>[1]): void {
-    this.state = this.makeState(this.state.status, message(vscode.env.language, key));
+    this.state = this.makeState(this.state.status, message(vscode.env.language, key === "propertyEditingHint" ? this.editingHint() : key));
     this.publish();
   }
 
@@ -337,7 +342,7 @@ class PropertyTab implements vscode.Disposable {
       delete this.editor.draftTitles[id];
       this.pendingEdits.delete(id);
       const notice = !this.editor.blocked && !this.editor.busy && !Object.keys(this.editor.drafts).length
-        ? message(vscode.env.language, "propertyEditingHint") : this.state.notice;
+        ? message(vscode.env.language, this.editingHint()) : this.state.notice;
       this.state = this.makeState(this.state.status, notice);
       this.publish();
       return;
@@ -734,6 +739,7 @@ class PropertyTab implements vscode.Disposable {
         chooseValue: text("propertyChooseValue"), rename: text("rename"), predefinedMove: text("predefinedMoveApply"),
         choiceParameterName: text("propertyChoiceParameterName"), parameterName: text("propertyParameterName"),
         integerRange: text("propertyIntegerRange", "{0}", "{1}"),
+        styleFontHeight: text("propertyStyleFontHeight"), styleFontHeightRange: text("propertyStyleFontHeightRange"),
         inheritedNumerator: text("propertyInheritedNumerator"),
         hierarchyDisabled: text("propertyHierarchyDisabled"),
         extDimensionTypesMissing: text("propertyExtDimensionTypesMissing"),

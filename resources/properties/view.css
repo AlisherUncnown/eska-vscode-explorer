@@ -140,6 +140,8 @@ h1 { font-size: 1.65em; font-weight: 600; line-height: 1.3; margin: 8px 0 0; ove
 .history-button { margin-top: 8px; }
 .property-editors { display: grid; gap: 14px; margin-top: 2px; }
 .property-editor { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 10px; max-width: 700px; }
+.style-font-height-row { grid-template-columns: minmax(0, 76px) minmax(0, 1fr); }
+.style-font-height-row .property-constraint { grid-column: 1 / -1; }
 .property-constraint { grid-column: 1; grid-row: 3; color: var(--vscode-descriptionForeground); }
 .property-restriction { margin: 8px 0 0; color: var(--vscode-descriptionForeground); font-size: 0.9em; }
 .property-editor > label { grid-column: 1 / -1; color: var(--vscode-descriptionForeground); }

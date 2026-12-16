@@ -217,7 +217,7 @@ try {
   if (basename(suite) === "form-button-links-host.cjs") fixture.buttonTypes = await (await import("./form-fixture.mjs")).createButtonLinksSource(fixture);
   if (basename(suite) === "form-button-types-host.cjs") fixture.buttonTypes = await (await import("./form-fixture.mjs")).createButtonTypesSource(fixture);
   if (basename(suite) === "form-picture-composition-host.cjs") fixture.pictureComposition = await (await import("./form-fixture.mjs")).createPictureCompositionSource(fixture);
-  if (["form-style-composition-host.cjs", "style-color-override-host.cjs"].includes(basename(suite))) fixture.styleComposition = await (await import("./form-fixture.mjs")).createStyleCompositionSource(fixture);
+  if (["form-style-composition-host.cjs", "style-color-override-host.cjs", "extension-own-style-font-height-host.cjs"].includes(basename(suite))) fixture.styleComposition = await (await import("./form-fixture.mjs")).createStyleCompositionSource(fixture);
   if (basename(suite) === "form-owners-host.cjs") fixture.formOwners = await (await import("./form-fixture.mjs")).createOwnerFormSource(fixture);
   if (basename(suite) === "form-composition-host.cjs") fixture.formComposition = await (await import("./form-fixture.mjs")).createCompositionFormSource(fixture);
   if (basename(suite) === "form-activity-host.cjs") fixture.formActivity = await (await import("./form-fixture.mjs")).createFormActivitySource(fixture);

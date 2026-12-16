@@ -50,13 +50,14 @@ export function editorView(document, property, fields, snapshot, post) {
     const controlId = `edit-${index}`;
     label.htmlFor = controlId;
     const schema = field.schema;
+    const fontHeight = schema.kind === "text" && schema.domain === "styleFontHeight";
     const control = document.createElement(schema.kind === "enum" ? "select" : ["dataType", "reference", "value", "types", "references"].includes(schema.kind) ? "button"
       : schema.kind === "text" && (value.includes("\n") || field.path.at(-1).key.name === "Comment") ? "textarea" : "input");
     control.id = controlId;
     control.dataset.editId = id;
     control.className = schema.kind === "boolean" ? "boolean-checkbox" : "property-input";
     control.disabled = snapshot.editing.busy || snapshot.editing.blocked;
-    control.setAttribute("aria-label", name || property.caption?.[snapshot.language] || property.key.name);
+    control.setAttribute("aria-label", fontHeight ? snapshot.labels.styleFontHeight : name || property.caption?.[snapshot.language] || property.key.name);
     const send = (type, change) => post({ type, revision: snapshot.revision, field: index, ...(change ? { change } : {}) });
     if (["dataType", "reference", "value", "types", "references"].includes(schema.kind)) {
       control.type = "button";
@@ -92,11 +93,20 @@ export function editorView(document, property, fields, snapshot, post) {
         if (control.tagName === "TEXTAREA") control.rows = Math.min(8, Math.max(2, value.split("\n").length));
         else control.type = "text";
         const integer = schema.kind === "integer" || schema.kind === "unsignedInteger";
-        if (integer || schema.kind === "decimal") control.inputMode = integer ? "numeric" : "decimal";
+        if (integer || schema.kind === "decimal" || fontHeight) control.inputMode = integer ? "numeric" : "decimal";
         if (integer) {
           const hint = document.createElement("small");
           hint.id = `${controlId}-range`; hint.className = "property-constraint";
           hint.textContent = snapshot.labels.integerRange.replace("{0}", String(schema.min)).replace("{1}", String(schema.max));
+          control.setAttribute("aria-describedby", hint.id);
+          row.append(hint);
+        }
+        if (fontHeight) {
+          control.dataset.styleFontHeight = "";
+          row.classList.add("style-font-height-row");
+          const hint = document.createElement("small");
+          hint.id = `${controlId}-range`; hint.className = "property-constraint";
+          hint.textContent = snapshot.labels.styleFontHeightRange;
           control.setAttribute("aria-describedby", hint.id);
           row.append(hint);
         }
@@ -117,27 +127,43 @@ export function editorView(document, property, fields, snapshot, post) {
       apply.type = "button"; apply.className = "draft-save"; apply.textContent = snapshot.labels.apply;
       apply.hidden = !draft; apply.disabled = control.disabled;
       apply.addEventListener("click", () => send("commit", change()));
+      const cancel = fontHeight ? document.createElement("button") : null;
+      function discard() {
+        control.value = field.value; delete snapshot.editing.drafts[id]; apply.hidden = true;
+        if (cancel) cancel.hidden = true;
+        send("cancelDraft");
+      }
+      if (cancel) {
+        cancel.type = "button"; cancel.className = "draft-save font-height-cancel"; cancel.textContent = snapshot.labels.cancel;
+        cancel.hidden = !draft; cancel.disabled = snapshot.editing.busy;
+        cancel.addEventListener("click", discard);
+      }
       control.addEventListener("input", () => {
         const proposal = change();
         if (proposal.value === field.value) delete snapshot.editing.drafts[id];
         else snapshot.editing.drafts[id] = proposal;
         apply.hidden = proposal.value === field.value;
+        if (cancel) cancel.hidden = apply.hidden;
         send("draft", proposal);
       });
       if (["boolean", "enum"].includes(schema.kind)) control.addEventListener("change", () => send("commit", change()));
       else {
-        control.addEventListener("blur", () => { if (control.value !== field.value) send("commit", change()); });
+        if (!fontHeight) control.addEventListener("blur", () => { if (control.value !== field.value) send("commit", change()); });
         control.addEventListener("keydown", event => {
           if (event.key === "Escape") {
             event.preventDefault(); event.stopPropagation();
-            control.value = field.value; delete snapshot.editing.drafts[id]; apply.hidden = true;
-            send("cancelDraft");
+            discard();
           } else if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
             event.preventDefault(); send("commit", change());
           }
         });
       }
-      row.append(apply);
+      if (cancel) {
+        const actions = document.createElement("div");
+        actions.className = "draft-actions";
+        actions.append(apply, cancel);
+        row.append(actions);
+      } else row.append(apply);
     }
     if (schema.kind === "boolean") {
       label.textContent = name || property.caption?.[snapshot.language] || property.key.name;

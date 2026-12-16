@@ -26,3 +26,14 @@ test("schema-only rows appear once and have no source range to open",()=>{
   expect(rows.at(-1)?.value).toEqual({kind:"text",text:"true"});
   expect(visiblePropertyRows([current],{...editing,unlocked:false}).map(row=>row.key.name)).toEqual(["Name"]);
 });
+
+test("only an advertised style font height relabels the existing Value row", () => {
+  const original: PropertyChoice = { ...current, key: key("Value"), label: "Value", caption: { "ru-RU": "Значение", "en-US": "Value" } };
+  const supported: EditingView = { ...editing, schema: { ...editing.schema!, fields: [
+    { ...field("Value", "16"), schema: { kind: "text", domain: "styleFontHeight" } },
+  ] } };
+  expect(visiblePropertyRows([original], supported)[0]?.caption).toEqual({ "ru-RU": "Размер шрифта", "en-US": "Font size" });
+  expect(visiblePropertyRows([original], supported)[0]?.index).toBe(original.index);
+  expect(visiblePropertyRows([original], { ...supported, unlocked: false })[0]?.caption).toEqual(original.caption);
+  expect(visiblePropertyRows([original], editing)[0]?.caption).toEqual(original.caption);
+});
