@@ -192,7 +192,10 @@ test("register route accepts the typed opaque registry identity; it is not an ex
   const entry = {project:{info:{type:"configuration"}},node:{metadataKind:"information-register",id:{kind:"object",objectId:"opaque-id"}}};
   assert.deepEqual(roleRightsTarget(entry),{objectId:"opaque-id"});
   assert.deepEqual(roleRightsTarget({...entry,node:{...entry.node,metadataKind:"accumulation-register"}}),{objectId:"opaque-id"});
-  assert.equal(roleRightsTarget({...entry,node:{...entry.node,metadataKind:"accounting-register"}}),undefined);
+  for (const metadataKind of ["accounting-register","calculation-register"]) {
+    assert.deepEqual(roleRightsTarget({...entry,node:{...entry.node,metadataKind}}),{objectId:"opaque-id"});
+  }
+  assert.equal(roleRightsTarget({...entry,node:{...entry.node,metadataKind:"chart-of-accounts"}}),undefined);
   for (const metadataKind of ["report","data-processor"]) {
     assert.deepEqual(roleRightsTarget({...entry,node:{...entry.node,metadataKind}}),{objectId:"opaque-id"});
     assert.equal(roleRightsTarget({...entry,project:{info:{type:metadataKind === "report" ? "report" : "processing"}},node:{...entry.node,metadataKind}}),undefined);
