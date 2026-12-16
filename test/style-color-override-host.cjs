@@ -72,8 +72,12 @@ exports.run = async () => {
     await until(() => ui.evaluate('document.querySelector(".style-pane")?.getAttribute("aria-busy") === "false"'), "styles loaded");
     assert.equal(await readText(".style-pane h1"), "F_ReportStyle");
     assert.equal(await ui.evaluate('document.querySelectorAll(".row-action").length'), 1, "only owned literal RGB can be edited");
-    assert.equal(await ui.evaluate('Array.from(document.querySelectorAll("tbody tr")).some(r=>r.textContent.includes("F_ProbeFont") && !r.querySelector("button"))'), true);
+    assert.equal(await ui.evaluate('Array.from(document.querySelectorAll(".row-button")).some(r=>r.textContent.includes("F_ProbeFont") && !r.classList.contains("row-action"))'), true);
     assert.ok(!vscode.window.visibleTextEditors.some(editor => editor.document.uri.fsPath === descriptor), "ordinary click must not reopen XML");
+    await clickUi('.row-button[data-row="StyleItem.F_ProbeFont"]');
+    await until(async () => await readText(".inspector h2") === "F_ProbeFont", "select and inspect a read-only item");
+    assert.equal(await readText(".entry-status"), t("Только просмотр", "Read-only"));
+    assert.equal(await ui.evaluate('!!document.querySelector(".draft")'), false);
     await capture("01-style-layout");
     await openRgb();
     await capture("02-style-draft");
