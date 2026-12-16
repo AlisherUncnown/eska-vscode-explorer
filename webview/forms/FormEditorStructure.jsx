@@ -2,6 +2,7 @@ import { For, Show, createMemo, createSignal } from 'solid-js';
 import { TypeChoice } from './FormEditorFields.jsx';
 import { FormTypeEditor } from './FormTypeEditor.jsx';
 import { validFormDefinitionName } from './form-definition-name.js';
+import { isDynamicList, mainTables, nativeDefinitionProperties } from './native-form-definition.js';
 import { addType, definitionSections, property, targetKey } from './editor-model.mjs';
 
 function pathLabel(node, index, strings) {
@@ -148,6 +149,11 @@ export function FormDefinitionEditor(props) {
   const section = definitionSections[props.section];
   const canColumn = section === 'attribute' && props.node?.target.kind === 'attribute';
   const [column, setColumn] = createSignal(!!props.table);
+  const [main, setMain] = createSignal(false);
+  const [mainTable, setMainTable] = createSignal('');
+  const topAttribute = () => section === 'attribute' && !column();
+  const automaticList = () => topAttribute() && isDynamicList(type());
+  const tables = createMemo(() => mainTables(props.options?.choices ?? []));
   function updateName(input) {
     setName(input.value);
     input.setCustomValidity(validFormDefinitionName(input.value.trim()) ? '' : s.editInvalidName);
@@ -156,7 +162,10 @@ export function FormDefinitionEditor(props) {
     event.preventDefault();
     if (!validFormDefinitionName(name().trim()) || !section) return;
     props.submit([{ kind: 'addDefinition', section, parent: column() ? props.node.target : null, ...(column() && props.table ? { table: props.table } : {}),
-      name: name().trim(), properties: type() ? [property('Type', type())] : [] }]);
+      name: name().trim(), properties: [
+        ...(type() ? [property('Type', type())] : []),
+        ...nativeDefinitionProperties(topAttribute() && props.allowMain && main(), automaticList() ? mainTable() : ''),
+      ] }]);
   }
   return <form id="form-edit-draft" class="form-edit-form" onSubmit={submit}>
     <Show when={canColumn} fallback={<strong>{s[section === 'attribute' ? 'editAttribute' : section === 'command' ? 'editCommand' : 'editParameter']}</strong>}>
@@ -169,5 +178,14 @@ export function FormDefinitionEditor(props) {
       value={type()?.Record[0]?.value.QualifiedText?.key} change={key => setType(key ? addType(key).value : undefined)} strings={s}/></label>}>
       <FormTypeEditor strings={s} locale={props.locale} options={props.options} value={type()} change={setType}/>
     </Show></Show>
+    <Show when={topAttribute() && props.allowMain}>
+      <label class="form-edit-check"><input type="checkbox" data-form-main-attribute checked={main()} onChange={event => setMain(event.currentTarget.checked)}/>{s.primaryAttribute}</label>
+    </Show>
+    <Show when={automaticList() && tables().length}>
+      <label>{s.editDynamicMainTable}<select data-form-main-table value={mainTable()} onChange={event => setMainTable(event.currentTarget.value)}>
+        <option value="">{s.editDynamicTableUnset}</option>
+        <For each={tables()}>{table => <option value={table.value}>{table.caption[props.locale]}</option>}</For>
+      </select></label>
+    </Show>
   </form>;
 }
