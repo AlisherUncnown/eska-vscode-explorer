@@ -1,3 +1,4 @@
+import { propertyContextMenu } from "../../out/properties-context-menu.js";
 import { editableFields, editorView } from "./editing.mjs";
 import { presentationView } from "./presentation.mjs";
 import { createPictureView } from "./picture.mjs";
@@ -6,6 +7,7 @@ import { booleanValue, checklistEntry, childrenWithPaths, identity, isCollection
 const vscode = acquireVsCodeApi();
 const search = document.getElementById("search");
 const items = document.getElementById("items");
+const sourceMenu = propertyContextMenu(items);
 const notice = document.getElementById("notice");
 const count = document.getElementById("count");
 const refresh = document.getElementById("refresh");
@@ -213,9 +215,6 @@ function propertyView(property, path, query) {
   const checked = editors.length ? undefined : booleanValue(property.value);
   if (checked !== undefined) card.classList.add("boolean-property");
   const head = element("div", "property-head");
-  const button = element("button", "source-button eska-link-button", snapshot.labels.openXml);
-  button.type = "button";
-  button.addEventListener("click", () => vscode.postMessage({ type: "openXml", revision, index: property.index }));
   const title = editors.length ? element("h2", "property-name", translated(property, snapshot.language, property.key.name)) : propertyName("h2", "property-name", property);
   if (directBoolean) {
     title.textContent = "";
@@ -235,7 +234,11 @@ function propertyView(property, path, query) {
     title.append(document.createTextNode(" "), move);
   }
   head.append(title);
-  if (snapshot.sourceAvailable !== false && Number.isSafeInteger(property.index)) head.append(button);
+  if (snapshot.sourceAvailable !== false && Number.isSafeInteger(property.index)) {
+    const index = property.index;
+    sourceMenu.bind(card, { label: snapshot.labels.openXml,
+      open: () => vscode.postMessage({ type: "openXml", revision, index }) });
+  }
   card.append(head);
   if (editors.length && !directBoolean) {
     card.append(editorView(document, property, editors, snapshot, input => vscode.postMessage(input)));
@@ -293,7 +296,9 @@ function render() {
   count.textContent = snapshot.status === "ready" ? labels.count.replace("{0}", String(matches.length)) : "";
   notice.textContent = snapshot.notice || (snapshot.status === "ready" && !matches.length
     ? query ? labels.noMatches : labels.empty : "");
+  const hadMenu = sourceMenu.dismiss();
   items.replaceChildren(...matches.map(({ field, path }) => propertyView(field, path, query)));
+  if (hadMenu) search.focus({ preventScroll: true });
 }
 
 vscode.postMessage({ type: "ready" });

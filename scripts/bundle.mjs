@@ -34,7 +34,7 @@ const browserOptions = { ...bundleOptions, outdir: "out", minifyIdentifiers: tru
     });
   } }]
 };
-const [query, form, settings, scm, history, roles, styles] = await Promise.all([
+const [query, form, settings, scm, history, roles, styles, properties] = await Promise.all([
   build({ ...browserOptions, entryPoints: { "query-designer": "webview/query/index.jsx" } }),
   build({ ...browserOptions, entryPoints: { "form-preview": "webview/forms/index.jsx" } }),
   build({ ...browserOptions, entryPoints: { "project-settings": "webview/settings/index.jsx" } }),
@@ -42,10 +42,11 @@ const [query, form, settings, scm, history, roles, styles] = await Promise.all([
   build({ ...browserOptions, entryPoints: { "scm-history": "webview/scm-history/index.jsx" } }),
   build({ ...browserOptions, entryPoints: { "role-rights": "webview/roles/index.tsx" } }),
   build({ ...browserOptions, entryPoints: { "style-colors": "webview/styles/index.tsx" } }),
+  build({ ...browserOptions, format: "esm", entryPoints: { "properties-context-menu": "webview/properties/context-menu.ts" } }),
 ]);
 const browser = {
-  inputs: { ...query.metafile.inputs, ...form.metafile.inputs, ...settings.metafile.inputs, ...scm.metafile.inputs, ...history.metafile.inputs, ...roles.metafile.inputs, ...styles.metafile.inputs },
-  outputs: { ...query.metafile.outputs, ...form.metafile.outputs, ...settings.metafile.outputs, ...scm.metafile.outputs, ...history.metafile.outputs, ...roles.metafile.outputs, ...styles.metafile.outputs },
+  inputs: { ...query.metafile.inputs, ...form.metafile.inputs, ...settings.metafile.inputs, ...scm.metafile.inputs, ...history.metafile.inputs, ...roles.metafile.inputs, ...styles.metafile.inputs, ...properties.metafile.inputs },
+  outputs: { ...query.metafile.outputs, ...form.metafile.outputs, ...settings.metafile.outputs, ...scm.metafile.outputs, ...history.metafile.outputs, ...roles.metafile.outputs, ...styles.metafile.outputs, ...properties.metafile.outputs },
 };
 // Asset names include hashes; an incremental build must not package older font engines.
 const assets = new Set(Object.keys(browser.outputs).map(file => resolve(file)));

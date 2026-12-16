@@ -99,8 +99,42 @@ exports.run = async function () {
   // A hidden tab can retain a pending refresh until the user reopens it.
   first.panel.reveal();
   await until(() => first.panel.active && first.state.status === 'ready', 'properties tab ready for source navigation');
+  const ui = process.env.ESKA_HOST_DEBUG_PORT ? await require('./webview-host.cjs').frame(first) : undefined;
   const comment = first.choices.find(choice => choice.label === 'Comment');
-  await first.receive({ type: 'openXml', revision: first.state.revision, index: comment.index });
+  const baseline = process.env.ESKA_PROPERTY_MENU_BASELINE;
+  if (ui) {
+    await until(() => ui.evaluate("!!document.querySelector('.property h2')"), 'properties rendered');
+    await ui.screenshot(`properties-${baseline ? 'before' : 'after'}-${vscode.env.language}.png`);
+  }
+  if (ui && !baseline) {
+    const xmlLabel = russian ? 'Открыть XML' : 'Open XML';
+    assert.equal(await ui.evaluate(`[...document.querySelectorAll('.source-button')].some(button => button.textContent === ${JSON.stringify(xmlLabel)})`), false);
+    await ui.evaluate(`(() => {
+      const row = [...document.querySelectorAll('.property[data-property-context]')].find(row => row.textContent.includes('😀 Кириллица'));
+      if (!row) throw new Error('Missing Comment row');
+      row.dataset.testComment = '';
+      row.dispatchEvent(new MouseEvent('contextmenu', {bubbles:true,cancelable:true,clientX:innerWidth-1,clientY:innerHeight-1}));
+    })()`);
+    const menuItem = () => ui.evaluate(`document.querySelector('[role=menuitem]')?.textContent`);
+    await until(async () => await menuItem() === xmlLabel, 'right click exposes localized XML action');
+    assert.equal(await ui.evaluate(`(() => {
+      const rect = document.querySelector('[role=menu]').getBoundingClientRect();
+      return rect.right <= innerWidth && rect.bottom <= innerHeight && document.activeElement?.getAttribute('role') === 'menuitem';
+    })()`), true, 'menu stays in bounds and focuses its action');
+    await ui.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape',bubbles:true,cancelable:true}))`);
+    assert.equal(await ui.evaluate(`!document.querySelector('[role=menu]') && document.activeElement?.hasAttribute('data-test-comment')`), true);
+    for (const [key, shiftKey] of [['ContextMenu', false], ['F10', true]]) {
+      await ui.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', ${JSON.stringify({key,shiftKey,bubbles:true,cancelable:true})}))`);
+      await until(async () => await menuItem() === xmlLabel, `${key} opens the row menu`);
+      if (key === 'ContextMenu') await ui.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape',bubbles:true,cancelable:true}))`);
+    }
+    await ui.screenshot(`properties-menu-${vscode.env.language}.png`);
+    await ui.key('Enter', 'Enter', 13);
+    await until(() => vscode.window.activeTextEditor?.document.uri.fsPath === fixture.descriptor, 'keyboard opens precise XML source');
+  } else {
+    await first.receive({ type: 'openXml', revision: first.state.revision, index: comment.index });
+  }
+  ui?.close();
   const editor = vscode.window.activeTextEditor;
   assert.equal(editor.document.uri.fsPath, fixture.descriptor);
   assert.equal(editor.document.getText(editor.selection), '<Comment>😀 Кириллица</Comment>');

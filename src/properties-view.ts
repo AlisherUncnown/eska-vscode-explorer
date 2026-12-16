@@ -75,7 +75,8 @@ class PropertyTab implements vscode.Disposable {
     private readonly openReference: (tree: MetadataTree, entry: TreeEntry) => Promise<void>,
     private readonly closed: () => void) {
     const roots = [vscode.Uri.joinPath(context.extensionUri, "resources", "properties"),
-      vscode.Uri.joinPath(context.extensionUri, "resources", "icons"), vscode.Uri.joinPath(context.extensionUri, "resources", "shared")];
+      vscode.Uri.joinPath(context.extensionUri, "resources", "icons"), vscode.Uri.joinPath(context.extensionUri, "resources", "shared"),
+      vscode.Uri.joinPath(context.extensionUri, "out")];
     const label = entry.node.label.kind === "name" ? entry.node.label.text : entry.node.label.translations[language()];
     const title = `${label} · ${message(vscode.env.language, "properties")}`;
     this.panel = vscode.window.createWebviewPanel("eska.explorer.properties", title, vscode.ViewColumn.Active,
