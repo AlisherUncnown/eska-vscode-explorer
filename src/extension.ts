@@ -48,7 +48,7 @@ import { QueryTabs } from "./query/tabs.js";
 import { SourceAccess } from "./source-access.js";
 import { isXmlQueryOwner } from "./query/owner.js";
 import { queryBranches, queryLabel, queryLeaf, type QueryEntry } from "./query/tree.js";
-import { WorkspaceFiles, fileName, type WorkspaceEntry } from "./workspace-files.js";
+import { WorkspaceFiles, fileName, isWorkspaceXmlFile, type WorkspaceEntry } from "./workspace-files.js";
 import { ProjectWatcher, watchManifests, watchDirectory } from "./watch.js";
 import { basename, dirname, relative } from "node:path";
 import { projectEnabled, parseWorkspace, isRecord } from "./protocol.js";
@@ -318,7 +318,11 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
       withProjectTreeProgress(vscode.window, () => this.refresh(entry))));
     this.disposables.push(vscode.commands.registerCommand("eska.explorer.openSource", (entry: TreeEntry) => this.open(entry)));
     this.disposables.push(vscode.commands.registerCommand("eska.explorer.openInNewTab", (entry: Element) => this.openInNewTab(entry)));
-    this.disposables.push(vscode.commands.registerCommand("eska.explorer.openXml", (entry: TreeEntry) => this.open(entry, "xml")));
+    this.disposables.push(vscode.commands.registerCommand("eska.explorer.openXml", (entry?: TreeEntry | WorkspaceEntry) => {
+      if (!entry) return;
+      if ("fileKind" in entry) { if (isWorkspaceXmlFile(entry)) return this.openFile(entry, undefined, true); }
+      else return this.open(entry, "xml");
+    }));
     this.disposables.push(vscode.commands.registerCommand("eska.explorer.createMetadata", (entry?: Element) => this.createMetadata(entry)));
     this.disposables.push(vscode.commands.registerCommand("eska.explorer.editXdto", (selected?: Element) => {
       const tree = this.tree, state = this.connection.state, entry = selected ?? this.view.selection[0];
@@ -770,13 +774,14 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
         : this.expanded.get(entry.key)
           ? vscode.TreeItemCollapsibleState.Expanded : vscode.TreeItemCollapsibleState.Collapsed);
       item.id = entry.key;
+      const xml = isWorkspaceXmlFile(entry);
       item.contextValue = entry.fileKind === "group" && entry.kind === "settings" ? "eskaProjectSettings"
-        : entry.fileKind === "entry" && !entry.directory ? "eskaFilesFile" : "eskaFiles";
+        : xml ? "eskaFilesXmlFile" : entry.fileKind === "entry" && !entry.directory ? "eskaFilesFile" : "eskaFiles";
       if (entry.fileKind === "entry") {
         item.resourceUri = vscode.Uri.file(entry.path);
         item.tooltip = entry.path;
         item.iconPath = entry.directory ? vscode.ThemeIcon.Folder : vscode.ThemeIcon.File;
-        if (!entry.directory) item.command = { command: "eska.explorer.openFile", title: this.text("openSource"), arguments: [entry] };
+        if (!entry.directory) item.command = { command: "eska.explorer.openFile", title: this.text(xml ? "workspaceXmlOpen" : "openSource"), arguments: [entry] };
       } else {
         const icons = { settings: "settings-gear", documentation: "book", other: "folder" };
         item.iconPath = new vscode.ThemeIcon(icons[entry.kind]);
@@ -1609,10 +1614,35 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
     }
   }
 
+  /** A physical XML row opens its known metadata UI; only the context action opens bytes. */
+  private async openWorkspaceXml(path: string): Promise<void> {
+    const tree = this.tree, opening = ++this.opening;
+    const current = () => tree === this.tree && opening === this.opening && !this.disposed;
+    try {
+      const row = tree && await revealFile(tree, path);
+      if (!current()) return;
+      if (row && ("owner" in row || isForm(row))) { await this.openForm(row); return; }
+      if (row) {
+        const action = this.getTreeItem(row).command;
+        if (action?.command === "eska.explorer.roleRights" || action?.command === "eska.explorer.editStyleColorOverride") {
+          await vscode.commands.executeCommand(action.command, ...(action.arguments ?? []));
+          return;
+        }
+        await this.showProperties(row);
+        return;
+      }
+    } catch (error) {
+      if (!current()) return;
+      if (error instanceof ExplorerError && ["cancelled", "obsolete"].includes(error.code)) return;
+    }
+    if (current()) void vscode.window.showInformationMessage(this.text("workspaceXmlUnavailable"));
+  }
+
   /** File groups use the same protected route as metadata nodes. */
-  private async openFile(entry: WorkspaceEntry, preview?: boolean): Promise<void> {
+  private async openFile(entry: WorkspaceEntry, preview?: boolean, explicitXml = false): Promise<void> {
     if (entry?.fileKind !== "entry" || entry.directory || !this.files?.scopes.some(scope =>
       relativeFile(scope.path, entry.path) !== undefined)) return;
+    if (!explicitXml && isWorkspaceXmlFile(entry)) { await this.openWorkspaceXml(entry.path); return; }
     const uri = await this.support.resolveUri(entry.path);
     if (uri.scheme === "file") {
       if (preview === undefined) await vscode.commands.executeCommand("vscode.open", uri);

@@ -41,7 +41,7 @@ try {
       ? { "eska.explorer.scm.mode": "both" } : {}),
   }));
   const fixture = await createTreeProject(join(root, "project"), ["language-reference-host.cjs", "language-library-host.cjs", "language-add-host.cjs"].includes(basename(suite)) ? "processing" : process.env.ESKA_HOST_PROJECT_TYPE ?? "configuration");
-  if (["scm-history-host.cjs", "document-form-wizard-host.cjs"].includes(basename(suite)))
+  if (["scm-history-host.cjs", "document-form-wizard-host.cjs", "workspace-xml-navigation-host.cjs"].includes(basename(suite)))
     await (await import(pathToFileURL(suite).href)).prepare(fixture);
   // Auto-activation can open metadata before the suite starts; publish this fixture first.
   const commonTemplateFixture = {

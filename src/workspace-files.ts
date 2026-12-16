@@ -233,5 +233,10 @@ export class WorkspaceFiles {
   }
 }
 
+/** Classify physical XML rows without reading a source or treating directories as XML. */
+export function isWorkspaceXmlFile(entry: WorkspaceEntry): boolean {
+  return entry.fileKind === "entry" && !entry.directory && /\.xml$/i.test(fileName(entry));
+}
+
 /** Keep file names literal; only synthetic groups have translated labels. */
 export function fileName(entry: FileEntry): string { return basename(entry.path); }

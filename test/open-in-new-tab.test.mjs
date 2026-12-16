@@ -7,8 +7,9 @@ test("new tab action appears only on source rows and preserves existing context 
   const menu = manifest.contributes.menus["view/item/context"];
   const action = menu.find(item => item.command === "eska.explorer.openInNewTab");
   const expression = new RegExp(action.when.match(/viewItem =~ \/(.+)\/$/)[1]);
-  for (const value of ["eskaMetadataFile", "eskaCommonModuleCreatableFile", "eskaModuleObjectParentFile", "eskaFilesFile", "eskaFormSourceFile", "eskaFormModuleFile"]) assert.ok(expression.test(value), value);
+  for (const value of ["eskaMetadataFile", "eskaCommonModuleCreatableFile", "eskaModuleObjectParentFile", "eskaFilesFile", "eskaFilesXmlFile", "eskaFormSourceFile", "eskaFormModuleFile"]) assert.ok(expression.test(value), value);
   for (const value of ["eskaRoot", "eskaRootFiltered", "eskaMetadata", "eskaFiles", "eskaForm", "eskaStandardAttribute", "eskaProjectSettings", "eskaQuery"]) assert.equal(expression.test(value), false, value);
+  assert.match(menu.find(item => item.command === "eska.explorer.openXml").when, /viewItem == eskaFilesXmlFile/);
   for (const command of ["eska.explorer.properties", "eska.explorer.openXml", "eska.explorer.refreshNode"]) {
     assert.ok(menu.find(item => item.command === command).when.includes("(File)?"), command);
   }

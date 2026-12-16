@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, writeFile, rm, symlink } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
-import { WorkspaceFiles, fileCategory } from "../out/workspace-files.js";
+import { WorkspaceFiles, fileCategory, isWorkspaceXmlFile } from "../out/workspace-files.js";
 
 /** Use the same decoded paths as a real IDE project, without coupling filesystem tests to a subprocess. */
 function project(root, source = join(root, "src"), member = false) {
@@ -57,6 +57,17 @@ test("settings ownership and README languages do not rename physical files", () 
   }
   assert.equal(fileCategory("README.md.bak", false), "other");
   assert.equal(fileCategory("README.md", true), "other");
+});
+
+test("XML classification uses the physical file suffix, not directory or source contents", () => {
+  for (const path of ["Configuration.xml", "Catalogs/Товары.XML", "Other.Xml"]) {
+    assert.equal(isWorkspaceXmlFile({ fileKind: "entry", path, directory: false }), true, path);
+    assert.equal(isWorkspaceXmlFile({ fileKind: "entry", path, directory: true }), false, path);
+  }
+  for (const path of ["ObjectModule.bsl", "Configuration.xml.bak", "metadata"]) {
+    assert.equal(isWorkspaceXmlFile({ fileKind: "entry", path, directory: false }), false, path);
+  }
+  assert.equal(isWorkspaceXmlFile({ fileKind: "group", kind: "other" }), false);
 });
 
 test("standalone categories are lazy, files keep names, and source trees are excluded", async t => {

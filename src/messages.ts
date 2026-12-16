@@ -803,6 +803,7 @@ const en = {
 
   settings: "Project settings", documentation: "Documentation", other: "Other files",
   filesUnavailable: "Could not read this folder. Check access permissions and refresh the tree.",
+  workspaceXmlOpen: "Open metadata", workspaceXmlUnavailable: "No visual editor is available for this XML file. To inspect the source, use Open XML in the file’s context menu.",
   scmBusy: "Another Git operation is still running. Wait for it to finish before committing.",
   scmPartialFiles: "The operation completed only for part of the selected files. Refresh the changes list before trying again.",
   scmPartialStage: "Staging completed only in part. Check the changes list and the Trash for any files you chose to delete.",
@@ -1853,6 +1854,7 @@ const ru: Record<keyof typeof en, string> = {
 
   settings: "Настройки проекта", documentation: "Документация", other: "Прочие файлы",
   filesUnavailable: "Не удалось прочитать папку. Проверьте права доступа и обновите дерево.",
+  workspaceXmlOpen: "Открыть метаданные", workspaceXmlUnavailable: "Для этого XML-файла нет визуального редактора. Исходник можно открыть через «Открыть XML» в контекстном меню файла.",
   scmBusy: "Другая операция Git ещё выполняется. Дождитесь её завершения перед фиксацией.",
   scmPartialFiles: "Операция выполнена только для части выбранных файлов. Обновите список изменений перед повторной попыткой.",
   scmPartialStage: "Изменения добавлены в индекс частично. Проверьте список изменений и корзину, если выбрали удаление файлов.",
