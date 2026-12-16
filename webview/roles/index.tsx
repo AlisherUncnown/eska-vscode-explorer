@@ -3,7 +3,7 @@ import { render } from "@solidjs/web";
 import "./style.css";
 
 declare function acquireVsCodeApi(): { postMessage: (message: unknown) => void };
-type Identity = { id: string; name: string };
+type Identity = { id: string; name: string; kind?: string };
 type Change = { name: string; enabled: boolean };
 type Right = Change & { editable: boolean; restricted: boolean; category?: string; caption?: Record<State["language"], string> };
 type Row = Identity & { writable: boolean; rights: Right[] };
@@ -51,7 +51,8 @@ const label = (name: string) => {
   const match = permissions.find(column => column[0] === name) ?? additionalPermissions.find(column => column[0] === name);
   return match ? t(match[1], match[2]) : name;
 };
-const caption = ({ id, name }: Identity) => {
+const caption = ({ id, name, kind }: Identity) => {
+  if (kind === "InformationRegister") return t("Регистр сведений.", "Information register.") + name;
   if (id.startsWith("catalog:")) return t("Справочник.", "Catalog.") + name;
   if (id.startsWith("document:")) return t("Документ.", "Document.") + name;
   return name;

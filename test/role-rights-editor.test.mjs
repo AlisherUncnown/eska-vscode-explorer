@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { resolve, join } from "node:path";
 import { tmpdir } from "node:os";
 import { ExplorerError } from "../out/protocol.js";
-import { RoleRightsEditor } from "../out/role-rights-editor.js";
+import { RoleRightsEditor, roleRightsTarget } from "../out/role-rights-editor.js";
 
 const configurationId = "opaque/configuration/definition";
 const roleId = "role:Бухгалтер", objectId = "document:Заявка";
@@ -52,7 +52,7 @@ function setup(mode, byRole, many = 1) {
       case "metadata/roleRights":
         return { snapshot: sha, writable: true, paths: [wire("Configuration.xml"), wire(roleFile)],
           scope: scoped ? "configuration" : "object",
-          objects: [{ id: objectId, name: "Заявка" }, ...(configuration ? [{id:configurationId,name:"Конфигурация",scope:"configuration"}] : [])], roles: [{ id: roleId, name: "Бухгалтер" }, ...Array.from({ length: many - 1 }, (_, i) => ({ id: "role:Роль" + i, name: "Роль " + i }))], rights };
+          objects: [{ id: mode === "missing-target" ? "catalog:НеПодменять" : objectId, name: "Заявка" }, ...(configuration ? [{id:configurationId,name:"Конфигурация",scope:"configuration"}] : [])], roles: [{ id: roleId, name: "Бухгалтер" }, ...Array.from({ length: many - 1 }, (_, i) => ({ id: "role:Роль" + i, name: "Роль " + i }))], rights };
       case "metadata/roleRightsPreview":
         if (mode === "configuration-failure") throw new ExplorerError("requestFailed","object_invalid",{reason:"role_right_dependencies",right:"Administration",missing:["DataAdministration"]});
         reviewed = true;
@@ -185,4 +185,21 @@ test("configuration preview and apply preserve the original pair and require sna
   const actual=f.calls.find(([method])=>method==="metadata/roleRightsApply");
   assert.deepEqual(actual[1],{objectId:configurationId,roleId,snapshot:sha,changes:[{name:"DataAdministration",enabled:true}],outputSnapshot:output});
   assert.equal(f.last().configurationMode,true);
+});
+
+
+test("register route accepts the typed opaque registry identity; it is not an extension write route", () => {
+  const entry = {project:{info:{type:"configuration"}},node:{metadataKind:"information-register",id:{kind:"object",objectId:"opaque-id"}}};
+  assert.deepEqual(roleRightsTarget(entry),{objectId:"opaque-id"});
+  assert.equal(roleRightsTarget({...entry,node:{...entry.node,id:{kind:"object",objectId:"x/child"}}}),undefined);
+  assert.equal(roleRightsTarget({...entry,project:{info:{type:"extension"}}},true),undefined);
+});
+
+test("an unavailable registry target never opens or requests permissions of a different object", async () => {
+  const f=setup("missing-target",false);
+  await f.run();
+  assert.equal(f.calls.length,1,"only the rights directory was requested");
+  assert.equal(f.last().anchor,"");
+  assert.deepEqual(f.last().rows,[]);
+  assert.match(f.last().notice,/не поддерживается/);
 });

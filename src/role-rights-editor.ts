@@ -5,7 +5,7 @@ import { hasDirtySource, nativePath, resolveSourcePath } from "./source.js";
 import type { MetadataTree, TreeEntry } from "./tree.js";
 
 type Language = "ru-RU" | "en-US";
-type Identity = { id: string; name: string; configuration?: true | undefined };
+type Identity = { id: string; name: string; kind?: string | undefined; configuration?: true | undefined };
 type Right = { objectId: string; roleId: string; name: string; enabled: boolean; editable: boolean; restricted: boolean; category?: string | undefined; caption?: Record<Language, string> | undefined };
 const hash = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
 export function roleRightsTarget(entry: TreeEntry, extensions = false): { roleId: string } | { objectId: string } | undefined {
@@ -13,7 +13,8 @@ export function roleRightsTarget(entry: TreeEntry, extensions = false): { roleId
   if ((type !== "configuration" && !(extensions && type === "extension")) || entry.node.id.kind !== "object") return;
   const id = entry.node.id.objectId;
   if (/^role:[^/]+$/.test(id)) return { roleId: id };
-  if ((type === "extension" ? /^catalog:[^/]+$/ : /^(catalog|document):[^/]+$/).test(id)) return { objectId: id };
+  if ((type === "extension" ? /^catalog:[^/]+$/ : /^(catalog|document):[^/]+$/).test(id)
+    || type === "configuration" && entry.node.metadataKind === "information-register" && !id.includes("/")) return { objectId: id };
 }
 
 function identities(value: unknown): Identity[] {
@@ -23,7 +24,7 @@ function identities(value: unknown): Identity[] {
     if (!isRecord(item) || typeof item.id !== "string" || typeof item.name !== "string" || seen.has(item.id))
       throw new ExplorerError("protocolInvalid");
     seen.add(item.id);
-    return { id: item.id, name: item.name, configuration: item.scope === "configuration" ? true : undefined };
+    return { id: item.id, name: item.name, kind: typeof item.kind === "string" ? item.kind : undefined, configuration: item.scope === "configuration" ? true : undefined };
   });
 }
 function readRights(value: unknown, objectId: string, roleId: string, configuration: boolean): Right[] {
@@ -51,7 +52,7 @@ function sourcePaths(value: unknown): WirePath[] {
 type Target = NonNullable<ReturnType<typeof roleRightsTarget>>;
 type Mode = "object" | "role";
 type Pair = { roleId: string; objectId: string };
-type Row = { id: string; name: string; pair: Pair; snapshot: string; paths: WirePath[]; writable: boolean; rights: Right[] };
+type Row = Identity & { pair: Pair; snapshot: string; paths: WirePath[]; writable: boolean; rights: Right[] };
 type Change = { name: string; enabled: boolean };
 type Plan = { row: Row; changes: Change[]; outputSnapshot: string; paths: WirePath[] };
 type View = {
@@ -123,7 +124,13 @@ export class RoleRightsEditor {
     v.configurationMode = !!v.configuration && v.configurationMode;
     v.objects = objects.filter(item => !item.configuration);
     v.roles = identities(directory.roles);
-    if (!this.own(v).some(item => item.id === v.anchor)) v.anchor = this.own(v)[0]?.id ?? "";
+    if (!this.own(v).some(item => item.id === v.anchor)) {
+      v.anchor = ""; v.rows = []; v.unavailable = []; v.total = 0; v.focus = ""; v.revision++;
+      v.needsRefresh = false;
+      v.notice = this.t(v,"Объект не поддерживается редактором прав.", "The permissions editor does not support this target.");
+      await this.publish(v, true);
+      return;
+    }
     v.needsRefresh = false;
     await this.publish(v, true);
     await this.load(v);
@@ -131,7 +138,10 @@ export class RoleRightsEditor {
 
   private async navigate(v: View, target: Target, focus = ""): Promise<void> {
     const mode = modeOf(target), id = idOf(target);
-    if (!(mode === "object" ? v.objects : v.roles).some(item => item.id === id)) return;
+    if (!(mode === "object" ? v.objects : v.roles).some(item => item.id === id)) {
+      v.notice = this.t(v,"Объект не поддерживается редактором прав.", "The permissions editor does not support this target.");
+      return;
+    }
     if (mode !== v.mode) v.configurationMode = false;
     v.mode = mode; v.anchor = id; v.focus = focus; v.offset = 0; v.search = "";
     await this.load(v);
@@ -154,7 +164,7 @@ export class RoleRightsEditor {
         try {
           const info = await this.request(v, "metadata/roleRights", pair);
           if (!hash(info.snapshot) || typeof info.writable !== "boolean" || configuration && info.scope !== "configuration") throw new ExplorerError("protocolInvalid");
-          return { id: item.id, name: item.name, pair, snapshot: info.snapshot, paths: sourcePaths(info.paths),
+          return { ...item, pair, snapshot: info.snapshot, paths: sourcePaths(info.paths),
             writable: info.writable, rights: readRights(info.rights, pair.objectId, pair.roleId, !!configuration) };
         } catch { return item.id; }
       }));
@@ -170,7 +180,7 @@ export class RoleRightsEditor {
     await v.panel.webview.postMessage({ type: "roleState", language: v.language, mode: v.mode, anchor: v.anchor, focus: v.focus, revision: v.revision,
       ...(directory ? { objects: v.objects, roles: v.roles } : {}),
       configurationAvailable: !!v.configuration, configurationMode: !!v.configurationMode,
-      rows: v.rows.map(row => ({ id: row.id, name: row.name, writable: row.writable,
+      rows: v.rows.map(row => ({ id: row.id, name: row.name, kind: row.kind, writable: row.writable,
         rights: row.rights.map(({ name, enabled, editable, restricted, caption, category }) => ({ name, enabled, editable, restricted, caption, category })) })),
       busy: v.busy, unavailable: v.unavailable.map(id => this.other(v).find(entry => entry.id === id)?.name ?? id),
       query: v.search, offset: v.offset, total: v.total, pageSize: PAGE, notice: v.notice, needsRefresh: v.needsRefresh,
