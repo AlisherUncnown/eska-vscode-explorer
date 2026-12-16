@@ -11,5 +11,5 @@
     "noEmit": true,
     "skipLibCheck": true
   },
-  "include": ["webview/forms/ScmFormDiff.tsx", "webview/roles/**/*.ts*"]
+  "include": ["webview/forms/ScmFormDiff.tsx", "webview/forms/form-definition-name.ts", "webview/roles/**/*.ts*"]
 }

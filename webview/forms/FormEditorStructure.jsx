@@ -1,6 +1,7 @@
 import { For, Show, createMemo, createSignal } from 'solid-js';
 import { TypeChoice } from './FormEditorFields.jsx';
 import { FormTypeEditor } from './FormTypeEditor.jsx';
+import { validFormDefinitionName } from './form-definition-name.js';
 import { addType, definitionSections, property, targetKey } from './editor-model.mjs';
 
 function pathLabel(node, index, strings) {
@@ -147,15 +148,13 @@ export function FormDefinitionEditor(props) {
   const section = definitionSections[props.section];
   const canColumn = section === 'attribute' && props.node?.target.kind === 'attribute';
   const [column, setColumn] = createSignal(!!props.table);
-  function nameValidity(input) {
-    const value = input.value.trim();
-    const collision = intent === 'group' || isCopy ? usedNames.has(value.toLowerCase()) : schema.nodes.some(candidate => candidate.target.kind === 'attribute' && !candidate.target.name.includes('.')
-      && candidate.target.name.toLowerCase() === value.toLowerCase() && candidate.target.name !== node.target.name);
-    input.setCustomValidity(value && (/^[\p{L}_][\p{L}\p{Nd}_]*$/u.test(value) && !/[\u{10000}-\u{10FFFF}]/u.test(value)) && value.length <= 80 && !collision ? '' : s.editInvalidName);
+  function updateName(input) {
+    setName(input.value);
+    input.setCustomValidity(validFormDefinitionName(input.value.trim()) ? '' : s.editInvalidName);
   }
   function submit(event) {
     event.preventDefault();
-    if (!name().trim() || !section) return;
+    if (!validFormDefinitionName(name().trim()) || !section) return;
     props.submit([{ kind: 'addDefinition', section, parent: column() ? props.node.target : null, ...(column() && props.table ? { table: props.table } : {}),
       name: name().trim(), properties: type() ? [property('Type', type())] : [] }]);
   }
@@ -165,7 +164,7 @@ export function FormDefinitionEditor(props) {
         <option value="attribute">{s.editAttribute}</option><option value="column">{s.editColumn} · {props.table ?? props.node.name}</option>
       </select></label>
     </Show>
-    <label>{s.editName}<input type="text" required value={name()} onInput={event => { setName(event.currentTarget.value); if (isCopy) nameValidity(event.currentTarget); }}/></label>
+    <label>{s.editName}<input type="text" required maxLength={80} value={name()} onInput={event => updateName(event.currentTarget)}/></label>
     <Show when={section !== 'command'}><Show when={props.options} fallback={<label>{s.editType}<TypeChoice
       value={type()?.Record[0]?.value.QualifiedText?.key} change={key => setType(key ? addType(key).value : undefined)} strings={s}/></label>}>
       <FormTypeEditor strings={s} locale={props.locale} options={props.options} value={type()} change={setType}/>
