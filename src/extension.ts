@@ -4,6 +4,7 @@ import { TextTemplateEditor, isExternalTemplateOwner } from "./text-template-imp
 import { PictureImportEditor, pictureImportTarget } from "./picture-import.js";
 import { WsImportEditor } from "./ws-import.js";
 import { XdtoEditor } from "./xdto-editor.js";
+import { StyleColorOverrideEditor, styleColorOverrideTarget } from "./style-color-override.js";
 import { verifyCommittedSource } from "./metadata-object-review.js";
 import { MetadataObjects, type CommittedObject } from "./metadata-objects.js";
 import type { ObjectOperation } from "./metadata-object-protocol.js";
@@ -136,6 +137,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
   private readonly spreadsheetCellEditor = new SpreadsheetCellEditor(vscode, configuredReadOnlyResource);
   private readonly pictureImportEditor = new PictureImportEditor(vscode, configuredReadOnlyResource);
   private readonly wsImportEditor = new WsImportEditor(vscode, configuredReadOnlyResource);
+  private readonly styleColorEditor = new StyleColorOverrideEditor(vscode, configuredReadOnlyResource);
   private readonly xdtoEditor = new XdtoEditor(vscode, configuredReadOnlyResource);
   private readonly metadataObjects = new MetadataObjects(vscode, configuredReadOnlyResource);
   private readonly queries: QueryTabs;
@@ -183,7 +185,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
     this.sorting = new ProjectSorting(context.workspaceState);
     this.propertiesTabs = new PropertyTabs(context, () => this.treeLanguage, () => this.tree,
       (entry, choice) => this.open(entry, "xml", choice));
-    this.disposables.push(this.propertiesTabs, this.metadataCreation, this.metadataObjects, this.xdtoEditor, this.wsImportEditor, this.pictureImportEditor, this.textTemplateEditor, this.spreadsheetCellEditor);
+    this.disposables.push(this.propertiesTabs, this.metadataCreation, this.metadataObjects, this.xdtoEditor, this.styleColorEditor, this.wsImportEditor, this.pictureImportEditor, this.textTemplateEditor, this.spreadsheetCellEditor);
     this.connection = new Connection(String(context.extension.packageJSON.version),
       (state) => this.update(state), (text, level) => this.output[level ?? "info"](text));
     this.disposables.push(this.connection.onSourceChange(() => this.protectedSources.refresh()));
@@ -322,6 +324,12 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
       if (!tree || state.kind !== "ready" || !state.xdtoEditing || !entry || !("node" in entry)
         || entry.project.info.type !== "configuration" || !tree.projects.includes(entry.project)) return;
       return this.xdtoEditor.run(tree, entry, () => this.tree === tree && !this.disposed, this.treeLanguage);
+    }));
+    this.disposables.push(vscode.commands.registerCommand("eska.explorer.editStyleColorOverride", (selected?: Element) => {
+      const tree = this.tree, state = this.connection.state, entry = selected ?? this.view.selection[0];
+      if (!tree || state.kind !== "ready" || !state.styleColorOverride || !entry || !("node" in entry)
+        || !styleColorOverrideTarget(entry) || !tree.projects.includes(entry.project)) return;
+      return this.styleColorEditor.run(tree, entry, () => this.tree === tree && !this.disposed, this.treeLanguage);
     }));
     this.disposables.push(vscode.commands.registerCommand("eska.explorer.importWsdl", (selected?: Element) => {
       const tree = this.tree, state = this.connection.state, entry = selected ?? this.view.selection[0];
@@ -907,6 +915,9 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
     const rightsTarget = this.connection.state.kind === "ready" && this.connection.state.roleRightsEditor
       ? roleRightsTarget(entry, this.connection.state.extensionRoleRights) : undefined;
     if (rightsTarget) item.contextValue += "RoleRights";
+    if (this.connection.state.kind === "ready" && this.connection.state.styleColorOverride && styleColorOverrideTarget(entry)) {
+      item.contextValue += "StyleColorOverride";
+    }
     item.accessibilityInformation = { label: support ? `${label}. ${this.support.explanation(entry)}` : label };
     item.iconPath = node.state === "error" ? new vscode.ThemeIcon("warning") : this.metadataIcon(entry);
     if (!node.parent) item.description = entry.project.info.scope.kind === "member"
@@ -1814,6 +1825,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
     this.metadataCreation.stale();
     this.metadataObjects.stale();
     this.xdtoEditor.stale();
+    this.styleColorEditor.stale();
     this.wsImportEditor.stale();
     this.pictureImportEditor.stale();
     this.textTemplateEditor.stale();

@@ -32,6 +32,7 @@
   "addHtmlTemplatePage": "Add language page to HTML template",
   "importCommonPicture": "Import PNG into common picture",
   "importWsdl": "Replace WS reference contract",
+  "editStyleColorOverride": "Edit style color override…",
   "editXdto": "Edit XDTO types and elements",
   "projectOnboarding": "Start a 1C project",
   "projectOnboardingWelcome": "Create a project, import a 1C artifact, connect Designer XML sources or clone a Git repository.\n[Start a 1C project](command:eska.explorer.projectOnboarding)",
