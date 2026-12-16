@@ -191,6 +191,8 @@ test("configuration preview and apply preserve the original pair and require sna
 test("register route accepts the typed opaque registry identity; it is not an extension write route", () => {
   const entry = {project:{info:{type:"configuration"}},node:{metadataKind:"information-register",id:{kind:"object",objectId:"opaque-id"}}};
   assert.deepEqual(roleRightsTarget(entry),{objectId:"opaque-id"});
+  assert.deepEqual(roleRightsTarget({...entry,node:{...entry.node,metadataKind:"accumulation-register"}}),{objectId:"opaque-id"});
+  assert.equal(roleRightsTarget({...entry,node:{...entry.node,metadataKind:"accounting-register"}}),undefined);
   assert.equal(roleRightsTarget({...entry,node:{...entry.node,id:{kind:"object",objectId:"x/child"}}}),undefined);
   assert.equal(roleRightsTarget({...entry,project:{info:{type:"extension"}}},true),undefined);
 });

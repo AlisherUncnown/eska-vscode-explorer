@@ -14,7 +14,7 @@ export function roleRightsTarget(entry: TreeEntry, extensions = false): { roleId
   const id = entry.node.id.objectId;
   if (/^role:[^/]+$/.test(id)) return { roleId: id };
   if ((type === "extension" ? /^catalog:[^/]+$/ : /^(catalog|document):[^/]+$/).test(id)
-    || type === "configuration" && entry.node.metadataKind === "information-register" && !id.includes("/")) return { objectId: id };
+    || type === "configuration" && (entry.node.metadataKind === "information-register" || entry.node.metadataKind === "accumulation-register") && !id.includes("/")) return { objectId: id };
 }
 
 function identities(value: unknown): Identity[] {

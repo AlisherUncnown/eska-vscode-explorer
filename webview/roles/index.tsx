@@ -52,6 +52,7 @@ const label = (name: string) => {
   return match ? t(match[1], match[2]) : name;
 };
 const caption = ({ id, name, kind }: Identity) => {
+  if (kind === "AccumulationRegister") return t("Регистр накопления.", "Accumulation register.") + name;
   if (kind === "InformationRegister") return t("Регистр сведений.", "Information register.") + name;
   if (id.startsWith("catalog:")) return t("Справочник.", "Catalog.") + name;
   if (id.startsWith("document:")) return t("Документ.", "Document.") + name;
