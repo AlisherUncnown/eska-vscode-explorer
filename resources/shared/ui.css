@@ -1,4 +1,4 @@
-@import url("./progress.css");
+@import url("../../out/progress.css");
 
 /* Shared webview controls. Every color and font follows the active VS Code theme. */
 :root {

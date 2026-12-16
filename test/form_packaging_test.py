@@ -23,6 +23,7 @@ class FormPayloadTests(unittest.TestCase):
                       'out/properties-editing.js': 'properties editor', 'out/rename-review.js': 'rename review runtime',
                       'out/rename-review.css': 'rename review styles',
                       'out/properties-view.css': 'properties styles',
+                      'out/progress.css': 'progress rules',
                       'out/project-settings.js': 'settings runtime',
                       'out/project-settings.css': 'settings styles',
                       'resources/forms/jet/UserTemplateDelete/100.png': 'command picture',
@@ -37,7 +38,7 @@ class FormPayloadTests(unittest.TestCase):
             path = self.source / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(content, encoding='utf-8')
-        self.outputs = {name: {} for name in self.files if name.startswith('out/') and name != 'out/extension.js'}
+        self.outputs = {name: {} for name in self.files if name.startswith('out/') and name not in {'out/extension.js', 'out/progress.css'}}
         self.metadata = self.source / 'out/query-designer-meta.json'
         self.write_metadata(self.outputs)
         self.archive = self.root / 'release.vsix'

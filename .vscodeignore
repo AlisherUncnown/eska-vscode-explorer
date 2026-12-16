@@ -45,7 +45,9 @@
 !resources/forms/jet/UserTemplateDelete/100.png
 !resources/forms/jet/NOTICE.md
 !resources/forms/jet/LICENSE-MIT
-!resources/shared/*.css
+!resources/shared/ui.css
+!resources/shared/toolbar-icons.css
+!out/progress.css
 
 !out/form-preview.css
 !out/form-fonts/*.ttf

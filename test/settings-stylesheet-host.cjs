@@ -36,6 +36,20 @@ exports.run = async () => {
       return { stylesheet: new URL(css.href).pathname.split("/1c-tooling.eska-explorer-")[1].split("/").slice(1).join("/"),
         icons: [...names].map(uri => new URL(uri).pathname.split("/resources/icons/").at(-1)).sort(), icon, rules, metrics };
     })()`);
+    const progress = await ui.evaluate(`(() => {
+      const shared = [...document.styleSheets].find(sheet => sheet.href?.endsWith("/resources/shared/ui.css"));
+      const imported = [...shared.cssRules].find(rule => rule instanceof CSSImportRule)?.styleSheet;
+      const probe = document.createElement("div");
+      probe.className = "eska-progress-surface";
+      probe.setAttribute("aria-busy","true");
+      document.body.append(probe);
+      const style = getComputedStyle(probe,"::before");
+      const result = { loaded: imported?.href?.endsWith("/out/progress.css"),
+        rules: imported?.cssRules.length, height: style.height, animation: style.animationName };
+      probe.remove();
+      return result;
+    })()`);
+    assert.deepEqual(progress, { loaded:true, rules:5, height:"2px", animation:"eska-progress-travel" });
     assert.equal(receipt.icons.length, 15, "all stylesheet icons decode from the installed extension");
     assert.ok(receipt.icon.includes("url("), "visible settings navigation resolves an icon");
     await ui.evaluate(`document.querySelector('[data-settings-section="git"]').click()`);

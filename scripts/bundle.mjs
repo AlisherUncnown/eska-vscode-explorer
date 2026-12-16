@@ -34,6 +34,9 @@ const browserOptions = { ...bundleOptions, outdir: "out", minifyIdentifiers: tru
     });
   } }]
 };
+// Keep the shared progress rules in authored CSS; ship the whitespace-only transform.
+await build({ entryPoints: ["resources/shared/progress.css"], outfile: "out/progress.css",
+  minifyWhitespace: true, legalComments: "inline" });
 const settingsIconReferences = {
   name: "settings-icon-references",
   setup(builder) {

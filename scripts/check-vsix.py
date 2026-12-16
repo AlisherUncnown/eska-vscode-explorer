@@ -19,6 +19,7 @@ PROPERTY_STYLESHEET = 'out/properties-view.css'
 # Build inputs only: support icons in the tree are self-contained generated composites.
 BUILD_ONLY_ASSETS = {
     'resources/properties/editing.mjs',
+    'resources/shared/progress.css',
     *(f'resources/icons/support/{name}.svg' for name in ('lock', 'lock_open_right', 'no_encryption')),
 }
 RENAME_REVIEW_BUNDLE = 'out/rename-review.js'
@@ -106,7 +107,7 @@ def check(archive, source=None):
         assert identity.attrib['Version'] == manifest['version']
         shipped = json.loads(package.read('extension/package.json'))
         assert all(shipped.get(key) == value for key, value in manifest.items()), 'Packaged manifest differs'
-        required = ['package.json', 'package.nls.json', 'package.nls.ru.json', 'README.md', 'CHANGELOG.md', 'LICENSE', 'resources/icons/support/LICENSE', 'resources/icons/support/NOTICE.md', 'out/extension.js', 'out/query-designer.js', QUERY_STYLESHEET, PROPERTY_CONTEXT_BUNDLE, PROPERTY_EDITING_BUNDLE, PROPERTY_STYLESHEET, RENAME_REVIEW_BUNDLE, RENAME_REVIEW_STYLESHEET, 'docs/setup.md', 'docs/setup.ru.md']
+        required = ['package.json', 'package.nls.json', 'package.nls.ru.json', 'README.md', 'CHANGELOG.md', 'LICENSE', 'resources/icons/support/LICENSE', 'resources/icons/support/NOTICE.md', 'out/extension.js', 'out/query-designer.js', QUERY_STYLESHEET, PROPERTY_CONTEXT_BUNDLE, PROPERTY_EDITING_BUNDLE, PROPERTY_STYLESHEET, RENAME_REVIEW_BUNDLE, RENAME_REVIEW_STYLESHEET, 'out/progress.css', 'docs/setup.md', 'docs/setup.ru.md']
         if manifest.get('icon'):
             required.append(manifest['icon'])
         required += [path.relative_to(root).as_posix() for pattern in ['out/THIRD-PARTY-NOTICES.txt', 'resources/analyzer-notices/*', 'resources/language/*', 'resources/icons/**/*.svg', 'resources/properties/*.js', 'resources/properties/*.mjs', 'resources/shared/*.css'] for path in root.glob(pattern) if path.relative_to(root).as_posix() not in BUILD_ONLY_ASSETS]
