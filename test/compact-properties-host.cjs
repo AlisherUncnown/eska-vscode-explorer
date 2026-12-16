@@ -32,9 +32,27 @@ exports.run = async () => {
     ui = await frame({ selector: "#items" });
     await until(() => ui.evaluate('document.querySelector("#title")?.textContent === "Покупатели" && document.querySelectorAll(".property").length >= 2'), "catalog properties visible");
     assert.equal(await ui.evaluate('!!document.querySelector(".property-input")'), false, "locked card has no edit controls");
+    if (!baseline) {
+      assert.equal(await ui.evaluate(`(() => {
+        const refresh = document.querySelector("#refresh"), icon = getComputedStyle(refresh, "::before");
+        return refresh.textContent.length > 0 && icon.clipPath.startsWith("path(")
+          && icon.backgroundColor === getComputedStyle(refresh).color && icon.width === "14px"
+          && document.querySelector("#undo").hidden && document.querySelector("#redo").hidden;
+      })()`), true, "Refresh has a theme-aware icon; locked history stays invisible");
+    }
     assert.equal(vscode.window.visibleTextEditors.some(editor => editor.document.uri.fsPath === descriptor), false, "Properties command opens its card, not XML");
     await ui.evaluate('document.querySelector("#read-only").click()');
     await until(() => ui.evaluate(`!!document.querySelector(${JSON.stringify(input)})`), "comment input advertised");
+    if (!baseline) {
+      assert.equal(await ui.evaluate(`(() => {
+        const undo=document.querySelector("#undo"), redo=document.querySelector("#redo");
+        const l=getComputedStyle(undo,"::before"), r=getComputedStyle(redo,"::before"), refresh=getComputedStyle(document.querySelector("#refresh"),"::before");
+        return undo.disabled && redo.disabled && !undo.hidden && !redo.hidden
+          && undo.textContent.length > 0 && redo.textContent.length > 0
+          && l.width===refresh.width && l.height===refresh.height && l.verticalAlign===refresh.verticalAlign
+          && l.clipPath===r.clipPath && l.clipPath!==refresh.clipPath && r.transform!==l.transform;
+      })()`), true, "localized disabled Undo/Redo share optical size and mirror directions");
+    }
     const text = t("Удобное примечание", "Clear note");
     async function draft() {
       await ui.evaluate(`(() => {const e=document.querySelector('${input}');e.focus();e.select()})()`);
@@ -72,6 +90,13 @@ exports.run = async () => {
       await until(() => ui.evaluate('!document.querySelector("#undo").disabled'), "Undo enabled after Apply");
       await ui.evaluate('document.querySelector("#undo").click()');
       await until(async () => await read() === original, "Undo byte-exact");
+      await until(() => ui.evaluate('!document.querySelector("#redo").disabled'), "Redo enabled after Undo");
+      if (capture) await workbench.screenshot(path.join(capture, "properties-history.png"));
+      await ui.evaluate('document.querySelector("#redo").click()');
+      await until(async () => await read() === original.replace(previous,text), "Redo restores exact comment edit");
+      await until(() => ui.evaluate('!document.querySelector("#undo").disabled'), "Undo enabled after Redo");
+      await ui.evaluate('document.querySelector("#undo").click()');
+      await until(async () => await read() === original, "second Undo byte-exact");
     }
     await fs.writeFile(path.join(root,"host-result.json"), JSON.stringify({passed:true,suite:"compact-properties",baseline,locale:vscode.env.language,vscode:vscode.version}));
   } finally {ui?.close();workbench.close();}
