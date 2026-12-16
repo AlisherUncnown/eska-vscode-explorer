@@ -154,7 +154,7 @@ function App() {
         </div>
         </>}>
           <Show when={state().rows[0]}>{row =>
-            <For each={[
+            <div class="config-groups"><For each={[
               ["administration", "Администрирование", "Administration"],
               ["clients", "Клиенты", "Clients"], ["interaction", "Взаимодействие", "Interaction"],
               ["", "Другие записи", "Other declarations"],
@@ -173,7 +173,7 @@ function App() {
                   }}</For>
                 </section></Show>
               }</Show>
-            }</For>
+            }</For></div>
           }</Show>
         </Show>
         <Show when={state().busy}><p class="muted" role="status">{t("Загружаю права…", "Loading permissions…")}</p></Show>

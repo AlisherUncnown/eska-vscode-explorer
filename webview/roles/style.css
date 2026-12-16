@@ -99,3 +99,7 @@ dd { margin: 0; }
 .config-right { display: flex; justify-content: start; gap: 8px; width: 100%; text-align: start; white-space: normal; overflow-wrap: anywhere; }
 .config-right .permission-mark { flex: 0 0 14px; }
 .config-right small { margin-inline-start: auto; color: var(--muted); }
+
+@media (min-width: 1100px) {
+  .config-groups { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 0 16px; }
+}
