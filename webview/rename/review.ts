@@ -10,7 +10,7 @@ type Plan = Omit<RenamePlan, "files" | "issues"> & {
 type Labels = Record<"renameApply" | "renameApplyShort" | "renameBlocked" | "renameCancel" |
   "renameFiles" | "renameMoves" | "renameOpenLocation" | "renameReplacementCount" | "renameReviewCount" |
   "renameReviewed" | "renameSummary" | "renameUncertain" | "openXml", string>;
-type Input = { type: "plan"; plan: Plan; labels: Labels } | { type: "error"; text: string };
+type Input = { type: "plan"; plan: Plan; labels: Labels } | { type: "error"; text: string } | { type: "captions"; captions: [string, string][] };
 
 const api = acquireVsCodeApi();
 const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -25,6 +25,11 @@ function text<K extends keyof HTMLElementTagNameMap>(tag: K, value: string, styl
   const node = document.createElement(tag);
   node.textContent = value;
   if (style) node.className = style;
+  return node;
+}
+function sourceName(path: string, style?: string) {
+  const node = text("span", path, style);
+  node.title = path;
   return node;
 }
 function arrow() {
@@ -43,7 +48,7 @@ function fileView(file: FileReview, fileIndex: number, labels: Labels, expand: b
   const section = document.createElement("details");
   section.open = expand;
   const summary = document.createElement("summary");
-  summary.append(text("span", file.path, "file-path"));
+  summary.append(sourceName(file.path, "file-path"));
   if (file.replacements.length) summary.append(text("span", labels.renameReplacementCount.replace("{0}", String(file.replacements.length)), "file-count"));
   if (file.uncertain.length) summary.append(text("span", labels.renameReviewCount.replace("{0}", String(file.uncertain.length)), "file-count attention"));
   section.append(summary);
@@ -81,6 +86,13 @@ function fileView(file: FileReview, fileIndex: number, labels: Labels, expand: b
 window.addEventListener("message", (event: MessageEvent<Input>) => {
   const input = event.data;
   if (input.type === "error") { get("notice").textContent = input.text; stale = true; update(); return; }
+  if (input.type === "captions") {
+    const names = new Map(input.captions);
+    for (const node of document.querySelectorAll<HTMLElement>(".move [title], .file-path")) {
+      node.textContent = names.get(node.title) ?? node.title;
+    }
+    return;
+  }
   if (input.type !== "plan") return;
   sourceMenu.dismiss();
   const labels = input.labels;
@@ -105,7 +117,7 @@ window.addEventListener("message", (event: MessageEvent<Input>) => {
     moves.append(text("h2", labels.renameMoves));
     for (const move of plan.moves) {
       const row = text("p", "", "move");
-      row.append(text("code", move.from), arrow(), text("code", move.to));
+      row.append(sourceName(move.from), arrow(), sourceName(move.to));
       moves.append(row);
     }
   }

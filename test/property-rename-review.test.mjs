@@ -4,7 +4,7 @@ import { readFile, writeFile, mkdtemp, rm } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { reviewRename } from "../out/property-rename-review.js";
+import { renameCaptions, reviewRename } from "../out/property-rename-review.js";
 
 test("rename review opens the exact XML snapshot only through its explicit action and keeps BSL navigation", async () => {
   const root = await mkdtemp(join(tmpdir(), "eska-rename-source-"));
@@ -59,4 +59,25 @@ test("rename review opens the exact XML snapshot only through its explicit actio
     controller.abort();
     assert.equal(await settled, false);
   } finally { await rm(root, { force: true, recursive: true }); }
+});
+
+test("source captions keep distinct paths, unknown rows and old/new identities without a per-file request", async () => {
+  const unknown = "notes/mapping.xml", old = "Catalogs/Товары.xml", next = "Catalogs/Материалы.xml";
+  const xml = "Catalogs/A/Forms/B/Ext/Form.xml", bsl = "Documents/D/Ext/ObjectModule.bsl";
+  const paths = [unknown, old, xml, bsl, next];
+  const wire = value => ({ value, encoding: "utf-8" });
+  const plan = { files: paths.slice(0, -1).map(path => ({ path })), moves: [{ from: old, to: next }] };
+  const kind = { "ru-RU": "Справочник", "en-US": "Catalog" };
+  const captions = await renameCaptions(plan, "en-US", async input => {
+    assert.deepEqual(input, paths.map(wire));
+    return { labels: [
+      { path: wire(unknown), translations: null },
+      { path: wire(old), translations: { "en-US": "Catalog.Товары.Properties" } },
+      { path: wire(xml), translations: kind },
+      { path: wire(bsl), translations: kind },
+      { path: wire(next), translations: { "en-US": "Catalog.Материалы.Properties" } },
+    ] };
+  }, new AbortController().signal);
+  assert.deepEqual(captions, [[old, "Catalog.Товары.Properties"], [xml, "Catalog"], [bsl, "Catalog"], [next, "Catalog.Материалы.Properties"]]);
+  assert.deepEqual(await renameCaptions(plan, "ru-RU", async () => { throw Error("offline"); }, new AbortController().signal), []);
 });

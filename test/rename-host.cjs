@@ -26,6 +26,17 @@ exports.run = async function () {
     roots: (await explorer.getChildren()).map(entry => ({ label: entry.label, node: entry.node?.id })), loading: explorer.support.loading })}`); }
   await vscode.commands.executeCommand('eska.explorer.properties', object);
   const [tab] = explorer.propertiesTabs.tabs.values();
+  const captions = [], request = tab.tree.request.bind(tab.tree);
+  let releaseCaptions;
+  const blockedCaptions = new Promise(resolve => { releaseCaptions = resolve; });
+  tab.tree.request = async (project, method, params, signal) => {
+    if (method !== 'metadata/sourceLabels') return request(project, method, params, signal);
+    const started = Date.now();
+    const result = await request(project, method, params, signal);
+    captions.push({ paths: params.paths.map(path => path.value), elapsed: Date.now() - started });
+    await blockedCaptions;
+    return result;
+  };
   const actions = [], receive = tab.receive.bind(tab);
   tab.receive = async input => {
     actions.push({type:input?.type,revision:input?.revision,current:tab.revision,checkingExternal:tab.checkingExternal,refreshing:tab.refreshing,busy:tab.editor.busy});
@@ -56,7 +67,7 @@ exports.run = async function () {
     };
     const preview = await openPreview();
     if (process.env.ESKA_RENAME_CANCEL_ONLY === '1') {
-      try { await preview.pointer('#cancel', true); } finally { preview.close(); }
+      try { await preview.pointer('#cancel', true); } finally { releaseCaptions(); preview.close(); }
       await until(() => !tab.state.editing.busy, 'cancel leaves the primary properties tab ready');
       assert.equal(await fs.readFile(fixture.descriptor, 'utf8'), original);
       assert.equal(await fs.readFile(codePath, 'utf8'), code);
@@ -69,6 +80,18 @@ exports.run = async function () {
       const ru = vscode.env.language.startsWith('ru');
       assert.equal(await preview.evaluate("document.getElementById('apply').textContent"), ru ? 'Применить' : 'Apply');
       assert.equal(await preview.evaluate("document.querySelector('#files h2').textContent"), ru ? 'Затронутые файлы' : 'Affected files');
+      await until(() => captions.length > 0, 'caption request returned without delaying preview');
+      const beforePath = 'Catalogs/Товары.xml', afterPath = 'Catalogs/Материалы.xml';
+      assert.equal(captions.length, 1);
+      assert.equal(new Set(captions[0].paths).size, captions[0].paths.length);
+      assert.ok(captions[0].paths.includes(beforePath) && captions[0].paths.includes(afterPath));
+      await assert.rejects(fs.access(path.join(fixture.source, afterPath)), { code: 'ENOENT' });
+      const heading = file => `document.querySelector('[title="${file}"]')?.textContent`;
+      assert.equal(await preview.evaluate(heading(beforePath)), beforePath);
+      releaseCaptions();
+      await until(() => preview.evaluate(heading(afterPath) + ' === ' + JSON.stringify(ru ? 'Справочник.Материалы.Свойства' : 'Catalog.Материалы.Properties')), 'unwritten destination classified by its own name');
+      assert.equal(await preview.evaluate(heading(beforePath)), ru ? 'Справочник.Товары.Свойства' : 'Catalog.Товары.Properties');
+      assert.equal(await preview.evaluate(heading('Ext/SessionModule.bsl')), ru ? 'Конфигурация.МодульСеанса' : 'Configuration.SessionModule');
       if (process.env.ESKA_RENAME_NARROW_HC === '1') {
         await vscode.workspace.getConfiguration('workbench').update('colorTheme', 'Default High Contrast', vscode.ConfigurationTarget.Global);
         workbench = await connectWorkbench(until);
@@ -85,7 +108,7 @@ exports.run = async function () {
       assert.ok(coordinates.every(row => row.every((x, i) => x === coordinates[0][i])), 'XML and BSL before/after fields align');
       const xml = ".change[data-property-context]";
       const menu = '#property-source-menu [role="menuitem"]';
-      const sourceFile = await preview.evaluate("document.querySelector('.change[data-property-context]') .closest('details').querySelector('.file-path').textContent");
+      const sourceFile = await preview.evaluate("document.querySelector('.change[data-property-context]') .closest('details').querySelector('.file-path').title");
       const expectedXml = path.join(fixture.source, sourceFile);
       const xmlVisible = () => vscode.window.visibleTextEditors.some(editor => editor.document.uri.fsPath === expectedXml);
       assert.equal(await preview.evaluate("document.querySelector('.change[data-property-context] button')"), null);
@@ -110,7 +133,7 @@ exports.run = async function () {
         && vscode.window.activeTextEditor.document.getText(vscode.window.activeTextEditor.selection).includes('Товары'), 'uncertain source navigation and selection');
       await preview.screenshot('rename-review.png');
       await preview.evaluate("document.getElementById('reviewed').click();document.getElementById('apply').click()");
-    } finally { preview.close(); }
+    } finally { releaseCaptions(); preview.close(); }
     const renamedFile = path.join(fixture.source, 'Catalogs/Материалы.xml');
     await until(async () => !tab.state.editing.busy && (await fs.readFile(renamedFile, 'utf8').catch(() => '')) === original.replace('<Name>Товары</Name>', '<Name>Материалы</Name>'), 'rename autosave');
     assert.equal(tab.entry.node.id.objectId, 'catalog:Материалы');
@@ -133,7 +156,7 @@ exports.run = async function () {
     await until(() => dom.evaluate("!document.getElementById('redo').disabled"), 'rename redo rendered');
     await dom.evaluate("document.getElementById('redo').click()");
     await history(async () => !tab.state.editing.busy && (await fs.readFile(renamedFile, 'utf8').catch(() => '')) === original.replace('<Name>Товары</Name>', '<Name>Материалы</Name>'), 'rename redo');
-    await fs.writeFile(path.join(fixture.root, 'host-result.json'), JSON.stringify({ passed: true, suite: 'metadata-rename', vscode: vscode.version }));
+    await fs.writeFile(path.join(fixture.root, 'host-result.json'), JSON.stringify({ passed: true, suite: 'metadata-rename', vscode: vscode.version, captionBatches: captions.map(({ paths, elapsed }) => ({ paths: paths.length, elapsed })) }));
   } catch (error) {
     await fs.writeFile(path.join(fixture.root, 'host-result.json'), JSON.stringify({ passed: false,
       error: String(error.stack ?? error), details: error, actions, revision: tab.revision,

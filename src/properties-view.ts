@@ -6,7 +6,7 @@ import { reviewRename } from "./property-rename-review.js";
 import { pickPropertyValue } from "./property-value-picker.js";
 import * as vscode from "vscode";
 import { message } from "./messages.js";
-import { ExplorerError, isRecord } from "./protocol.js";
+import { ExplorerError, isRecord, type WirePath } from "./protocol.js";
 import { objectSynonym, propertyChoices, type PropertyChoice, type PropertyKey } from "./properties.js";
 import { presentedItems, referenceTargets } from "./property-presentation.js";
 import { revealHit } from "./search.js";
@@ -560,7 +560,10 @@ class PropertyTab implements vscode.Disposable {
         title: message(vscode.env.language, "renameScanning"), cancellable: false },
       () => this.tree.request(this.entry.project, "metadata/renamePreview", { objectId, newName: next }, controller.signal)));
       if (controller.signal.aborted || this.disposed || this.tree !== this.currentTree()) return;
-      if (!await reviewRename(vscode, this.context, this.entry.project.info.sourcePath, plan, this.language(), controller.signal)) {
+      const state = this.tree.connection.state;
+      const labels = state.kind === "ready" && state.sourceLabels
+        ? (paths: WirePath[]) => this.tree.request(this.entry.project, "metadata/sourceLabels", { paths }, controller.signal) : undefined;
+      if (!await reviewRename(vscode, this.context, this.entry.project.info.sourcePath, plan, this.language(), controller.signal, labels)) {
         this.renameDraft = undefined; this.editorNotice("propertyEditingHint"); return;
       }
       if (controller.signal.aborted || this.disposed || this.tree !== this.currentTree()) return;
