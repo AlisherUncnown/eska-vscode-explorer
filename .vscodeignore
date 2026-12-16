@@ -29,7 +29,7 @@
 !resources/properties/picture.mjs
 !resources/properties/presentation.mjs
 !resources/rename/*.css
-!resources/rename/*.js
+!out/rename-review.js
 !docs/setup.md
 !docs/setup.ru.md
 !resources/icon.png

@@ -1,10 +1,37 @@
-main { max-width: 1100px; margin: 24px auto; padding: 0 24px 40px; }
-h1 { font-size: 1.6em; } h2 { font-size: 1.2em; } h3 { font-size: 1em; color: var(--vscode-descriptionForeground); }
-.actions { position: sticky; top: 0; padding: 14px 0; background: var(--vscode-editor-background); display: flex; align-items: center; flex-wrap: wrap; gap: 14px; border-bottom: 1px solid var(--vscode-panel-border); }
-.actions label { flex: 1 0 100%; display: flex; align-items: center; gap: 10px; }
-#notice, #issues { color: var(--vscode-errorForeground); }
-details { margin: 14px 0; border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 14px; } summary { cursor: pointer; overflow-wrap: anywhere; }
-.change { display: flex; align-items: center; gap: 12px; padding: 8px 0; flex-wrap: wrap; }
-pre { margin: 0; padding: 6px 10px; white-space: pre-wrap; overflow-wrap: anywhere; flex: 1; min-width: 80px; }
-.before { background: var(--vscode-diffEditor-removedTextBackground); } .after { background: var(--vscode-diffEditor-insertedTextBackground); }
-.uncertain { border-left: 2px solid var(--vscode-editorWarning-foreground); } .path { overflow-wrap: anywhere; }
+main { max-width: 860px; margin: auto; padding: 0 24px 24px; }
+.review-header { position: sticky; inset-block-start: 0; z-index: 1; background: var(--vscode-editor-background); border-bottom: 1px solid var(--eska-border); padding: 16px 0 12px; }
+.heading { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 16px; }
+.identity { min-width: 0; flex: 1 1 260px; }
+.kicker, #summary, .direction, .old-name, .file-count { color: var(--vscode-descriptionForeground); }
+.kicker, #summary, .file-count { font-size: 12px; }
+h1 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: 20px; font-weight: 600; margin: 4px 0; overflow-wrap: anywhere; }
+h2 { font-size: 13px; font-weight: 600; margin: 0 0 6px; }
+p { margin: 0; }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.actions button { min-height: 28px; }
+#review:not([hidden]) { display: flex; gap: 8px; align-items: center; margin-top: 10px; padding-inline-start: 8px; border-inline-start: 2px solid var(--vscode-editorWarning-foreground); }
+#notice:not(:empty) { color: var(--vscode-errorForeground); margin-top: 8px; }
+#issues:not(:empty) { border-inline-start: 2px solid var(--vscode-editorError-foreground); padding-inline-start: 8px; }
+main section:not(:empty) { margin-top: 16px; }
+#issues p, .move { padding: 2px 0; overflow-wrap: anywhere; }
+.move { display: flex; flex-wrap: wrap; gap: 2px 8px; }
+details { border-bottom: 1px solid var(--eska-border); }
+summary { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-height: 28px; padding: 2px 4px; cursor: pointer; }
+summary::before { content: ""; inline-size: 5px; block-size: 5px; border: solid currentColor; border-width: 0 1px 1px 0; transform: rotate(-45deg); }
+details[open] > summary::before { transform: rotate(45deg); }
+.file-path { flex: 1 1 150px; overflow-wrap: anywhere; }
+.file-count { font-variant-numeric: tabular-nums; }
+.attention { color: var(--vscode-editorWarning-foreground); }
+.change { display: grid; grid-template-columns: minmax(0, 1fr) max-content minmax(0, 1fr) 100px; align-items: center; gap: 6px; padding: 4px 4px 4px 16px; }
+.change.manual { grid-template-columns: minmax(0, 1fr) max-content; }
+.manual-title { margin: 4px 0 0 16px; font-size: 12px; font-weight: 400; }
+pre { margin: 0; padding: 4px 7px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.before { background: var(--vscode-diffEditor-removedTextBackground); }
+.after { background: var(--vscode-diffEditor-insertedTextBackground); }
+.uncertain { border-inline-start: 2px solid var(--vscode-editorWarning-foreground); }
+@media (max-width: 540px) {
+  main { padding-inline: 12px; }
+  .change { grid-template-columns: minmax(0, 1fr) max-content minmax(0, 1fr); padding-inline-start: 8px; }
+  .change:not(.manual) > button { grid-column: 1 / -1; justify-self: start; }
+  .manual-title { margin-inline-start: 8px; }
+}

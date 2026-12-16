@@ -15,6 +15,7 @@ STYLE_BUNDLES = ('out/style-colors.js', 'out/style-colors.css')
 SETTINGS_BUNDLE = 'out/project-settings.js'
 PROPERTY_CONTEXT_BUNDLE = 'out/properties-context-menu.js'
 PROPERTY_EDITING_BUNDLE = 'out/properties-editing.js'
+RENAME_REVIEW_BUNDLE = 'out/rename-review.js'
 QUERY_STYLESHEET = 'out/query-designer.css'
 SCM_BUNDLES = {
     'eska.explorer.scm.commit': ('out/scm-view.js', 'out/scm-view.css'),
@@ -56,7 +57,8 @@ def form_runtime_assets(root, manifest):
     outputs.difference_update(scm_assets(manifest))
     assert PROPERTY_CONTEXT_BUNDLE in outputs, 'Missing property context menu browser output metadata'
     assert PROPERTY_EDITING_BUNDLE in outputs, 'Missing property editing browser output metadata'
-    outputs.difference_update((PROPERTY_CONTEXT_BUNDLE, PROPERTY_EDITING_BUNDLE))
+    assert RENAME_REVIEW_BUNDLE in outputs, 'Missing rename review browser output metadata'
+    outputs.difference_update((PROPERTY_CONTEXT_BUNDLE, PROPERTY_EDITING_BUNDLE, RENAME_REVIEW_BUNDLE))
     if contributes_command(manifest, 'eska.explorer.roleRights'):
         assert set(ROLE_BUNDLES) <= outputs, 'Missing role browser output metadata'
         outputs.difference_update(ROLE_BUNDLES)
@@ -95,7 +97,7 @@ def check(archive, source=None):
         assert identity.attrib['Version'] == manifest['version']
         shipped = json.loads(package.read('extension/package.json'))
         assert all(shipped.get(key) == value for key, value in manifest.items()), 'Packaged manifest differs'
-        required = ['package.json', 'package.nls.json', 'package.nls.ru.json', 'README.md', 'CHANGELOG.md', 'LICENSE', 'resources/icons/support/LICENSE', 'resources/icons/support/NOTICE.md', 'out/extension.js', 'out/query-designer.js', QUERY_STYLESHEET, PROPERTY_CONTEXT_BUNDLE, PROPERTY_EDITING_BUNDLE, 'docs/setup.md', 'docs/setup.ru.md']
+        required = ['package.json', 'package.nls.json', 'package.nls.ru.json', 'README.md', 'CHANGELOG.md', 'LICENSE', 'resources/icons/support/LICENSE', 'resources/icons/support/NOTICE.md', 'out/extension.js', 'out/query-designer.js', QUERY_STYLESHEET, PROPERTY_CONTEXT_BUNDLE, PROPERTY_EDITING_BUNDLE, RENAME_REVIEW_BUNDLE, 'docs/setup.md', 'docs/setup.ru.md']
         if manifest.get('icon'):
             required.append(manifest['icon'])
         required += [path.relative_to(root).as_posix() for pattern in ['out/THIRD-PARTY-NOTICES.txt', 'resources/analyzer-notices/*', 'resources/language/*', 'resources/icons/**/*.svg', 'resources/properties/*.css', 'resources/properties/*.js', 'resources/properties/*.mjs', 'resources/rename/*.css', 'resources/rename/*.js', 'resources/shared/*.css'] for path in root.glob(pattern) if path.relative_to(root).as_posix() != 'resources/properties/editing.mjs']

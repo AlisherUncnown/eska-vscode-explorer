@@ -45,7 +45,11 @@ const [query, queryStyles, form, settings, scm, history, roles, styles, properti
   build({ ...browserOptions, entryPoints: { "scm-history": "webview/scm-history/index.jsx" } }),
   build({ ...browserOptions, entryPoints: { "role-rights": "webview/roles/index.tsx" } }),
   build({ ...browserOptions, entryPoints: { "style-colors": "webview/styles/index.tsx" } }),
-  build({ ...browserOptions, format: "esm", entryPoints: { "properties-context-menu": "webview/properties/context-menu.ts", "properties-editing": "resources/properties/editing.mjs" } }),
+  build({ ...browserOptions, format: "esm",
+    plugins: [{ name: "shared-source-menu", setup(builder) {
+      builder.onResolve({ filter: /^\.\.\/properties\/context-menu$/ }, () => ({ path: "./properties-context-menu.js", external: true }));
+    } }],
+    entryPoints: { "properties-context-menu": "webview/properties/context-menu.ts", "properties-editing": "resources/properties/editing.mjs", "rename-review": "webview/rename/review.ts" } }),
 ]);
 const browser = {
   inputs: { ...query.metafile.inputs, ...queryStyles.metafile.inputs, ...form.metafile.inputs, ...settings.metafile.inputs, ...scm.metafile.inputs, ...history.metafile.inputs, ...roles.metafile.inputs, ...styles.metafile.inputs, ...properties.metafile.inputs },

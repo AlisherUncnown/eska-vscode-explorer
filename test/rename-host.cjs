@@ -3,6 +3,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const { frame, until } = require('./webview-host.cjs');
+const { connectWorkbench } = require('./query-constructor-dom.cjs');
 
 /** Exercise input, review, navigation, confirmed publication and identity-preserving undo in VSCodium. */
 exports.run = async function () {
@@ -39,29 +40,58 @@ exports.run = async function () {
       throw error;
     }
   }
-  let dom = await frame(tab);
+  await vscode.commands.executeCommand('workbench.action.closeAuxiliaryBar');
+  await vscode.commands.executeCommand('workbench.action.closePanel');
+  let dom = await frame(tab), workbench;
   try {
     await dom.evaluate("document.getElementById('read-only').click()");
     await until(() => tab.state.editing.unlocked && tab.state.editing.schema.renameAvailable, 'rename unlock');
     await until(() => dom.evaluate("[...document.querySelectorAll('button')].some(button=>/^(Rename|Переименовать)$/.test(button.textContent) && !button.disabled)"), 'rename button rendered');
-    await dom.evaluate("[...document.querySelectorAll('button')].find(button=>/^(Rename|Переименовать)$/.test(button.textContent)).click()");
-    await until(() => dom.workbench("/^(Rename|Переименовать)$/.test(document.querySelector('.quick-input-title')?.textContent)"), 'rename input');
-    await dom.workbench("(()=>{const input=document.querySelector('.quick-input-widget input[type=text]');input.value='Материалы';input.dispatchEvent(new Event('input',{bubbles:true}));})()");
-    await vscode.commands.executeCommand('workbench.action.acceptSelectedQuickOpenItem');
-    const preview = await frame({ state: { title: 'Товары → Материалы' } });
+    const openPreview = async () => {
+      await dom.evaluate("[...document.querySelectorAll('button')].find(button=>/^(Rename|Переименовать)$/.test(button.textContent)).click()");
+      await until(() => dom.workbench("/^(Rename|Переименовать)$/.test(document.querySelector('.quick-input-title')?.textContent)"), 'rename input');
+      await dom.workbench("(()=>{const input=document.querySelector('.quick-input-widget input[type=text]');input.value='Материалы';input.dispatchEvent(new Event('input',{bubbles:true}));})()");
+      await vscode.commands.executeCommand('workbench.action.acceptSelectedQuickOpenItem');
+      return frame({ state: { title: 'Товары → Материалы' } });
+    };
+    const preview = await openPreview();
+    if (process.env.ESKA_RENAME_CANCEL_ONLY === '1') {
+      try { await preview.pointer('#cancel', true); } finally { preview.close(); }
+      await until(() => !tab.state.editing.busy, 'cancel leaves the primary properties tab ready');
+      assert.equal(await fs.readFile(fixture.descriptor, 'utf8'), original);
+      assert.equal(await fs.readFile(codePath, 'utf8'), code);
+      await assert.rejects(fs.access(path.join(fixture.source, 'Catalogs/Материалы.xml')), { code: 'ENOENT' });
+      await fs.writeFile(path.join(fixture.root, 'host-result.json'), JSON.stringify({ passed: true, suite: 'metadata-rename-cancel', vscode: vscode.version }));
+      return;
+    }
     try {
       assert.equal(await preview.evaluate("document.getElementById('apply').disabled"), true);
+      const ru = vscode.env.language.startsWith('ru');
+      assert.equal(await preview.evaluate("document.getElementById('apply').textContent"), ru ? 'Применить' : 'Apply');
+      assert.equal(await preview.evaluate("document.querySelector('#files h2').textContent"), ru ? 'Затронутые файлы' : 'Affected files');
+      if (process.env.ESKA_RENAME_NARROW_HC === '1') {
+        await vscode.workspace.getConfiguration('workbench').update('colorTheme', 'Default High Contrast', vscode.ConfigurationTarget.Global);
+        workbench = await connectWorkbench(until);
+        await workbench.viewport(760, 600);
+        await until(() => preview.evaluate("document.body.classList.contains('vscode-high-contrast') && innerWidth <= 540"), 'narrow, high-contrast editor');
+        await preview.evaluate('document.scrollingElement.scrollTop = document.scrollingElement.scrollHeight');
+        assert.ok(await preview.evaluate("document.getElementById('apply').getBoundingClientRect().bottom < innerHeight"), 'Apply remains visible during scroll');
+        await preview.evaluate('document.scrollingElement.scrollTop = 0');
+      }
       assert.match(await preview.evaluate("document.getElementById('summary').textContent"), /(?:Confirmed replacements|Подтверждённых замен): 3.*(?:Moves|Перемещений): 2.*(?:review|проверки): 1/);
       assert.equal(await preview.evaluate("document.documentElement.scrollWidth > innerWidth"), false);
+      const coordinates = await preview.evaluate(`[...document.querySelectorAll('.change:not(.manual)')].map(row =>
+        ['.before','.direction','.after'].map(selector => row.querySelector(selector).getBoundingClientRect().x))`);
+      assert.ok(coordinates.every(row => row.every((x, i) => x === coordinates[0][i])), 'XML and BSL before/after fields align');
       const xml = ".change[data-property-context]";
       const menu = '#property-source-menu [role="menuitem"]';
-      const sourceFile = await preview.evaluate("document.querySelector('.change[data-property-context]').closest('details').querySelector('summary').textContent.split(' · ')[0]");
+      const sourceFile = await preview.evaluate("document.querySelector('.change[data-property-context]') .closest('details').querySelector('.file-path').textContent");
       const expectedXml = path.join(fixture.source, sourceFile);
       const xmlVisible = () => vscode.window.visibleTextEditors.some(editor => editor.document.uri.fsPath === expectedXml);
       assert.equal(await preview.evaluate("document.querySelector('.change[data-property-context] button')"), null);
       await preview.pointer(xml, true);
       assert.equal(xmlVisible(), false, "clicking the review row does not open XML");
-      await preview.screenshot('rename-xml-review.png');
+      await preview.screenshot('rename-polished.png');
       await preview.pointer(xml, "right");
       await until(() => preview.evaluate("document.querySelector('#property-source-menu button')?.textContent === " +
         JSON.stringify(vscode.env.language.startsWith("ru") ? "Открыть XML" : "Open XML")), "right click offers explicit XML");
@@ -109,5 +139,5 @@ exports.run = async function () {
       error: String(error.stack ?? error), details: error, actions, revision: tab.revision,
       editing: tab.state.editing, notice: tab.state.notice }));
     throw error;
-  } finally { dom.close(); }
+  } finally { workbench?.close(); dom.close(); }
 };

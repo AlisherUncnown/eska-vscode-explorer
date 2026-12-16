@@ -16,11 +16,13 @@ export function reviewRename(api: typeof vscode, context: vscode.ExtensionContex
     { enableScripts: true, localResourceRoots: [resources, api.Uri.joinPath(context.extensionUri, "resources", "shared"), api.Uri.joinPath(context.extensionUri, "out")] });
   const common = panel.webview.asWebviewUri(api.Uri.joinPath(context.extensionUri, "resources", "shared", "ui.css"));
   const css = panel.webview.asWebviewUri(api.Uri.joinPath(resources, "view.css"));
-  const script = panel.webview.asWebviewUri(api.Uri.joinPath(resources, "view.js"));
+  const script = panel.webview.asWebviewUri(api.Uri.joinPath(context.extensionUri, "out", "rename-review.js"));
   panel.webview.html = `<!doctype html><html lang="${language}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${panel.webview.cspSource}; script-src ${panel.webview.cspSource}">
-    <link rel="stylesheet" href="${common}"><link rel="stylesheet" href="${css}"></head><body><main><h1 id="title"></h1><p id="summary"></p><p id="notice" role="status"></p>
-    <div class="actions"><label><input id="reviewed" type="checkbox"><span id="review-label"></span></label><button id="apply" class="primary" disabled></button><button id="cancel"></button></div>
+    <link rel="stylesheet" href="${common}"><link rel="stylesheet" href="${css}"></head><body><main><header class="review-header">
+    <div class="heading"><div class="identity"><div class="kicker">${message(language, "renamePreviewTitle")}</div><h1 id="title"></h1><p id="summary"></p></div>
+    <div class="actions"><button id="apply" class="primary" disabled></button><button id="cancel"></button></div></div>
+    <label id="review" hidden><input id="reviewed" type="checkbox"><span id="review-label"></span></label><p id="notice" role="status"></p></header>
     <section id="issues"></section><section id="moves"></section><section id="files"></section></main><script type="module" src="${script}"></script></body></html>`;
   return new Promise(resolve => {
     let settled = false;
@@ -40,7 +42,8 @@ export function reviewRename(api: typeof vscode, context: vscode.ExtensionContex
           issue.reason === "source_session_active" ? "renameIssueSourceSession"
             : issue.reason === "source_read_only" ? "renameIssueReadOnly" : issue.reason === "opaque_code_or_form" ? "renameIssueOpaque"
             : issue.reason === "bsl_destination_shadowed" ? "renameIssueShadowed" : "renameIssueUnavailable") })) }, labels: Object.fromEntries([
-          "renamePreviewTitle", "renameSummary", "renameReviewed", "renameApply", "propertyCancel", "renameMoves", "renameChanges", "renameUncertain", "renameBlocked", "openXml", "renameOpenLocation",
+          "renameSummary", "renameReviewed", "renameApply", "renameApplyShort", "renameCancel", "renameMoves", "renameUncertain",
+          "renameBlocked", "openXml", "renameOpenLocation", "renameFiles", "renameReplacementCount", "renameReviewCount",
         ].map(key => [key, message(language, key as Parameters<typeof message>[1], "{0}", "{1}", "{2}")])) });
       } else if (input.type === "cancel") finish(false);
       else if (input.type === "apply" && !plan.issues.length && (!plan.files.some(file => file.uncertain.length) || input.reviewed === true)) finish(true);
