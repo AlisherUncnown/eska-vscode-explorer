@@ -75,6 +75,8 @@ test('PNG replacement only appears on a compatible backend', () => {
   const hello = minor => ({apiVersion:{major:1,minor},capabilities:{pictureImport:{maxBytes:4_194_304,chunkBytes:131_072}}});
   assert.equal(pictureImportLimits(hello(69)), undefined);
   assert.deepEqual(pictureImportLimits(hello(70)), {maxBytes:4_194_304,chunkBytes:131_072});
+  assert.deepEqual(pictureImportLimits(hello(111)), {maxBytes:4_194_304,chunkBytes:131_072});
+  assert.deepEqual(pictureImportLimits(hello(112)), {maxBytes:4_194_304,chunkBytes:131_072,extension:true});
 });
 
 for (const options of [{}, { cancel: true }, { replaceFile: true }, { dirty: true }]) {

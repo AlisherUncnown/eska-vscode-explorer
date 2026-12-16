@@ -64,6 +64,7 @@ try {
     "extension-own-form-module-host.cjs": process.env.ESKA_HOST_EXTENSION_COMMON,
     "extension-own-common-form-module-host.cjs": process.env.ESKA_HOST_EXTENSION_COMMON,
     "extension-own-picture-host.cjs": process.env.ESKA_HOST_EXTENSION_COMMON,
+    "extension-own-picture-png-host.cjs": process.env.ESKA_HOST_EXTENSION_COMMON,
     "extension-own-catalog-modules-host.cjs": process.env.ESKA_HOST_EXTENSION_COMMON,
     "extension-own-common-host.cjs": process.env.ESKA_HOST_EXTENSION_COMMON,
     "queue-qualifiers-host.cjs": process.env.ESKA_HOST_QUEUE_QUALIFIERS,

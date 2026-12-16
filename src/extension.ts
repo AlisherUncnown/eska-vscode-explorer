@@ -332,7 +332,9 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
     this.disposables.push(vscode.commands.registerCommand("eska.explorer.importCommonPicture", (selected?: Element) => {
       const tree = this.tree, state = this.connection.state, entry = selected ?? this.view.selection[0];
       if (!tree || state.kind !== "ready" || !state.pictureImport || !entry || !("node" in entry)
-        || entry.project.info.type !== "configuration" || !tree.projects.includes(entry.project)) return;
+        || !tree.projects.includes(entry.project)
+        || (entry.project.info.type !== "configuration"
+          && !(entry.project.info.type === "extension" && state.pictureImport.extension))) return;
       return this.pictureImportEditor.run(tree, entry, state.pictureImport, () => this.tree === tree && !this.disposed, this.treeLanguage);
     }));
     for (const mode of ["create", "replace", "restore"] as const) {
@@ -835,8 +837,9 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
       && this.connection.state.kind === "ready" && this.connection.state.xdtoEditing) item.contextValue += "Xdto";
     if (node.metadataKind === "ws-reference" && entry.project.info.type === "configuration"
       && this.connection.state.kind === "ready" && this.connection.state.wsImport) item.contextValue += "Wsdl";
-    if (node.metadataKind === "common-picture" && entry.project.info.type === "configuration"
-      && this.connection.state.kind === "ready" && this.connection.state.pictureImport) item.contextValue += "Png";
+    if (node.metadataKind === "common-picture" && this.connection.state.kind === "ready" && this.connection.state.pictureImport
+      && (entry.project.info.type === "configuration"
+        || entry.project.info.type === "extension" && this.connection.state.pictureImport.extension)) item.contextValue += "Png";
     if (entry.project.info.type === "configuration" && this.connection.state.kind === "ready" && this.connection.state.textTemplateImport) {
       if (!node.parent) item.contextValue += "NewTextTemplate";
       else if (node.metadataKind === "common-template") item.contextValue += "TextTemplate";

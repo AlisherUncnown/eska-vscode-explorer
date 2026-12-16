@@ -6,8 +6,12 @@ export function wsImportLimits(response: unknown): WsImportLimits | undefined {
   return resourceLimits(response, "wsImport", 69);
 }
 
-export function pictureImportLimits(response: unknown): WsImportLimits | undefined {
-  return resourceLimits(response, "pictureImport", 70);
+export type PictureImportLimits = WsImportLimits & { extension?: true };
+
+export function pictureImportLimits(response: unknown): PictureImportLimits | undefined {
+  const limits = resourceLimits(response, "pictureImport", 70);
+  if (!limits) return undefined;
+  return resourceLimits(response, "pictureImport", 112) ? { ...limits, extension: true } : limits;
 }
 
 export function textTemplateImportLimits(response: unknown): WsImportLimits | undefined {
