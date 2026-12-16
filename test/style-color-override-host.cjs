@@ -21,6 +21,8 @@ exports.run = async () => {
   await extension.activate();
   const ru = vscode.env.language.startsWith("ru");
   const t = (ruText, enText) => ru ? ruText : enText;
+  const narrowLight = process.env.ESKA_STYLE_NARROW_LIGHT === "1";
+  if (narrowLight) await vscode.workspace.getConfiguration("workbench").update("colorTheme", "Default Light Modern", vscode.ConfigurationTarget.Global);
   const descriptor = path.join(first, "Styles/F_ReportStyle.xml");
   await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(descriptor));
   await vscode.commands.executeCommand("eska.explorer.revealActiveFile");
@@ -80,6 +82,15 @@ exports.run = async () => {
     assert.equal(await ui.evaluate('!!document.querySelector(".draft")'), false);
     await capture("01-style-layout");
     await openRgb();
+    if (narrowLight) {
+      await until(() => ui.evaluate('document.body.classList.contains("vscode-light")'), "light theme applied");
+      assert.deepEqual(await ui.evaluate(`(() => {
+        const rect = selector => document.querySelector(selector).getBoundingClientRect();
+        const current = rect(".draft .swatch-large"), next = rect(".draft .color-pick");
+        return [rect(".inspector").top >= rect(".elements").bottom,
+          document.documentElement.scrollWidth <= window.innerWidth, current.width === next.width, current.height === next.height];
+      })()`), [true, true, true, true], "narrow layout stacks, stays within bounds and has equal swatches");
+    }
     await capture("02-style-draft");
     assert.deepEqual(await snapshot(first), before, "typing does not write");
     await clickUi(".actions .secondary");
