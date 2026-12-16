@@ -7,6 +7,7 @@ import { ExplorerError, isRecord, isWirePath } from "../protocol.js";
 import { configuredReadOnlyResource } from "../editor-policy.js";
 import { hasDirtySource, existingSource, resolveSourcePath, sourceKey } from "../source.js";
 import type { MetadataTree, TreeEntry } from "../tree.js";
+import { ApplyReview } from "../apply-review.js";
 import { formEditorStrings } from "./editor-strings.js";
 import type { FormSnapshot } from "./protocol.js";
 
@@ -89,8 +90,36 @@ function schemaValues(value: unknown): value is RecordValue {
     && (value.conditionalAppearance === null || isRecord(value.conditionalAppearance)) && styleItems(value.styleItems);
 }
 
+type BindingNode = { name?: string; target: { kind: string; id: number }; properties: {
+  property: { key: { name: string; namespace: string }; value: { Text?: string } };
+}[] };
+
+function bindings(nodes: unknown) {
+  const values = new Map<number, [string, string]>();
+  for (const node of nodes as BindingNode[]) {
+    if (node.target?.kind !== "element") continue;
+    const value = node.properties?.find(({ property }) => property.key.name === "DataPath"
+      && property.key.namespace === "http://v8.1c.ru/8.3/xcf/logform")?.property.value;
+    if (typeof value?.Text === "string") values.set(node.target.id, [node.name ?? String(node.target.id), value.Text.trim()]);
+  }
+  return values;
+}
+
+/** Describe changed bindings from ESKA schemas, never by scanning the XML in Explorer. */
+export function renamedBindings(before: unknown, after: unknown, from: string, to: string): string[] {
+  const next = bindings(after), result: string[] = [];
+  for (const [id, [label, path]] of bindings(before)) {
+    const changed = next.get(id)?.[1];
+    const head = path.split(".", 1)[0]!;
+    if (head.toLowerCase() === from.toLowerCase() && changed !== path && changed === to + path.slice(head.length))
+      result.push(`${label}: ${path} → ${changed}`);
+  }
+  return result;
+}
+
 /** One checked draft per form. Every panel receives an overlay of these exact bytes. */
 export class FormEditor {
+  private readonly review = new ApplyReview(vscode);
   private base: Base | undefined;
   private plan: Plan | undefined;
   private steps: Step[] = [];
@@ -117,7 +146,7 @@ export class FormEditor {
     this.recovery = recovery(stored);
   }
 
-  dispose(): void { this.closed = true; }
+  dispose(): void { this.closed = true; this.review.dispose(); }
   get dirty(): boolean { return !!this.plan && this.plan.prepared.expectedOutputSnapshot !== this.base?.snapshot || !!this.recovery; }
   get hasPendingWrite(): boolean { return this.pendingWrites > 0 || this.dirty; }
 
@@ -346,15 +375,20 @@ export class FormEditor {
     const provider = vscode.workspace.registerTextDocumentContentProvider(scheme, {
       provideTextDocumentContent: uri => uri.path === left.path ? before.toString("utf8") : plan.text,
     });
+    let opening: Thenable<unknown> | undefined;
     try {
-      await vscode.commands.executeCommand("vscode.diff", left, right, `${selected.name} → ${operation.name}`, { preview: true });
-      const apply = strings.editRenameApply!;
-      const answer = await vscode.window.showInformationMessage(strings.editRenameConfirm!.replace("{0}", selected.name).replace("{1}", operation.name), apply, strings.editCancel!);
-      if (answer !== apply) return;
+      const title = `${selected.name} → ${operation.name}`;
+      const bindings = renamedBindings(this.plan?.schema.nodes ?? base.schema.nodes, plan.schema.nodes, selected.name, operation.name);
+      const detail = bindings.length ? [strings.editRenameBindings, ...bindings].join("\n") : strings.editRenameNoBindings!;
+      if (!await this.review.show(title, detail, strings.editRenameApply!, strings.editCancel!, undefined, {
+        title: strings.editRenameTitle!, label: strings.editRenameXml!,
+        open: () => { opening = vscode.commands.executeCommand("vscode.diff", left, right, title, { preview: true }).then(undefined, () => undefined); },
+      })) return;
       await this.checkBase(base, plan.inputs);
       await this.install(base, steps, steps.length, plan, { kind: "attribute", name: operation.name });
       await this.save();
     } finally {
+      await opening;
       const tabs = vscode.window.tabGroups.all.flatMap(group => group.tabs).filter(tab => tab.input instanceof vscode.TabInputTextDiff
         && tab.input.original.toString() === left.toString() && tab.input.modified.toString() === right.toString());
       try { if (tabs.length) await vscode.window.tabGroups.close(tabs, true); }

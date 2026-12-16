@@ -26,7 +26,6 @@ exports.run = async () => {
   await until(() => { view = [...explorer.formPreview.views.values()].find(item => item.path === file); return !!view?.editor?.schema?.writable; }, 'real loan form editable');
   const main = view.frames.get('main');
   const ui = await frame({ state: { title: main.panel.title } });
-  const russian = vscode.env.language.startsWith('ru'), apply = russian ? 'Применить переименование' : 'Apply rename';
   const results = [];
   async function begin(name, next) {
     main.panel.reveal();
@@ -44,15 +43,21 @@ exports.run = async () => {
     }, next), 'rename draft name');
     assert.ok(await click(ui, 'dialog button[type=submit]'));
   }
-  async function confirm() {
-    await vscode.commands.executeCommand('notifications.showList');
-    await until(() => ui.workbench(`(() => { const button = [...document.querySelectorAll('.monaco-button')].find(button => button.textContent.trim() === ${JSON.stringify(apply)}); if (!button) return false; button.click(); return true; })()`), 'explicit rename confirmation');
+  const review = () => frame({ selector: '#source:not([hidden])', state: {} });
+  async function confirm(panel) {
+    await until(() => click(panel, '#accept'), 'explicit rename confirmation');
+    panel.close();
   }
   try {
     await begin('RenameProbe', 'RenameProbeChanged');
+    let panel = await review();
+    assert.ok(!vscode.window.tabGroups.all.some(group => group.tabs.some(tab => tab.input instanceof vscode.TabInputTextDiff)));
+    await until(() => click(panel, '#source'), 'explicit XML comparison');
     await until(() => vscode.window.tabGroups.all.some(group => group.tabs.some(tab => tab.input instanceof vscode.TabInputTextDiff)), 'exact XML diff visible');
     assert.equal(await fs.readFile(file, 'utf8'), initial);
-    await confirm();
+    await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+    panel.close();
+    await confirm(await review());
     await until(async () => (await fs.readFile(file, 'utf8')).includes('<DataPath>RenameProbeChanged</DataPath>'), 'DataPath saved');
     await view.editor.pending;
     const changed = await fs.readFile(file, 'utf8');
@@ -72,11 +77,11 @@ exports.run = async () => {
     results.push({ scenario: 'real-bsl-reference-block', passed: true });
     await until(() => dom(ui, () => !document.querySelector('dialog[open]')), 'reference dialog closed');
     await begin('RenameProbe', 'RenameProbeConflict');
-    await vscode.commands.executeCommand('notifications.showList');
-    await until(() => ui.workbench(`!![...document.querySelectorAll('.monaco-button')].find(button => button.textContent.trim() === ${JSON.stringify(apply)})`), 'review pending');
+    panel = await review();
+    await until(() => panel.evaluate("!document.getElementById('accept').disabled"), 'review pending');
     const external = initial + '<!-- external rename test -->';
     await fs.writeFile(file, external);
-    await confirm();
+    await confirm(panel);
     await until(() => dom(ui, () => !!document.querySelector('dialog [role=alert] p')), 'conflict reported');
     assert.equal(await fs.readFile(file, 'utf8'), external);
     assert.deepEqual(await fs.readFile(modulePath), moduleBefore);

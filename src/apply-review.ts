@@ -9,7 +9,8 @@ export class ApplyReview {
 
   constructor(private readonly api: typeof vscode) {}
 
-  show(title: string, detail: string, accept: string | null, cancel: string, images?: readonly PngReviewImage[]): Promise<boolean> {
+  show(title: string, detail: string, accept: string | null, cancel: string, images?: readonly PngReviewImage[],
+    source?: { title: string; label: string; open(): void }): Promise<boolean> {
     const panel = this.api.window.createWebviewPanel("eska.applyReview", title, this.api.ViewColumn.Active,
       { enableScripts: true, localResourceRoots: [], enableFindWidget: true });
     const nonce = randomUUID();
@@ -29,14 +30,17 @@ export class ApplyReview {
       pre:focus{outline:1px solid var(--vscode-focusBorder)}footer{display:flex;gap:12px;flex-wrap:wrap}
       button{border:1px solid transparent;padding:7px 14px;cursor:pointer;color:var(--vscode-button-foreground);background:var(--vscode-button-background);font:inherit}
       button:hover{background:var(--vscode-button-hoverBackground)}button:focus-visible{outline:1px solid var(--vscode-focusBorder);outline-offset:2px}
-      #cancel{color:var(--vscode-button-secondaryForeground);background:var(--vscode-button-secondaryBackground)}
+      #source{margin-inline-end:auto}#source,#cancel{color:var(--vscode-button-secondaryForeground);background:var(--vscode-button-secondaryBackground)}
+      #kind{margin:0 0 4px;color:var(--vscode-descriptionForeground)}
+      main:has(#source:not([hidden])) pre{font:inherit;align-self:start;max-height:100%;border:0;padding:4px 0}
+      main:has(#source:not([hidden])) footer{justify-content:flex-end;border-top:1px solid var(--vscode-panel-border);padding-top:8px}
       @media(max-height:260px){main{padding:8px;gap:6px}h1{font-size:14px}button{padding:3px 8px}}
-      </style></head><body><main id="root"><h1 id="title"></h1><div id="content"><section id="images"></section><pre id="changes" tabindex="0" role="region"></pre></div>
-      <footer><button id="accept" disabled></button><button id="cancel"></button></footer></main>
+      </style></head><body><main id="root"><header><p id="kind" hidden></p><h1 id="title"></h1></header><div id="content"><section id="images"></section><pre id="changes" tabindex="0" role="region"></pre></div>
+      <footer><button id="source" hidden></button><button id="accept" disabled></button><button id="cancel"></button></footer></main>
       <script nonce="${nonce}">
       const api=acquireVsCodeApi();
       const accept=document.getElementById('accept'), cancel=document.getElementById('cancel'), changes=document.getElementById('changes');
-      const pictures=document.getElementById('images');
+      const pictures=document.getElementById('images'), source=document.getElementById('source'), kind=document.getElementById('kind');
       window.addEventListener('message',event=>{const value=event.data;if(value?.type!=='review')return;
         document.getElementById('title').textContent=value.title;changes.textContent=value.detail;changes.setAttribute('aria-label',value.title);
         pictures.replaceChildren();
@@ -48,7 +52,8 @@ export class ApplyReview {
           }
           pictures.append(card);
         }
-        accept.textContent=value.accept;accept.hidden=value.accept===null;accept.disabled=value.accept===null;cancel.textContent=value.cancel;changes.focus();});
+        source.hidden=!value.source;source.textContent=value.source;kind.hidden=!value.kind;kind.textContent=value.kind;accept.textContent=value.accept;accept.hidden=value.accept===null;accept.disabled=value.accept===null;cancel.textContent=value.cancel;if(!value.source)changes.focus();});
+      source.onclick=()=>api.postMessage({type:'source'});
       accept.addEventListener('click',()=>{accept.disabled=true;api.postMessage({type:'accept'});});
       cancel.addEventListener('click',()=>api.postMessage({type:'cancel'}));
       window.addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();api.postMessage({type:'cancel'});}});
@@ -67,7 +72,8 @@ export class ApplyReview {
       const closed = panel.onDidDispose(abort);
       const received = panel.webview.onDidReceiveMessage((value: unknown) => {
         if (!value || typeof value !== "object" || !("type" in value)) return;
-        if (value.type === "ready") void panel.webview.postMessage({ type: "review", title, detail, accept, cancel, ...(images ? { images } : {}) });
+        if (value.type === "ready") void panel.webview.postMessage({ type: "review", title, detail, accept, cancel, source: source?.label, kind: source?.title, ...(images ? { images } : {}) });
+        else if (value.type === "source") source?.open();
         else if (value.type === "accept" && accept !== null) finish(true);
         else if (value.type === "cancel") finish(false);
       });
