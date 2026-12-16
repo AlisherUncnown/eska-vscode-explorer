@@ -178,6 +178,14 @@ exports.run = async () => {
         innerWidth >= document.documentElement.scrollWidth,
         row.getBoundingClientRect().right - form.getBoundingClientRect().right < 2];
     })()`), [true, true, true, true, true, true], "expanded row keeps aligned columns and right-aligned picker");
+    assert.equal(await ui.evaluate(`(() => {
+      const box = selector => document.querySelector(selector).getBoundingClientRect();
+      const visual = box(".picker-visuals"), inputs = box(".picker-inputs"), fields = box(".picker-fields");
+      const apply = box(".actions .primary"), cancel = box(".actions .secondary");
+      return apply.top === cancel.top && apply.top >= fields.bottom
+        && (visual.top !== inputs.top || apply.bottom >= visual.bottom - 1)
+        && Math.abs((apply.left + cancel.right) / 2 - (inputs.left + inputs.right) / 2) < 1;
+    })()`), true, "actions are centered at the bottom of the settings column");
     assert.deepEqual(await ui.evaluate('Array.from(document.querySelectorAll(".rgb-inputs input")).map(input=>input.value)'), ["19", "121", "202"]);
     await ui.evaluate('document.querySelector(".rgb-inputs input").focus(); document.querySelector(".rgb-inputs input").select()');
     await workbench.typeText("256");
