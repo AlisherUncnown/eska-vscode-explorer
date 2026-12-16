@@ -107,7 +107,8 @@ exports.run = async () => {
     await openDraft();
     const reused = await ui.evaluate('document.querySelector(".reuse-color")?.title.split(" · ").at(-1)');
     assert.equal(reused, "#228800");
-    assert.match(await ui.evaluate('document.querySelector(".reuse-color").title'), /^ActivityColor /);
+    assert.equal(await ui.evaluate('document.querySelector(".reuse-color").title'),
+      t("Взять цвет из ActivityColor · #228800", "Use color from ActivityColor · #228800"));
     await clickUi(".reuse-color");
     await until(async () => await paletteValue() === reused, "reused color is a local draft");
     assert.deepEqual(await snapshot(first), before, "swatch reuse does not write");
@@ -121,6 +122,15 @@ exports.run = async () => {
     await ui.evaluate('document.getElementById("style-hex").select()');
     await workbench.typeText("#1379CA");
     await until(async () => await paletteValue() === "#1379CA", "exact RGB entered via HEX");
+    assert.equal(await readText(".comparison .sample:first-child .muted"), t("Текущий цвет", "Current color"));
+    assert.deepEqual(await ui.evaluate('Array.from(document.querySelectorAll(".rgb-inputs input")).map(input => [input.getAttribute("aria-label"),input.parentElement.title])'),
+      t(["Красный", "Зелёный", "Синий"], ["Red", "Green", "Blue"]).map(label => [label, label]));
+    assert.deepEqual(await ui.evaluate(`(() => {
+      const boxes = Array.from(document.querySelectorAll(".rgb-inputs input")).map(input => input.getBoundingClientRect());
+      const samples = Array.from(document.querySelectorAll(".comparison .sample")).map(sample => sample.getBoundingClientRect());
+      return [Math.max(...boxes.map(box => box.width)) - Math.min(...boxes.map(box => box.width)) < 1,
+        Math.abs(samples[0].width - samples[1].width) < 1, samples[0].top === samples[1].top];
+    })()`), [true, true, true], "uniform RGB fields and aligned current/new comparison");
     assert.deepEqual(await ui.evaluate('Array.from(document.querySelectorAll(".rgb-inputs input")).map(input=>input.value)'), ["19", "121", "202"]);
     await ui.evaluate('document.querySelector(".rgb-inputs input").focus(); document.querySelector(".rgb-inputs input").select()');
     await workbench.typeText("256");
@@ -132,6 +142,16 @@ exports.run = async () => {
     await ui.evaluate('document.querySelector(".rgb-inputs input").select()');
     await workbench.typeText("19");
     await until(async () => await paletteValue() === "#1379CA", "exact RGB restores expected draft");
+    const treeLanguage = vscode.workspace.getConfiguration("eska.explorer");
+    const localeConfig = vscode.ConfigurationTarget.Workspace;
+    const originalLanguage = treeLanguage.inspect("treeLanguage")?.workspaceValue;
+    const alternateLanguage = ru ? "en-US" : "ru-RU";
+    await treeLanguage.update("treeLanguage", alternateLanguage, localeConfig);
+    await until(async () => await ui.evaluate("document.documentElement.lang") === alternateLanguage, "open picker relabelled");
+    assert.equal(await readText(".comparison .sample:first-child .muted"), t("Current color", "Текущий цвет"));
+    assert.equal(await paletteValue(), "#1379CA", "live localization preserves the selected draft");
+    await treeLanguage.update("treeLanguage", originalLanguage, localeConfig);
+    await until(async () => await ui.evaluate("document.documentElement.lang") === t("ru-RU", "en-US"), "return to editor language");
     await capture("02-style-draft");
     assert.deepEqual(await snapshot(first), before, "typing does not write");
     await clickUi(".actions .secondary");

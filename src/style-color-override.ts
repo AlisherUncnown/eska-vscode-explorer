@@ -62,6 +62,19 @@ export class StyleColorOverrideEditor {
   }
   dispose(): void { this.disposed = true; this.stale(); }
 
+  /** Relabel open tabs without reloading the document or invalidating the current draft. */
+  relabel(language: Language): void {
+    for (const view of this.views.values()) {
+      if (!this.valid(view) || view.state.language === language) continue;
+      const label = view.entry.node.label;
+      const name = label.kind === "name" ? label.text : label.translations[language];
+      view.state.language = language;
+      view.state.name = name;
+      view.panel.title = `${name} · ${language === "ru-RU" ? "Стиль" : "Style"}`;
+      this.publish(view, false);
+    }
+  }
+
   async run(tree: MetadataTree, entry: TreeEntry, current: () => boolean, language: Language, canWrite: boolean): Promise<void> {
     if (this.disposed || !styleColorOverrideTarget(entry) || entry.node.id.kind !== "object") return;
     const existing = this.views.get(entry.key);
@@ -87,8 +100,8 @@ export class StyleColorOverrideEditor {
     return !this.disposed && this.views.get(v.entry.key) === v && v.current() && projectEnabled(v.entry.project.info);
   }
   private check(v: View): void { if (!this.valid(v)) throw new ExplorerError("cancelled"); }
-  private publish(v: View): void {
-    v.state.revision++;
+  private publish(v: View, advanceRevision = true): void {
+    if (advanceRevision) v.state.revision++;
     if (v.ready && this.valid(v)) void v.panel.webview.postMessage({ type: "styleState", state: v.state });
   }
   private async request(v: View, method: string, args: Record<string, unknown>) {

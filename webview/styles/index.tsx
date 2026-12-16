@@ -36,6 +36,7 @@ window.addEventListener("message", event => {
   const data = event.data as { type: string; state: StyleState } | undefined;
   if (data?.type !== "styleState") return;
   const newReset = data.state.reset !== state().reset;
+  document.documentElement.lang = data.state.language;
   setState(data.state);
   if (!data.state.busy && newReset && pendingRowFocus) {
     focusRow(pendingRowFocus);
@@ -160,28 +161,35 @@ function App() {
                 }}/>
                 <div class="picker-inputs">
                   <div class="comparison">
-                    <div class="sample"><span class="muted">{t("Текущий", "Current")}</span><div><Swatch value={row.value}/><code>{row.value}</code></div></div>
-                    <div class="sample"><span class="muted">{t("Новый", "New")}</span><div><Swatch value={toHex(hsvToRgb(hsv()))}/><code>{invalid() ? "—" : value()}</code></div></div>
+                    <div class="sample"><span class="muted">{t("Текущий цвет", "Current color")}</span><div><Swatch value={row.value}/><code>{row.value}</code></div></div>
+                    <div class="sample"><span class="muted">{t("Новый цвет", "New color")}</span><div><Swatch value={toHex(hsvToRgb(hsv()))}/><code>{invalid() ? "—" : value()}</code></div></div>
                   </div>
-                  <label class="hex-label" for="style-hex">HEX
+                  <div class="picker-fields">
+                    <label class="picker-caption" for="style-hex">HEX</label>
                     <input id="style-hex" type="text" spellcheck={false} aria-invalid={invalidHex() ? "true" : "false"} maxlength={7} value={value()}
                       disabled={locked()} placeholder="#RRGGBB" onInput={event => setValue(event.currentTarget.value)}/>
-                  </label>
-                  <div class="rgb-inputs" role="group" aria-label="RGB"><For each={["R", "G", "B"]}>{(channel, i) =>
-                    <label>{channel}<input type="text" inputmode="numeric" maxlength={3} value={channels()[i()]}
-                      aria-invalid={/^\d{1,3}$/.test(channels()[i()]!) && Number(channels()[i()]) <= 255 ? "false" : "true"}
-                      disabled={locked()} onInput={event => setChannel(i(), event.currentTarget.value)}/></label>
-                  }</For></div>
-                  <Show when={invalid()}><span class="validation" role="status">{invalidHex() ? t("Формат: #RRGGBB", "Format: #RRGGBB") : t("Введите значения RGB от 0 до 255.", "Enter RGB values from 0 to 255.")}</span></Show>
-                  <Show when={palette().length > 0}><div class="reuse-colors" role="group" aria-label={t("Из этого стиля", "From this style")}>
-                    <span class="muted">{t("Из этого стиля", "From this style")}</span>
-                    <div class="reuse-swatches"><For each={palette()}>{item =>
-                      <button type="button" class="reuse-color" aria-pressed={!invalid() && sameRgb(item.value, value()) ? "true" : "false"}
-                        disabled={locked()} title={`${item.name} · ${item.value}`}
-                        aria-label={t(`Цвет ${item.value} из ${item.name}`, `Color ${item.value} from ${item.name}`)}
-                        onClick={() => setValue(item.value)}><Swatch value={item.value}/></button>
+                    <span class="picker-caption" aria-hidden="true">RGB</span>
+                    <div class="rgb-inputs" role="group" aria-label="RGB"><For each={[
+                      ["R", "Красный", "Red"], ["G", "Зелёный", "Green"], ["B", "Синий", "Blue"],
+                    ] as const}>{([channel, ru, en], i) =>
+                      <label title={t(ru, en)}><span aria-hidden="true">{channel}</span><input type="text" inputmode="numeric" maxlength={3}
+                        aria-label={t(ru, en)} value={channels()[i()]}
+                        aria-invalid={/^[0-9]{1,3}$/.test(channels()[i()]!) && Number(channels()[i()]) <= 255 ? "false" : "true"}
+                        disabled={locked()} onInput={event => setChannel(i(), event.currentTarget.value)}/></label>
                     }</For></div>
-                  </div></Show>
+                    <Show when={invalid()}><span class="validation" role="status">{invalidHex() ? t("Формат: #RRGGBB", "Format: #RRGGBB") : t("Введите значения RGB от 0 до 255.", "Enter RGB values from 0 to 255.")}</span></Show>
+                    <Show when={palette().length > 0}>
+                      <span class="picker-caption">{t("Цвета стиля", "Style colors")}</span>
+                      <div class="reuse-swatches" role="group" aria-label={t("Цвета из этого стиля", "Colors from this style")}>
+                        <For each={palette()}>{item =>
+                          <button type="button" class="reuse-color" aria-pressed={!invalid() && sameRgb(item.value, value()) ? "true" : "false"} disabled={locked()}
+                            title={t(`Взять цвет из ${item.name} · ${item.value}`, `Use color from ${item.name} · ${item.value}`)}
+                            aria-label={t(`Цвет ${item.value} из ${item.name}`, `Color ${item.value} from ${item.name}`)}
+                            onClick={() => setValue(item.value)}><Swatch value={item.value}/></button>
+                        }</For>
+                      </div>
+                    </Show>
+                  </div>
                   <div class="actions">
                     <button class="primary" type="submit" disabled={locked() || invalid() || !changed()}>{t("Применить", "Apply")}</button>
                     <button type="button" class="secondary" disabled={state().busy} onClick={cancel}>{t("Отменить", "Cancel")}</button>

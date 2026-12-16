@@ -599,6 +599,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
         this.treeLanguage = this.resolveTreeLanguage();
         this.searchView?.refreshLabels();
         this.propertiesTabs.relabel();
+        this.styleColorEditor.relabel(this.treeLanguage);
         // Labels already contain both translations; reuse nodes and their expansion state.
         this.changed.fire(undefined);
       }
@@ -659,7 +660,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
   /** Resolve the active host locale without changing the workspace's language providers. */
   private text(key: MessageKey, ...values: string[]): string { return message(vscode.env.language, key, ...values); }
 
-  /** Only metadata labels use this override; commands and errors retain the editor's language. */
+  /** Metadata labels and their editor tabs use this override; commands and errors retain the editor's language. */
   private resolveTreeLanguage(): "ru-RU" | "en-US" {
     const language = vscode.workspace.getConfiguration("eska.explorer").get<string>("treeLanguage", "auto");
     return language === "ru-RU" || language === "en-US" ? language
