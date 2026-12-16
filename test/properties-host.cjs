@@ -62,8 +62,9 @@ exports.run = async function () {
   assert.ok(first.panel.webview.html.includes('view.css'));
   const russian = vscode.env.language.toLowerCase().startsWith('ru');
   const label = russian ? 'Свойства' : 'Properties';
-  assert.equal(manifest.contributes.commands.find(command => command.command === action.command).title, label);
-  assert.equal(manifest.contributes.views.explorer.find(view => view.id === 'eska.explorer.projects').name,
+  const caption = value => typeof value === 'string' ? value : value.value;
+  assert.equal(caption(manifest.contributes.commands.find(command => command.command === action.command).title), label);
+  assert.equal(caption(manifest.contributes.views.explorer.find(view => view.id === 'eska.explorer.projects').name),
     russian ? 'ESKA: Обозреватель 1С' : 'ESKA: 1C Explorer');
   assert.ok(first.panel.webview.html.includes(`<html lang="${russian ? 'ru' : 'en'}">`));
   assert.ok(first.panel.webview.html.includes(`<title>ESKA: ${label}</title>`));
