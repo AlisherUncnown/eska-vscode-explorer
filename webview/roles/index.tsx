@@ -15,12 +15,18 @@ const permissions = [
   ["Delete", "Удаление", "Delete"], ["View", "Просмотр", "View"], ["InteractiveInsert", "Интер. добавление", "Interactive insert"],
   ["Edit", "Редактирование", "Edit"], ["InteractiveDelete", "Интер. удаление", "Interactive delete"],
 ] as const;
-const deletionMarks = [
+const additionalPermissions = [
   ["InteractiveSetDeletionMark", "Интер. пометка удаления", "Interactive set deletion mark"],
   ["InteractiveClearDeletionMark", "Интер. снятие пометки удаления", "Interactive clear deletion mark"],
   ["InteractiveDeleteMarked", "Интер. удаление помеченных", "Interactive delete marked"],
+  ["Posting", "Проведение", "Posting"],
+  ["UndoPosting", "Отмена проведения", "Undo posting"],
+  ["InteractivePosting", "Интер. проведение", "Interactive posting"],
+  ["InteractivePostingRegular", "Интер. неоперативное проведение", "Interactive regular posting"],
+  ["InteractiveUndoPosting", "Интер. отмена проведения", "Interactive undo posting"],
+  ["InteractiveChangeOfPosted", "Интер. изменение проведённых", "Interactive change of posted"],
 ] as const;
-const interactive = new Set<string>(["View", "InteractiveInsert", "Edit", "InteractiveDelete", ...deletionMarks.map(([name]) => name)]);
+const interactive = new Set<string>(["View", "InteractiveInsert", "Edit", "InteractiveDelete", ...additionalPermissions.map(([name]) => name).filter(name => name.startsWith("Interactive"))]);
 const api = acquireVsCodeApi();
 const [model, setState] = createStore<State>({
   language: document.documentElement.lang === "ru-RU" ? "ru-RU" : "en-US", revision: 0, mode: "object", anchor: "", focus: "",
@@ -42,7 +48,7 @@ const label = (name: string) => {
     const right = state().rows[0]?.rights.find(item => item.name === name);
     if (right) return right.caption?.[state().language] ?? name;
   }
-  const match = permissions.find(column => column[0] === name) ?? deletionMarks.find(column => column[0] === name);
+  const match = permissions.find(column => column[0] === name) ?? additionalPermissions.find(column => column[0] === name);
   return match ? t(match[1], match[2]) : name;
 };
 const caption = ({ id, name }: Identity) => {
