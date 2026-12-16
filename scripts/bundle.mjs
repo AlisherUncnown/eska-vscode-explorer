@@ -34,7 +34,16 @@ const browserOptions = { ...bundleOptions, outdir: "out", minifyIdentifiers: tru
     });
   } }]
 };
-const [query, queryStyles, renameStyles, form, settings, scm, history, roles, styles, properties] = await Promise.all([
+const settingsIconReferences = {
+  name: "settings-icon-references",
+  setup(builder) {
+    // The source is under resources/settings, but the generated asset is in out/.
+    // Embed neither the SVG bytes nor a second copy: retain references to the shipped icons.
+    builder.onResolve({ filter: /^\.\.\/icons\// }, args =>
+      ({ path: args.path.replace("../icons/", "../resources/icons/"), external: true }));
+  },
+};
+const [query, queryStyles, renameStyles, form, settings, settingsStyles, scm, history, roles, styles, properties] = await Promise.all([
   build({ ...browserOptions, entryPoints: { "query-designer": "webview/query/index.jsx" } }),
   // Preserve CSS values, selector ordering and style semantics; only drop whitespace from the packaged asset.
   build({ entryPoints: ["resources/query/designer.css"], outfile: "out/query-designer.css",
@@ -43,6 +52,8 @@ const [query, queryStyles, renameStyles, form, settings, scm, history, roles, st
     metafile: true, minifyWhitespace: true }),
   build({ ...browserOptions, entryPoints: { "form-preview": "webview/forms/index.jsx" } }),
   build({ ...browserOptions, entryPoints: { "project-settings": "webview/settings/index.jsx" } }),
+  build({ entryPoints: ["resources/settings/settings.css"], outfile: "out/project-settings.css",
+    bundle: true, metafile: true, minifyWhitespace: true, plugins: [settingsIconReferences] }),
   build({ ...browserOptions, entryPoints: { "scm-view": "webview/scm/index.jsx" } }),
   build({ ...browserOptions, entryPoints: { "scm-history": "webview/scm-history/index.jsx" } }),
   build({ ...browserOptions, entryPoints: { "role-rights": "webview/roles/index.tsx" } }),
@@ -54,8 +65,8 @@ const [query, queryStyles, renameStyles, form, settings, scm, history, roles, st
     entryPoints: { "properties-context-menu": "webview/properties/context-menu.ts", "properties-editing": "resources/properties/editing.mjs", "rename-review": "webview/rename/review.ts" } }),
 ]);
 const browser = {
-  inputs: { ...query.metafile.inputs, ...queryStyles.metafile.inputs, ...renameStyles.metafile.inputs, ...form.metafile.inputs, ...settings.metafile.inputs, ...scm.metafile.inputs, ...history.metafile.inputs, ...roles.metafile.inputs, ...styles.metafile.inputs, ...properties.metafile.inputs },
-  outputs: { ...query.metafile.outputs, ...queryStyles.metafile.outputs, ...renameStyles.metafile.outputs, ...form.metafile.outputs, ...settings.metafile.outputs, ...scm.metafile.outputs, ...history.metafile.outputs, ...roles.metafile.outputs, ...styles.metafile.outputs, ...properties.metafile.outputs },
+  inputs: { ...query.metafile.inputs, ...queryStyles.metafile.inputs, ...renameStyles.metafile.inputs, ...form.metafile.inputs, ...settings.metafile.inputs, ...settingsStyles.metafile.inputs, ...scm.metafile.inputs, ...history.metafile.inputs, ...roles.metafile.inputs, ...styles.metafile.inputs, ...properties.metafile.inputs },
+  outputs: { ...query.metafile.outputs, ...queryStyles.metafile.outputs, ...renameStyles.metafile.outputs, ...form.metafile.outputs, ...settings.metafile.outputs, ...settingsStyles.metafile.outputs, ...scm.metafile.outputs, ...history.metafile.outputs, ...roles.metafile.outputs, ...styles.metafile.outputs, ...properties.metafile.outputs },
 };
 // Asset names include hashes; an incremental build must not package older font engines.
 const assets = new Set(Object.keys(browser.outputs).map(file => resolve(file)));

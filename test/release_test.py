@@ -436,6 +436,9 @@ class VsixPayloadTests(unittest.TestCase):
                       'resources/icons/support/LICENSE': 'Icon license', 'resources/icons/support/NOTICE.md': 'Icon notices',
                       'out/extension.js': 'exports.activate = () => {};',
                       'out/query-designer.js': 'document.body.replaceChildren();',
+                      'out/query-designer.css': 'query styles', 'out/properties-context-menu.js': 'properties menu',
+                      'out/properties-editing.js': 'properties editor', 'out/rename-review.js': 'rename review runtime',
+                      'out/rename-review.css': 'rename review styles',
                       'resources/shared/ui.css': '.eska-control { display: flex; }'}
         for name, content in self.files.items():
             path = self.source / name

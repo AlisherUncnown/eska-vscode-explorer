@@ -253,7 +253,7 @@ export class ProjectSettings implements vscode.Disposable {
       <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
       <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource}; img-src ${webview.cspSource}; script-src 'nonce-${nonce}'; form-action 'none'">
       <link rel="stylesheet" href="${uri("resources", "shared", "ui.css")}">
-      <link rel="stylesheet" href="${uri("resources", "settings", "settings.css")}">
+      <link rel="stylesheet" href="${uri("out", "project-settings.css")}">
       </head><body><main id="root"></main>
       <script id="settings-bootstrap" type="application/json" nonce="${nonce}">${metadata}</script>
       <script nonce="${nonce}" src="${uri("out", "project-settings.js")}"></script></body></html>`;

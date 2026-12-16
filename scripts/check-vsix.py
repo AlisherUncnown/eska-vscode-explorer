@@ -12,7 +12,7 @@ MIB = 1024 * 1024
 SIZE_LIMITS = {'archive': 5 * MIB, 'installed': 10 * MIB, 'javascript': 7 * MIB // 2}
 ROLE_BUNDLES = ('out/role-rights.js', 'out/role-rights.css')
 STYLE_BUNDLES = ('out/style-colors.js', 'out/style-colors.css')
-SETTINGS_BUNDLE = 'out/project-settings.js'
+SETTINGS_ASSETS = ('out/project-settings.js', 'out/project-settings.css')
 PROPERTY_CONTEXT_BUNDLE = 'out/properties-context-menu.js'
 PROPERTY_EDITING_BUNDLE = 'out/properties-editing.js'
 RENAME_REVIEW_BUNDLE = 'out/rename-review.js'
@@ -54,7 +54,8 @@ def form_runtime_assets(root, manifest):
         return []
     outputs = set(json.loads((root / 'out/query-designer-meta.json').read_text(encoding='utf-8'))['outputs'])
     if contributes_command(manifest, 'eska.explorer.configureProject'):
-        outputs.discard(SETTINGS_BUNDLE)
+        assert set(SETTINGS_ASSETS) <= outputs, 'Missing settings browser output metadata'
+        outputs.difference_update(SETTINGS_ASSETS)
     outputs.difference_update(scm_assets(manifest))
     assert PROPERTY_CONTEXT_BUNDLE in outputs, 'Missing property context menu browser output metadata'
     assert PROPERTY_EDITING_BUNDLE in outputs, 'Missing property editing browser output metadata'
@@ -104,7 +105,7 @@ def check(archive, source=None):
         required += [path.relative_to(root).as_posix() for pattern in ['out/THIRD-PARTY-NOTICES.txt', 'resources/analyzer-notices/*', 'resources/language/*', 'resources/icons/**/*.svg', 'resources/properties/*.css', 'resources/properties/*.js', 'resources/properties/*.mjs', 'resources/shared/*.css'] for path in root.glob(pattern) if path.relative_to(root).as_posix() != 'resources/properties/editing.mjs']
         required += form_runtime_assets(root, manifest)
         if contributes_command(manifest, 'eska.explorer.configureProject'):
-            required += [SETTINGS_BUNDLE, 'resources/settings/settings.css']
+            required += SETTINGS_ASSETS
         required += scm_assets(manifest)
         if contributes_command(manifest, 'eska.explorer.roleRights'):
             required += ROLE_BUNDLES

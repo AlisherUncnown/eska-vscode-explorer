@@ -8,6 +8,7 @@
 !out/query-designer.js
 !out/query-designer.css
 !out/project-settings.js
+!out/project-settings.css
 !out/scm-view.js
 !out/scm-view.css
 !out/scm-history.js
@@ -40,7 +41,6 @@
 !resources/forms/jet/NOTICE.md
 !resources/forms/jet/LICENSE-MIT
 !resources/shared/*.css
-!resources/settings/*.css
 
 !out/form-preview.css
 !out/form-fonts/*.ttf

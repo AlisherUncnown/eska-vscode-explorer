@@ -28,6 +28,7 @@ const runtime={
   'out/properties-context-menu.js':'property context menu bytes',
   'out/properties-editing.js':'property editing bytes',
   'out/query-designer.css':'query stylesheet bytes',
+  'out/project-settings.css':'settings stylesheet bytes',
   'out/form-preview.js':'form bytes',
   'out/form-preview.css':'form CSS',
   'out/form-fonts/font-raster-test.wasm':'WASM bytes',
