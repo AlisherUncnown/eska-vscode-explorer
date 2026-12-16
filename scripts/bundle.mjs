@@ -42,7 +42,7 @@ const [query, form, settings, scm, history, roles, styles, properties] = await P
   build({ ...browserOptions, entryPoints: { "scm-history": "webview/scm-history/index.jsx" } }),
   build({ ...browserOptions, entryPoints: { "role-rights": "webview/roles/index.tsx" } }),
   build({ ...browserOptions, entryPoints: { "style-colors": "webview/styles/index.tsx" } }),
-  build({ ...browserOptions, format: "esm", entryPoints: { "properties-context-menu": "webview/properties/context-menu.ts" } }),
+  build({ ...browserOptions, format: "esm", entryPoints: { "properties-context-menu": "webview/properties/context-menu.ts", "properties-editing": "resources/properties/editing.mjs" } }),
 ]);
 const browser = {
   inputs: { ...query.metafile.inputs, ...form.metafile.inputs, ...settings.metafile.inputs, ...scm.metafile.inputs, ...history.metafile.inputs, ...roles.metafile.inputs, ...styles.metafile.inputs, ...properties.metafile.inputs },

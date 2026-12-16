@@ -26,6 +26,7 @@ const runtime={
   'out/extension.js':'extension bytes',
   'resources/properties/view.js':'property bytes',
   'out/properties-context-menu.js':'property context menu bytes',
+  'out/properties-editing.js':'property editing bytes',
   'out/form-preview.js':'form bytes',
   'out/form-preview.css':'form CSS',
   'out/form-fonts/font-raster-test.wasm':'WASM bytes',

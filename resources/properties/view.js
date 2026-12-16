@@ -1,5 +1,5 @@
 import { propertyContextMenu } from "../../out/properties-context-menu.js";
-import { editableFields, editorView } from "./editing.mjs";
+import { editableFields, editorView } from "../../out/properties-editing.js";
 import { presentationView } from "./presentation.mjs";
 import { createPictureView } from "./picture.mjs";
 import { booleanValue, checklistEntry, childrenWithPaths, identity, isCollection, localizedEntries, searchable, summary, translated } from "./model.mjs";
