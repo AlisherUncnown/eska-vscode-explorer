@@ -644,8 +644,7 @@
       {
         "command": "eska.explorer.editStyleColorOverride",
         "title": "%editStyleColorOverride%",
-        "category": "ESKA",
-        "enablement": "isWorkspaceTrusted"
+        "category": "ESKA"
       },
       {
         "command": "eska.explorer.editXdto",
@@ -1090,7 +1089,7 @@
         },
         {
           "command": "eska.explorer.editStyleColorOverride",
-          "when": "view == eska.explorer.projects && viewItem =~ /^eskaMetadata(Creatable|Parent)?StyleColorOverride$/ && isWorkspaceTrusted",
+          "when": "view == eska.explorer.projects && viewItem =~ /^eskaMetadata(Creatable|Parent)?StyleColorOverride$/",
           "group": "eskaMetadata@4"
         },
         {

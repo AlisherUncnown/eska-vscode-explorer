@@ -32,7 +32,7 @@
   "addHtmlTemplatePage": "Добавить языковую страницу в HTML-макет",
   "importCommonPicture": "Загрузить PNG в общую картинку",
   "importWsdl": "Заменить контракт WS-ссылки",
-  "editStyleColorOverride": "Изменить переопределение цвета стиля…",
+  "editStyleColorOverride": "Открыть редактор стиля",
   "editXdto": "Редактировать типы и свойства XDTO",
   "projectOnboarding": "Начать проект 1С",
   "projectOnboardingWelcome": "Создайте проект, импортируйте файл 1С, подключите исходники Designer XML или клонируйте Git-репозиторий.\n[Начать проект 1С](command:eska.explorer.projectOnboarding)",

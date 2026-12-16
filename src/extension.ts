@@ -137,7 +137,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
   private readonly spreadsheetCellEditor = new SpreadsheetCellEditor(vscode, configuredReadOnlyResource);
   private readonly pictureImportEditor = new PictureImportEditor(vscode, configuredReadOnlyResource);
   private readonly wsImportEditor = new WsImportEditor(vscode, configuredReadOnlyResource);
-  private readonly styleColorEditor = new StyleColorOverrideEditor(vscode, configuredReadOnlyResource);
+  private readonly styleColorEditor: StyleColorOverrideEditor;
   private readonly xdtoEditor = new XdtoEditor(vscode, configuredReadOnlyResource);
   private readonly metadataObjects = new MetadataObjects(vscode, configuredReadOnlyResource);
   private readonly queries: QueryTabs;
@@ -159,6 +159,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
   private supportContextsPending: Promise<void> = Promise.resolve();
 
   constructor(private readonly context: vscode.ExtensionContext) {
+    this.styleColorEditor = new StyleColorOverrideEditor(vscode, configuredReadOnlyResource, context.extensionUri);
     this.roleRightsEditor = new RoleRightsEditor(vscode, configuredReadOnlyResource, context.extensionUri);
     this.git.configureScm(context, (key, ...values) => this.text(key, ...values), text => this.output.warn(text));
     this.scm = new MetadataChanges(context, this.git, () => this.treeLanguage, async () => {
@@ -327,9 +328,10 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
     }));
     this.disposables.push(vscode.commands.registerCommand("eska.explorer.editStyleColorOverride", (selected?: Element) => {
       const tree = this.tree, state = this.connection.state, entry = selected ?? this.view.selection[0];
-      if (!tree || state.kind !== "ready" || !state.styleColorOverride || !entry || !("node" in entry)
+      if (!tree || state.kind !== "ready" || !state.styleColorOverrides || !entry || !("node" in entry)
         || !styleColorOverrideTarget(entry) || !tree.projects.includes(entry.project)) return;
-      return this.styleColorEditor.run(tree, entry, () => this.tree === tree && !this.disposed, this.treeLanguage);
+      this.opening++;
+      return this.styleColorEditor.run(tree, entry, () => this.tree === tree && !this.disposed, this.treeLanguage, state.styleColorOverride === true);
     }));
     this.disposables.push(vscode.commands.registerCommand("eska.explorer.importWsdl", (selected?: Element) => {
       const tree = this.tree, state = this.connection.state, entry = selected ?? this.view.selection[0];
@@ -915,7 +917,8 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
     const rightsTarget = this.connection.state.kind === "ready" && this.connection.state.roleRightsEditor
       ? roleRightsTarget(entry, this.connection.state.extensionRoleRights) : undefined;
     if (rightsTarget) item.contextValue += "RoleRights";
-    if (this.connection.state.kind === "ready" && this.connection.state.styleColorOverride && styleColorOverrideTarget(entry)) {
+    const styleEditor = this.connection.state.kind === "ready" && this.connection.state.styleColorOverrides && styleColorOverrideTarget(entry);
+    if (styleEditor) {
       item.contextValue += "StyleColorOverride";
     }
     item.accessibilityInformation = { label: support ? `${label}. ${this.support.explanation(entry)}` : label };
@@ -926,6 +929,10 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
     if (node.id.kind === "standardAttribute") item.command = { command: "eska.explorer.properties", title: this.text("properties"), arguments: [entry] };
     else if (rightsTarget && "roleId" in rightsTarget && vscode.workspace.isTrusted) {
       item.command = { command: "eska.explorer.roleRights", title: this.text("roleRights"), arguments: [entry] };
+    } else if (node.metadataKind === "style" && node.id.kind === "object") {
+      item.command = styleEditor
+        ? { command: "eska.explorer.editStyleColorOverride", title: this.text("properties"), arguments: [entry] }
+        : { command: "eska.explorer.properties", title: this.text("properties"), arguments: [entry] };
     } else if (node.id.kind !== "collection" && !formBranch) item.command = { command: "eska.explorer.openSource", title: this.text("openSource"), arguments: [entry] };
     return item;
   }
