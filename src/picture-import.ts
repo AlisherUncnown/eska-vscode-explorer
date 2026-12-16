@@ -5,10 +5,16 @@ import { resourceDigest, selectedBytes, transferResource } from "./local-resourc
 import { ExplorerError, isRecord, isToken, isWirePath } from "./protocol.js";
 import { hasDirtySource, resolveSourcePath } from "./source.js";
 import type { MetadataTree, TreeEntry } from "./tree.js";
-import type { WsImportLimits } from "./ws-import-protocol.js";
+import type { PictureImportLimits, WsImportLimits } from "./ws-import-protocol.js";
 
 type Language = "ru-RU" | "en-US";
 const hash = (value: unknown): value is string => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
+
+export function pictureImportTarget(entry: TreeEntry, limits: PictureImportLimits): boolean {
+  const type = entry.project.info.type;
+  return entry.node.id.kind === "object" && entry.node.metadataKind === "common-picture"
+    && (type === "configuration" || (type === "extension" && limits.extension === true));
+}
 
 function dimensions(value: unknown): string {
   const valid = (size: unknown): size is number => typeof size === "number" && Number.isInteger(size) && size >= 1 && size <= 4096;
