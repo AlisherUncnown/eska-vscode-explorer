@@ -138,8 +138,11 @@ function App() {
               aria-disabled={locked() || changed() ? "true" : "false"}
               aria-label={row.writable ? `${t("Изменить цвет", "Edit color")}: ${row.name}` : `${row.name}, ${kindLabel(row.kind)}, ${t("Только просмотр", "Read-only")}`}
               onClick={() => choose(row)}>
-              <div class="row-label"><span>{rowName(row)}</span><small>{kindLabel(row.kind)}</small></div>
-              <span class="row-detail"><Show when={row.value}><Swatch value={row.value}/><code>{row.value}</code></Show><Show when={!row.writable}><LockIcon/></Show></span>
+              <span class="row-kind">{kindLabel(row.kind)}</span>
+              <span class="row-name">{rowName(row)}</span>
+              <span class="row-swatch" aria-hidden="true"><Swatch value={row.value}/></span>
+              <code class="row-hex" aria-hidden={row.value ? undefined : "true"}>{row.value}</code>
+              <span class="row-lock" aria-hidden="true"><Show when={!row.writable}><LockIcon/></Show></span>
             </button>
             <Show when={selection()?.name === row.name && !row.writable}>
               <section class="inspector readonly-info">

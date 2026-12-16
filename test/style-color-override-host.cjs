@@ -87,6 +87,33 @@ exports.run = async () => {
     assert.equal(await readText(".style-pane h1"), "F_ReportStyle");
     assert.equal(await ui.evaluate('document.querySelectorAll(".row-action").length'), 1, "only owned literal RGB can be edited");
     assert.equal(await ui.evaluate('Array.from(document.querySelectorAll(".row-button")).some(r=>r.textContent.includes("F_ProbeFont") && !r.classList.contains("row-action"))'), true);
+    const geometry = await ui.evaluate(`(() => {
+      const row = name => document.querySelector('.row-button[data-row="' + name + '"]');
+      const coords = button => {
+        const cell = selector => button.querySelector(selector);
+        const x = selector => cell(selector).getBoundingClientRect().x;
+        return { kind: cell('.row-kind').textContent, kindX: x('.row-kind'), nameX: x('.row-name'),
+          swatchX: x('.row-swatch'), hexX: x('.row-hex'), lockX: x('.row-lock'),
+          sampleX: cell('.row-swatch .swatch')?.getBoundingClientRect().x, hasLock: !!cell('.row-lock .lock'),
+          title: button.title };
+      };
+      return { editable: coords(row('StyleItem.F_ProbeColor')), locked: coords(row('ActivityColor')), empty: coords(row('StyleItem.F_ProbeFont')),
+        overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth };
+    })()`);
+    assert.equal(geometry.overflow, false, "palette has no horizontal scroll");
+    assert.equal(geometry.editable.kind, t("Цвет", "Color"));
+    assert.equal(geometry.locked.kind, t("Цвет", "Color"));
+    assert.equal(geometry.empty.kind, t("Шрифт", "Font"));
+    assert.equal(geometry.editable.title, "StyleItem.F_ProbeColor");
+    assert.equal(geometry.editable.hasLock, false);
+    assert.equal(geometry.locked.hasLock, true);
+    assert.equal(geometry.empty.sampleX, undefined, "missing swatch still reserves its slot");
+    assert.equal(geometry.editable.sampleX, geometry.locked.sampleX, "actual swatches do not shift when locked");
+    for (const column of ["kindX", "nameX", "swatchX", "hexX", "lockX"]) {
+      assert.equal(geometry.editable[column], geometry.locked[column], column + " aligns across writable/locked");
+      assert.equal(geometry.editable[column], geometry.empty[column], column + " aligns when the value is absent");
+    }
+    assert.ok(geometry.editable.kindX < geometry.editable.nameX, "type precedes the name");
     assert.ok(!vscode.window.visibleTextEditors.some(editor => editor.document.uri.fsPath === descriptor), "ordinary click must not reopen XML");
     await clickUi('.row-button[data-row="StyleItem.F_ProbeFont"]');
     await until(async () => await readText(".inspector h2") === "F_ProbeFont", "select and inspect a read-only item");
