@@ -43,7 +43,7 @@ const settingsIconReferences = {
       ({ path: args.path.replace("../icons/", "../resources/icons/"), external: true }));
   },
 };
-const [query, queryStyles, renameStyles, form, settings, settingsStyles, scm, history, roles, styles, properties] = await Promise.all([
+const [query, queryStyles, renameStyles, form, settings, settingsStyles, scm, history, roles, styles, propertyStyles, properties] = await Promise.all([
   build({ ...browserOptions, entryPoints: { "query-designer": "webview/query/index.jsx" } }),
   // Preserve CSS values, selector ordering and style semantics; only drop whitespace from the packaged asset.
   build({ entryPoints: ["resources/query/designer.css"], outfile: "out/query-designer.css",
@@ -58,6 +58,8 @@ const [query, queryStyles, renameStyles, form, settings, settingsStyles, scm, hi
   build({ ...browserOptions, entryPoints: { "scm-history": "webview/scm-history/index.jsx" } }),
   build({ ...browserOptions, entryPoints: { "role-rights": "webview/roles/index.tsx" } }),
   build({ ...browserOptions, entryPoints: { "style-colors": "webview/styles/index.tsx" } }),
+  build({ entryPoints: ["resources/properties/view.css"], outfile: "out/properties-view.css",
+    metafile: true, minifyWhitespace: true }),
   build({ ...browserOptions, format: "esm",
     plugins: [{ name: "shared-source-menu", setup(builder) {
       builder.onResolve({ filter: /^\.\.\/properties\/context-menu$/ }, () => ({ path: "./properties-context-menu.js", external: true }));
@@ -65,8 +67,8 @@ const [query, queryStyles, renameStyles, form, settings, settingsStyles, scm, hi
     entryPoints: { "properties-context-menu": "webview/properties/context-menu.ts", "properties-editing": "resources/properties/editing.mjs", "rename-review": "webview/rename/review.ts" } }),
 ]);
 const browser = {
-  inputs: { ...query.metafile.inputs, ...queryStyles.metafile.inputs, ...renameStyles.metafile.inputs, ...form.metafile.inputs, ...settings.metafile.inputs, ...settingsStyles.metafile.inputs, ...scm.metafile.inputs, ...history.metafile.inputs, ...roles.metafile.inputs, ...styles.metafile.inputs, ...properties.metafile.inputs },
-  outputs: { ...query.metafile.outputs, ...queryStyles.metafile.outputs, ...renameStyles.metafile.outputs, ...form.metafile.outputs, ...settings.metafile.outputs, ...settingsStyles.metafile.outputs, ...scm.metafile.outputs, ...history.metafile.outputs, ...roles.metafile.outputs, ...styles.metafile.outputs, ...properties.metafile.outputs },
+  inputs: { ...query.metafile.inputs, ...queryStyles.metafile.inputs, ...renameStyles.metafile.inputs, ...form.metafile.inputs, ...settings.metafile.inputs, ...settingsStyles.metafile.inputs, ...scm.metafile.inputs, ...history.metafile.inputs, ...roles.metafile.inputs, ...styles.metafile.inputs, ...propertyStyles.metafile.inputs, ...properties.metafile.inputs },
+  outputs: { ...query.metafile.outputs, ...queryStyles.metafile.outputs, ...renameStyles.metafile.outputs, ...form.metafile.outputs, ...settings.metafile.outputs, ...settingsStyles.metafile.outputs, ...scm.metafile.outputs, ...history.metafile.outputs, ...roles.metafile.outputs, ...styles.metafile.outputs, ...propertyStyles.metafile.outputs, ...properties.metafile.outputs },
 };
 // Asset names include hashes; an incremental build must not package older font engines.
 const assets = new Set(Object.keys(browser.outputs).map(file => resolve(file)));

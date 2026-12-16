@@ -164,3 +164,17 @@ button.property-input { text-align: start; }
   outline: 1px solid var(--vscode-focusBorder);
   outline-offset: 3px;
 }
+
+/* Catalog and document cards keep the object identity and mode above the working area. */
+.compact-properties .page { max-width: 760px; padding: 16px clamp(14px, 3vw, 26px) 28px; margin-inline-start: 0; }
+.compact-properties .heading { margin-bottom: 4px; }
+.compact-properties .title-row { gap: 5px 8px; }
+.compact-properties h1 { margin: 4px 0; font-size: 1.4em; }
+.compact-properties .badge, .compact-properties .history-button { margin-top: 0; }
+.compact-properties .toolbar { padding: 5px 0; gap: 6px; }
+.compact-properties .notice, .compact-properties .count { margin: 4px 0; }
+.compact-properties .property { padding: 7px 0; }
+.compact-properties .property-name { margin-bottom: 3px; }
+.compact-properties .property-name:only-child { flex-basis: auto; }
+.compact-properties .boolean-property .property-name { margin-bottom: 0; }
+.comment-actions { grid-column: 1; justify-self: center; }

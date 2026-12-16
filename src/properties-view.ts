@@ -291,9 +291,13 @@ class PropertyTab implements vscode.Disposable {
     this.editorNotice(key);
   }
 
+  private get compactCard(): boolean {
+    return this.entry.node.metadataKind === "catalog" || this.entry.node.metadataKind === "document";
+  }
+
   private editingHint(): Parameters<typeof message>[1] {
     return this.editor.schema?.fields.some(field => field.schema.domain === "styleFontHeight")
-      ? "propertyStyleFontHeightEditingHint" : "propertyEditingHint";
+      ? "propertyStyleFontHeightEditingHint" : this.compactCard ? "propertyCompactEditingHint" : "propertyEditingHint";
   }
 
   /** Editing status updates reuse the current values rather than starting another source load. */
@@ -736,7 +740,7 @@ class PropertyTab implements vscode.Disposable {
         : status === "loading" && this.entry.node.metadataKind === "common-picture" ? { status: "loading" } : undefined,
       labels: {
         unlock: text("propertyUnlock"), lock: text("propertyLock"), editing: text("propertyEditing"),
-        undo: text("propertyUndo"), redo: text("propertyRedo"), apply: text("propertyApply"), cancel: text("propertyCancel"),
+        undo: text("propertyUndo"), redo: text("propertyRedo"), apply: text("propertyApply"), applyComment: text("renameApplyShort"), cancel: text("propertyCancel"),
         changeType: text("propertyChangeType"), unchanged: text("propertyOtherValues"),
         chooseReference: text("propertyChooseReference"), unset: text("propertyUnset"),
         chooseValue: text("propertyChooseValue"), rename: text("rename"), predefinedMove: text("predefinedMoveApply"),
@@ -779,7 +783,7 @@ class PropertyTab implements vscode.Disposable {
   private html(): string {
     const webview = this.panel.webview;
     const common = webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, "resources", "shared", "ui.css"));
-    const css = webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, "resources", "properties", "view.css"));
+    const css = webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, "out", "properties-view.css"));
     const script = webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, "resources", "properties", "view.js"));
     const lang = vscode.env.language.toLowerCase().startsWith("ru") ? "ru" : "en";
     const properties = message(lang, "properties");
@@ -787,7 +791,7 @@ class PropertyTab implements vscode.Disposable {
       <meta name="viewport" content="width=device-width, initial-scale=1">
       <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: ${webview.cspSource}; style-src ${webview.cspSource}; script-src ${webview.cspSource};">
       <link rel="stylesheet" href="${common}"><link rel="stylesheet" href="${css}"><title>ESKA: ${properties}</title></head>
-      <body class="eska-progress-surface" aria-busy="true"><main class="page"><header class="heading"><div id="breadcrumb" class="breadcrumb"></div>
+      <body class="eska-progress-surface${this.compactCard ? " compact-properties" : ""}" aria-busy="true"><main class="page"><header class="heading"><div id="breadcrumb" class="breadcrumb"></div>
       <div class="title-row"><h1 id="title"></h1><button id="read-only" class="badge lock-button" type="button"></button><button id="undo" class="history-button" type="button" hidden></button><button id="redo" class="history-button" type="button" hidden></button></div></header>
       <div class="toolbar"><label class="visually-hidden" for="search"></label>
       <input id="search" type="search" autocomplete="off"><button id="refresh" type="button"></button></div>

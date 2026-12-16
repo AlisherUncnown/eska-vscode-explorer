@@ -51,6 +51,7 @@ export function editorView(document, property, fields, snapshot, post) {
     label.htmlFor = controlId;
     const schema = field.schema;
     const fontHeight = schema.kind === "text" && schema.domain === "styleFontHeight";
+    const explicitComment = document.body.classList.contains("compact-properties") && field.path.length === 1 && field.path[0].key.name === "Comment" && schema.kind === "text";
     const control = document.createElement(schema.kind === "enum" ? "select" : ["dataType", "reference", "value", "types", "references"].includes(schema.kind) ? "button"
       : schema.kind === "text" && (value.includes("\n") || field.path.at(-1).key.name === "Comment") ? "textarea" : "input");
     control.id = controlId;
@@ -124,19 +125,22 @@ export function editorView(document, property, fields, snapshot, post) {
       /** Explicit actions send semantic values; escaping and validation belong to the backend. */
       const change = () => ({ kind: "text", value: schema.kind === "boolean" ? String(control.checked) : control.value });
       const apply = document.createElement("button");
-      apply.type = "button"; apply.className = "draft-save"; apply.textContent = snapshot.labels.apply;
+      apply.type = "button"; apply.className = explicitComment ? "draft-save primary" : "draft-save"; apply.textContent = explicitComment ? snapshot.labels.applyComment : snapshot.labels.apply;
       apply.hidden = !draft; apply.disabled = control.disabled;
-      apply.addEventListener("click", () => send("commit", change()));
-      const cancel = fontHeight ? document.createElement("button") : null;
+      apply.addEventListener("click", () => {
+        if (explicitComment) control.focus({ preventScroll: true });
+        send("commit", change());
+      });
+      const cancel = fontHeight || explicitComment ? document.createElement("button") : null;
       function discard() {
         control.value = field.value; delete snapshot.editing.drafts[id]; apply.hidden = true;
         if (cancel) cancel.hidden = true;
         send("cancelDraft");
       }
       if (cancel) {
-        cancel.type = "button"; cancel.className = "draft-save font-height-cancel"; cancel.textContent = snapshot.labels.cancel;
+        cancel.type = "button"; cancel.className = fontHeight ? "draft-save font-height-cancel" : "draft-save"; cancel.textContent = snapshot.labels.cancel;
         cancel.hidden = !draft; cancel.disabled = snapshot.editing.busy;
-        cancel.addEventListener("click", discard);
+        cancel.addEventListener("click", () => { if (explicitComment) control.focus({ preventScroll: true }); discard(); });
       }
       control.addEventListener("input", () => {
         const proposal = change();
@@ -148,19 +152,19 @@ export function editorView(document, property, fields, snapshot, post) {
       });
       if (["boolean", "enum"].includes(schema.kind)) control.addEventListener("change", () => send("commit", change()));
       else {
-        if (!fontHeight) control.addEventListener("blur", () => { if (control.value !== field.value) send("commit", change()); });
+        if (!fontHeight && !explicitComment) control.addEventListener("blur", () => { if (control.value !== field.value) send("commit", change()); });
         control.addEventListener("keydown", event => {
           if (event.key === "Escape") {
             event.preventDefault(); event.stopPropagation();
             discard();
-          } else if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+          } else if (event.key === "Enter" && !event.shiftKey && !event.isComposing && (!explicitComment || event.ctrlKey || event.metaKey)) {
             event.preventDefault(); send("commit", change());
           }
         });
       }
       if (cancel) {
         const actions = document.createElement("div");
-        actions.className = "draft-actions";
+        actions.className = explicitComment ? "draft-actions comment-actions" : "draft-actions";
         actions.append(apply, cancel);
         row.append(actions);
       } else row.append(apply);

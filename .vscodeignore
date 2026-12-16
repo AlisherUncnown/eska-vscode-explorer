@@ -24,7 +24,7 @@
 !resources/analyzer-notices/*
 !resources/language/*
 !resources/icons/**/*.svg
-!resources/properties/*.css
+!out/properties-view.css
 !resources/properties/*.js
 !resources/properties/model.mjs
 !resources/properties/picture.mjs
