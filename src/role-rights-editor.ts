@@ -242,7 +242,7 @@ export class RoleRightsEditor {
       const missing = details?.missing;
       v.notice = details?.reason === "role_right_dependencies" && typeof details.right === "string"
         && Array.isArray(missing) && missing.length > 0 && missing.every((name): name is string => typeof name === "string")
-        ? this.t(v, `«${caption(details.right)}»: недоступны обязательные права ${missing.map(caption).join(", ")}.`,
+        ? this.t(v, `Для права «${caption(details.right)}» недоступны обязательные права: ${missing.map(caption).join(", ")}.`,
           `“${caption(details.right)}”: required permissions unavailable: ${missing.map(caption).join(", ")}.`)
         : code === "role_dirty" ? this.t(v,"Сохрани открытые файлы роли и конфигурации, затем повтори.", "Save the open role and configuration files, then try again.")
         : code === "role_read_only" ? this.t(v,"Файл прав доступен только для чтения.", "The rights file is read-only.")

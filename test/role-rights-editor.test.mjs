@@ -223,7 +223,7 @@ test("ordinary permission dependency notices use the table labels and retain the
   const id = f.last().focus;
   await f.action("toggle", { id, name: "Read" });
   await f.action("preview");
-  assert.equal(f.last().notice, "«Редактирование»: недоступны обязательные права Изменение.");
+  assert.equal(f.last().notice, "Для права «Редактирование» недоступны обязательные права: Изменение.");
   assert.deepEqual(f.last().draft, [{name:"Read",enabled:true}]);
   assert.equal(f.last().review, null);
 });
