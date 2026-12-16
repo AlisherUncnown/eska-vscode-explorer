@@ -29,17 +29,46 @@ async function harness(t, options = {}) {
     api.env = { language: options.locale ?? 'en' };
     api.Uri = { from: value => value };
     api.workspace.registerTextDocumentContentProvider = (_scheme, provider) => {
-      options.provider = provider; return { dispose() {} };
+      options.provider = provider; return { dispose() { options.providerDisposed = true; } };
     };
-    api.commands = { executeCommand: async (_command, left, right) => {
+    api.commands = { executeCommand: (command, left, right) => options.openingDiff = (async () => {
+      assert.equal(command, 'vscode.diff');
       options.diff = [options.provider.provideTextDocumentContent(left), options.provider.provideTextDocumentContent(right)];
-      assert.equal(await readFile(path, 'utf8'), initial, 'review never writes the source');
+      assert.equal(await readFile(path, 'utf8'), initial, 'the technical XML comparison never writes');
+    })() };
+    api.ViewColumn = { Active: 1 };
+    api.window = { tabGroups: { all: [] }, createWebviewPanel(view) {
+      options.view = view;
+      let receive, close;
+      return {
+        onDidDispose(listener) { close = listener; return { dispose() { close = undefined; } }; },
+        dispose() { options.panelDisposed = true; close?.(); },
+        webview: {
+          onDidReceiveMessage(listener) {
+            receive = listener;
+            queueMicrotask(() => receive?.({ type: 'ready' }));
+            return { dispose() { receive = undefined; } };
+          },
+          async postMessage(value) {
+            options.reviewPayload = value;
+            try {
+              assert.equal(await readFile(path, 'utf8'), initial, 'review never writes the source');
+              assert.equal(options.diff, undefined, 'opening review does not open XML');
+              if (options.openDiff) {
+                receive({ type: 'source' });
+                await options.openingDiff;
+              }
+              await options.review?.(path);
+            } catch (error) {
+              options.reviewError = error;
+            }
+            receive({ type: options.cancel || options.reviewError ? 'cancel' : 'accept' });
+            return true;
+          },
+        },
+      };
     } };
-    api.window = { tabGroups: { all: [] }, showInformationMessage: async (message, apply) => {
-      options.notice = message;
-      await options.review?.(path);
-      return options.cancel ? undefined : apply;
-    } };
+
   }
   const module = { exports: {} };
   runInContext((await bundle).outputFiles[0].text, createContext({ module, exports: module.exports, Buffer, TextDecoder, process,
@@ -293,12 +322,19 @@ test('automatic writes retain the schema during refresh and while the preview st
 
 const renameOperation = { kind: 'renameAttribute', target: { kind: 'attribute', name: 'Initial' }, name: 'Renamed' };
 for (const locale of ['en', 'ru']) test(`attribute rename reviews exact XML before publication and supports Undo (${locale})`, async t => {
-  const options = { rename: true, locale };
+  const options = { rename: true, locale, openDiff: true };
   const h = await harness(t, options);
   await h.send('renameAttribute', { operations: [renameOperation] });
   assert.equal(h.responses.at(-1).message, undefined);
   assert.deepEqual(options.diff, [initial, initial.replace('Initial', 'Renamed')]);
-  assert.match(options.notice, /Initial/); assert.match(options.notice, /Renamed/);
+  assert.ifError(options.reviewError);
+  assert.equal(options.view, 'eska.applyReview');
+  assert.equal(options.reviewPayload.type, 'review');
+  assert.equal(options.reviewPayload.title, 'Initial → Renamed');
+  assert.match(options.reviewPayload.source, /XML/);
+  assert.ok(options.reviewPayload.accept && options.reviewPayload.cancel);
+  assert.equal(options.panelDisposed, true);
+  assert.equal(options.providerDisposed, true);
   assert.equal(h.calls.filter(method => method === 'metadata/previewFormEdit').length, 1);
   assert.equal(h.applied, 1);
   await h.send('undo');
@@ -306,15 +342,26 @@ for (const locale of ['en', 'ru']) test(`attribute rename reviews exact XML befo
 });
 
 test('cancelled attribute rename leaves no draft or disk changes', async t => {
-  const h = await harness(t, { rename: true, cancel: true });
+  const options = { rename: true, cancel: true };
+  const h = await harness(t, options);
   await h.send('renameAttribute', { operations: [renameOperation] });
+  assert.ifError(options.reviewError);
+  assert.equal(h.responses.at(-1).message, undefined);
+  assert.equal(options.reviewPayload.type, 'review');
+  assert.equal(options.diff, undefined);
+  assert.equal(options.panelDisposed, true);
+  assert.equal(options.providerDisposed, true);
   assert.equal(h.applied, 0); assert.equal(h.editor.dirty, false);
   assert.equal(await readFile(h.path, 'utf8'), initial);
 });
 
 test('external edit while reviewing rename blocks the prepared publication', async t => {
-  const h = await harness(t, { rename: true, review: path => writeFile(path, initial + '<!-- external -->') });
+  const options = { rename: true, review: path => writeFile(path, initial + '<!-- external -->') };
+  const h = await harness(t, options);
   await h.send('renameAttribute', { operations: [renameOperation] });
+  assert.ifError(options.reviewError);
+  assert.equal(options.reviewPayload.type, 'review');
+  assert.equal(options.diff, undefined);
   assert.equal(h.applied, 0);
   assert.equal(h.responses.at(-1).message, 'editConflict');
   assert.equal(await readFile(h.path, 'utf8'), initial + '<!-- external -->');
