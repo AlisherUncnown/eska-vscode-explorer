@@ -5,8 +5,8 @@ import { hasDirtySource, nativePath, resolveSourcePath } from "./source.js";
 import type { MetadataTree, TreeEntry } from "./tree.js";
 
 type Language = "ru-RU" | "en-US";
-type Identity = { id: string; name: string };
-type Right = { objectId: string; roleId: string; name: string; enabled: boolean; editable: boolean; restricted: boolean };
+type Identity = { id: string; name: string; configuration?: true | undefined };
+type Right = { objectId: string; roleId: string; name: string; enabled: boolean; editable: boolean; restricted: boolean; category?: string | undefined; caption?: Record<Language, string> | undefined };
 const hash = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
 export function roleRightsTarget(entry: TreeEntry, extensions = false): { roleId: string } | { objectId: string } | undefined {
   const type = entry.project.info.type;
@@ -23,10 +23,10 @@ function identities(value: unknown): Identity[] {
     if (!isRecord(item) || typeof item.id !== "string" || typeof item.name !== "string" || seen.has(item.id))
       throw new ExplorerError("protocolInvalid");
     seen.add(item.id);
-    return { id: item.id, name: item.name };
+    return { id: item.id, name: item.name, configuration: item.scope === "configuration" ? true : undefined };
   });
 }
-function readRights(value: unknown, objectId: string, roleId: string): Right[] {
+function readRights(value: unknown, objectId: string, roleId: string, configuration: boolean): Right[] {
   if (!Array.isArray(value) || value.length > 128) throw new ExplorerError("protocolInvalid");
   const seen = new Set<string>();
   return value.map(row => {
@@ -34,7 +34,12 @@ function readRights(value: unknown, objectId: string, roleId: string): Right[] {
       || typeof row.enabled !== "boolean" || typeof row.editable !== "boolean" || typeof row.restricted !== "boolean"
       || seen.has(row.name)) throw new ExplorerError("protocolInvalid");
     seen.add(row.name);
-    return { objectId, roleId, name: row.name, enabled: row.enabled, editable: row.editable, restricted: row.restricted };
+    const text = row.caption;
+    const caption = configuration && isRecord(text) && typeof text["ru-RU"] === "string" && typeof text["en-US"] === "string"
+      ? { "ru-RU": text["ru-RU"], "en-US": text["en-US"] } : undefined;
+    const category = configuration && typeof row.category === "string" ? row.category : undefined;
+    return { objectId, roleId, name: row.name, enabled: row.enabled, editable: row.editable && (!configuration || !!caption),
+      restricted: row.restricted, category, caption };
   });
 }
 function sourcePaths(value: unknown): WirePath[] {
@@ -52,7 +57,7 @@ type Plan = { row: Row; changes: Change[]; outputSnapshot: string; paths: WirePa
 type View = {
   panel: vscode.WebviewPanel; tree: MetadataTree; project: TreeEntry["project"]; language: Language; current: () => boolean;
   mode: Mode; anchor: string; focus: string; revision: number;
-  objects: Identity[]; roles: Identity[]; rows: Row[]; unavailable: string[]; busy: boolean;
+  objects: Identity[]; roles: Identity[]; configuration?: Identity | undefined; configurationMode?: boolean | undefined; rows: Row[]; unavailable: string[]; busy: boolean;
   search: string; offset: number; total: number; draft: Map<string, boolean>; plan?: Plan;
   notice: string; needsRefresh: boolean; loaded: boolean;
 };
@@ -113,7 +118,10 @@ export class RoleRightsEditor {
   private async refresh(v: View): Promise<void> {
     const directory = await this.request(v, "metadata/roleRights");
     this.check(v);
-    v.objects = identities(directory.objects);
+    const objects = identities(directory.objects);
+    v.configuration = objects.find(item => item.configuration);
+    v.configurationMode = !!v.configuration && v.configurationMode;
+    v.objects = objects.filter(item => !item.configuration);
     v.roles = identities(directory.roles);
     if (!this.own(v).some(item => item.id === v.anchor)) v.anchor = this.own(v)[0]?.id ?? "";
     v.needsRefresh = false;
@@ -124,13 +132,15 @@ export class RoleRightsEditor {
   private async navigate(v: View, target: Target, focus = ""): Promise<void> {
     const mode = modeOf(target), id = idOf(target);
     if (!(mode === "object" ? v.objects : v.roles).some(item => item.id === id)) return;
+    if (mode !== v.mode) v.configurationMode = false;
     v.mode = mode; v.anchor = id; v.focus = focus; v.offset = 0; v.search = "";
     await this.load(v);
   }
 
   private async load(v: View): Promise<void> {
     const query = v.search.toLocaleLowerCase(v.language);
-    const relevant = this.other(v).filter(item => item.name.toLocaleLowerCase(v.language).includes(query) || item.id.toLocaleLowerCase(v.language).includes(query));
+    const configuration = v.configurationMode && v.mode === "role" ? v.configuration : undefined;
+    const relevant = configuration ? [configuration] : this.other(v).filter(item => item.name.toLocaleLowerCase(v.language).includes(query) || item.id.toLocaleLowerCase(v.language).includes(query));
     v.total = relevant.length;
     v.offset = Math.max(0, Math.min(v.offset, Math.floor(Math.max(v.total - 1, 0) / PAGE) * PAGE));
     const page = v.anchor ? relevant.slice(v.offset, v.offset + PAGE) : [];
@@ -143,9 +153,9 @@ export class RoleRightsEditor {
         const pair = mode === "object" ? { objectId: fixed, roleId: item.id } : { roleId: fixed, objectId: item.id };
         try {
           const info = await this.request(v, "metadata/roleRights", pair);
-          if (!hash(info.snapshot) || typeof info.writable !== "boolean") throw new ExplorerError("protocolInvalid");
+          if (!hash(info.snapshot) || typeof info.writable !== "boolean" || configuration && info.scope !== "configuration") throw new ExplorerError("protocolInvalid");
           return { id: item.id, name: item.name, pair, snapshot: info.snapshot, paths: sourcePaths(info.paths),
-            writable: info.writable, rights: readRights(info.rights, pair.objectId, pair.roleId) };
+            writable: info.writable, rights: readRights(info.rights, pair.objectId, pair.roleId, !!configuration) };
         } catch { return item.id; }
       }));
       this.check(v);
@@ -159,8 +169,9 @@ export class RoleRightsEditor {
     if (!this.valid(v)) return;
     await v.panel.webview.postMessage({ type: "roleState", language: v.language, mode: v.mode, anchor: v.anchor, focus: v.focus, revision: v.revision,
       ...(directory ? { objects: v.objects, roles: v.roles } : {}),
+      configurationAvailable: !!v.configuration, configurationMode: !!v.configurationMode,
       rows: v.rows.map(row => ({ id: row.id, name: row.name, writable: row.writable,
-        rights: row.rights.map(({ name, enabled, editable, restricted }) => ({ name, enabled, editable, restricted })) })),
+        rights: row.rights.map(({ name, enabled, editable, restricted, caption, category }) => ({ name, enabled, editable, restricted, caption, category })) })),
       busy: v.busy, unavailable: v.unavailable.map(id => this.other(v).find(entry => entry.id === id)?.name ?? id),
       query: v.search, offset: v.offset, total: v.total, pageSize: PAGE, notice: v.notice, needsRefresh: v.needsRefresh,
       draft: [...v.draft].map(([name, enabled]) => ({ name, enabled })),
@@ -212,7 +223,15 @@ export class RoleRightsEditor {
       await work();
     } catch (problem) {
       const code = problem instanceof ExplorerError ? problem.domain ?? problem.code : undefined;
-      v.notice = code === "role_dirty" ? this.t(v,"Сохрани открытые файлы роли и конфигурации, затем повтори.", "Save the open role and configuration files, then try again.")
+      const details = problem instanceof ExplorerError ? problem.details : undefined;
+      const row = v.rows.find(item => item.id === v.focus);
+      const caption = (name: string) => row?.rights.find(right => right.name === name)?.caption?.[v.language] ?? name;
+      const missing = details?.missing;
+      v.notice = v.configurationMode && details?.reason === "role_right_dependencies" && typeof details.right === "string"
+        && Array.isArray(missing) && missing.every((name): name is string => typeof name === "string")
+        ? this.t(v, `«${caption(details.right)}»: нужны права ${missing.map(caption).join(", ")}.`,
+          `“${caption(details.right)}” requires: ${missing.map(caption).join(", ")}.`)
+        : code === "role_dirty" ? this.t(v,"Сохрани открытые файлы роли и конфигурации, затем повтори.", "Save the open role and configuration files, then try again.")
         : code === "role_read_only" ? this.t(v,"Файл прав доступен только для чтения.", "The rights file is read-only.")
         : writing && v.needsRefresh ? this.t(v,"Не удалось подтвердить запись. Обнови данные перед повтором.", "Write could not be confirmed. Refresh before retrying.")
         : this.t(v,"Не удалось проверить изменения. Проверь зависимости прав и актуальность файлов.", "Could not review the changes. Check permission dependencies and file freshness.");
@@ -235,21 +254,27 @@ export class RoleRightsEditor {
           await this.action(v, () => this.navigate(v, expected(v.mode, id)), false); return;
         }
         break;
+      case "configuration":
+        if (v.mode === "role" && v.configuration && noDraft()) {
+          v.configurationMode = !v.configurationMode; v.offset = 0; v.focus = "";
+          await this.action(v, () => this.load(v), false); return;
+        }
+        break;
       case "mode":
         if ((value.mode === "object" || value.mode === "role") && value.mode !== v.mode && noDraft()) {
-          const mode = value.mode, anchor = v.rows.find(row => row.id === v.focus)?.id ?? this.other(v)[0]?.id;
+          const mode = value.mode, anchor = !v.configurationMode && v.rows.find(row => row.id === v.focus)?.id || this.other(v)[0]?.id;
           if (anchor) await this.action(v, () => this.navigate(v, expected(mode, anchor), v.anchor), false);
           return;
         }
         break;
       case "page":
-        if (noDraft() && (value.delta === -1 || value.delta === 1)) {
+        if (!v.configurationMode && noDraft() && (value.delta === -1 || value.delta === 1)) {
           v.offset += numberOf(value.delta) * PAGE;
           await this.action(v, () => this.load(v), false); return;
         }
         break;
       case "search":
-        if (typeof value.query === "string" && value.query.length <= 128 && value.query !== v.search && noDraft()) {
+        if (!v.configurationMode && typeof value.query === "string" && value.query.length <= 128 && value.query !== v.search && noDraft()) {
           v.search = value.query; v.offset = 0;
           await this.action(v, () => this.load(v), false); return;
         }

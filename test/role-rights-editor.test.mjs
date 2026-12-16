@@ -3,8 +3,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve, join } from "node:path";
 import { tmpdir } from "node:os";
+import { ExplorerError } from "../out/protocol.js";
 import { RoleRightsEditor } from "../out/role-rights-editor.js";
 
+const configurationId = "opaque/configuration/definition";
 const roleId = "role:Бухгалтер", objectId = "document:Заявка";
 const sha = "a".repeat(64), output = "b".repeat(64);
 const root = resolve(tmpdir(), "eska-rights-editor");
@@ -28,22 +30,31 @@ function setup(mode, byRole, many = 1) {
     } },
     window: { createWebviewPanel: (type, title, _column, options) => {
       assert.equal(type, "eska.roleRights"); assert.equal(title, "Роли и права 1С");
-      assert.deepEqual(options.localResourceRoots, [uri(join(root, "out"))]); opened++; return panel;
+      assert.deepEqual(options.localResourceRoots, [uri(join(root, "out")), uri(join(root, "resources", "shared"))]); opened++; return panel;
     } },
   };
   const editor = new RoleRightsEditor(api, () => mode === "readonly", uri(root));
   const tree = { request: async (scope, method, args) => {
     assert.equal(scope, project);
     calls.push([method, args]);
-    const rights = [
+    const configuration = mode.startsWith("configuration");
+    const scoped = args.objectId === configurationId;
+    const named = name => ({objectId:args.objectId,roleId:args.roleId,name,enabled:false,editable:true,restricted:false});
+    const rights = scoped ? [
+      {...named("Administration"),category:"administration",caption:{"ru-RU":"Администрирование","en-US":"Administration"}},
+      {...named("DataAdministration"),category:"administration",caption:{"ru-RU":"Работа с данными","en-US":"Data administration"}},
+      named("AliasReadOnly"),
+    ] : [
       { objectId: args.objectId, roleId: args.roleId, name: "Read", enabled: false, editable: true, restricted: false },
       { objectId: args.objectId, roleId: args.roleId, name: "Update", enabled: false, editable: true, restricted: true },
     ];
     switch (method) {
       case "metadata/roleRights":
         return { snapshot: sha, writable: true, paths: [wire("Configuration.xml"), wire(roleFile)],
-          objects: [{ id: objectId, name: "Заявка" }], roles: [{ id: roleId, name: "Бухгалтер" }, ...Array.from({ length: many - 1 }, (_, i) => ({ id: "role:Роль" + i, name: "Роль " + i }))], rights };
+          scope: scoped ? "configuration" : "object",
+          objects: [{ id: objectId, name: "Заявка" }, ...(configuration ? [{id:configurationId,name:"Конфигурация",scope:"configuration"}] : [])], roles: [{ id: roleId, name: "Бухгалтер" }, ...Array.from({ length: many - 1 }, (_, i) => ({ id: "role:Роль" + i, name: "Роль " + i }))], rights };
       case "metadata/roleRightsPreview":
+        if (mode === "configuration-failure") throw new ExplorerError("requestFailed","object_invalid",{reason:"role_right_dependencies",right:"Administration",missing:["DataAdministration"]});
         reviewed = true;
         return { snapshot: sha, changed: true, outputSnapshot: output, paths: [wire(mode === "foreign" ? "Other.xml" : roleFile)] };
       case "metadata/roleRightsApply":
@@ -140,4 +151,38 @@ test("role-editor command is a trusted tree context action; no newly exposed DCS
   assert.match(menus.find(item => item.command === "eska.explorer.roleRights").when, /RoleRights.*isWorkspaceTrusted/);
   assert.ok(menus.some(item => item.command === "eska.explorer.templateContents"));
   assert.ok(!c.commands.some(item => /DcsTemplate/.test(item.command)));
+});
+
+
+test("configuration scope uses its opaque registry ID, localizes dependencies and disallows alias writes", async () => {
+  const f = setup("configuration-failure",true);
+  await f.run();
+  assert.equal(f.last().configurationAvailable,true);
+  await f.action("configuration");
+  assert.equal(f.last().configurationMode,true);
+  assert.deepEqual(f.calls.at(-1),["metadata/roleRights",{objectId:configurationId,roleId}]);
+  const [row]=f.last().rows;
+  assert.equal(row.rights.find(r=>r.name==="AliasReadOnly").editable,false);
+  await f.action("toggle",{id:configurationId,name:"AliasReadOnly"});
+  assert.deepEqual(f.last().draft,[]);
+  await f.action("toggle",{id:configurationId,name:"Administration"});
+  await f.action("preview");
+  assert.match(f.last().notice,/Администрирование.*Работа с данными/);
+  assert.equal(f.last().draft.length,1);
+  await f.action("configuration");
+  assert.equal(f.last().configurationMode,true,"draft prevents scope change");
+  await f.action("reset");
+  await f.action("configuration");
+  assert.equal(f.last().configurationMode,false);
+  assert.equal(f.last().rows[0].id,objectId);
+});
+
+test("configuration preview and apply preserve the original pair and require snapshot consent", async () => {
+  const f=setup("configuration-success",true);
+  await f.run(); await f.action("configuration");
+  await f.action("toggle",{id:configurationId,name:"DataAdministration"});
+  await f.action("preview"); await f.action("apply");
+  const actual=f.calls.find(([method])=>method==="metadata/roleRightsApply");
+  assert.deepEqual(actual[1],{objectId:configurationId,roleId,snapshot:sha,changes:[{name:"DataAdministration",enabled:true}],outputSnapshot:output});
+  assert.equal(f.last().configurationMode,true);
 });

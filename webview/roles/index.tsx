@@ -5,11 +5,11 @@ import "./style.css";
 declare function acquireVsCodeApi(): { postMessage: (message: unknown) => void };
 type Identity = { id: string; name: string };
 type Change = { name: string; enabled: boolean };
-type Right = Change & { editable: boolean; restricted: boolean };
+type Right = Change & { editable: boolean; restricted: boolean; category?: string; caption?: Record<State["language"], string> };
 type Row = Identity & { writable: boolean; rights: Right[] };
 type State = { language: "ru-RU" | "en-US"; revision: number; mode: "role" | "object"; anchor: string; focus: string;
   rows: Row[]; unavailable: string[]; busy: boolean; query: string; offset: number; total: number; pageSize: number; notice: string;
-  needsRefresh: boolean; draft: Change[]; review: null | { paths: string[]; changes: Change[] } };
+  configurationAvailable?: boolean; configurationMode?: boolean; needsRefresh: boolean; draft: Change[]; review: null | { paths: string[]; changes: Change[] } };
 const permissions = [
   ["Read", "Чтение", "Read"], ["Insert", "Добавление", "Insert"], ["Update", "Изменение", "Update"],
   ["Delete", "Удаление", "Delete"], ["View", "Просмотр", "View"], ["InteractiveInsert", "Интер. добавление", "Interactive insert"],
@@ -33,6 +33,10 @@ const [selected, setSelected] = createSignal("");
 const t = (ru: string, en: string) => state().language === "ru-RU" ? ru : en;
 const send = (type: string, args: Record<string, unknown> = {}) => api.postMessage({ type, revision: state().revision, ...args });
 const label = (name: string) => {
+  if (state().configurationMode) {
+    const right = state().rows[0]?.rights.find(item => item.name === name);
+    if (right) return right.caption?.[state().language] ?? name;
+  }
   const match = permissions.find(column => column[0] === name);
   return match ? t(match[1], match[2]) : name;
 };
@@ -47,7 +51,7 @@ window.addEventListener("message", event => {
   if (data.objects) setObjects(data.objects);
   if (data.roles) setRoles(data.roles);
   if (data.mode !== state().mode) { setNav(""); setNavLimit(80); setSelected(""); }
-  if (data.anchor !== state().anchor) { setSelected(""); setQuery(data.query); }
+  if (data.anchor !== state().anchor || data.configurationMode !== state().configurationMode) { setSelected(""); setQuery(data.query); }
   const { type: _type, objects: _objects, roles: _roles, rows, ...next } = data;
   setState(draft => { reconcile(rows, "id")(draft.rows); Object.assign(draft, next); });
 });
@@ -82,7 +86,7 @@ function App() {
       <div><h1>{heading()}</h1><p>{t("Записи выгрузки Designer XML. Не показывает итоговый доступ пользователя.", "Declarations from Designer XML. Does not calculate effective user access.")}</p></div>
       <button type="button" class="refresh-icon" aria-label={refreshLabel()} title={refreshLabel()} disabled={state().busy} onClick={() => send("refresh")}/>
     </header>
-    <div class="workspace">
+    <div class={state().configurationMode ? "workspace configuration-rights" : "workspace"}>
       <aside class="navigator" aria-label={t("Навигатор", "Navigator")}>
         <div class="segmented" aria-label={t("Разрез прав", "Permission perspective")}>
           <button type="button" aria-pressed={aria(mode() === "object")} disabled={waiting()} onClick={() => send("mode", { mode: "object" })}>{t("По объектам", "By object")}</button>
@@ -101,7 +105,15 @@ function App() {
 
       <section class="matrix">
         <h2>{active() ? caption(active()!) : heading()}</h2>
-        <div class="section-tab">{t("Права", "Permissions")}</div>
+        <div class="section-tab">
+          <Show when={mode() === "role" && state().configurationAvailable} fallback={t("Права", "Permissions")}>
+            <button type="button" class="scope-button" aria-pressed={aria(!state().configurationMode)} disabled={waiting()}
+              onClick={() => { if (state().configurationMode) send("configuration"); }}>{t("Объекты", "Objects")}</button>
+            <button type="button" class="scope-button" aria-pressed={aria(!!state().configurationMode)} disabled={waiting()}
+              onClick={() => { if (!state().configurationMode) send("configuration"); }}>{t("Вся конфигурация", "Configuration-wide")}</button>
+          </Show>
+        </div>
+        <Show when={state().configurationMode} fallback={<>
         <div class="filters">
           <form onSubmit={e => { e.preventDefault(); send("search", { query: query().trim() }); }}>
             <input aria-label={t("Найти в таблице", "Search the table")} placeholder={t("Найти в таблице", "Search the table")} type="search" maxlength={128}
@@ -140,6 +152,30 @@ function App() {
             }</For></tbody>
           </table>
         </div>
+        </>}>
+          <Show when={state().rows[0]}>{row =>
+            <For each={[
+              ["administration", "Администрирование", "Administration"],
+              ["clients", "Клиенты", "Clients"], ["interaction", "Взаимодействие", "Interaction"],
+              ["", "Другие записи", "Other declarations"],
+            ] as const}>{([category, ru, en]) =>
+              <Show when={row().rights.filter(right => right.category === category || (!category && !["administration","clients","interaction"].includes(right.category ?? "")))}>{items =>
+                <Show when={items().length}><section class="config-group">
+                  <h3>{t(ru,en)}</h3>
+                  <For each={items()}>{right => {
+                    const granted = () => draft().get(right.name) ?? right.enabled;
+                    return <button type="button" class={["permission config-right", granted() ? "granted" : "", draft().has(right.name) ? "changed" : "", unlocked(row(), right) ? "" : "locked"].join(" ")}
+                      aria-pressed={aria(granted())} disabled={waiting()} data-permission={right.name}
+                      onClick={() => { setSelected(right.name); if (unlocked(row(), right)) send("toggle", { id: row().id, name: right.name }); }}>
+                      <span class="permission-mark" aria-hidden="true">{granted() ? "✓" : "−"}</span>
+                      <span>{label(right.name)}</span><Show when={!unlocked(row(), right)}><small>{t("Только чтение", "Read-only")}</small></Show>
+                    </button>;
+                  }}</For>
+                </section></Show>
+              }</Show>
+            }</For>
+          }</Show>
+        </Show>
         <Show when={state().busy}><p class="muted" role="status">{t("Загружаю права…", "Loading permissions…")}</p></Show>
         <Show when={!state().busy && !state().rows.length}><p class="muted">{t("Нет записей для текущего выбора.", "No entries for the current selection.")}</p></Show>
         <Show when={state().unavailable.length}><p class="muted">{t("Не прочитаны: ", "Not read: ")}{state().unavailable.join(", ")}</p></Show>
@@ -159,7 +195,7 @@ function App() {
             <div class="pair-name">{caption(row)}</div>
             <div class="muted">{active() ? caption(active()!) : ""}</div>
             <Show when={inspected()} keyed fallback={<p class="muted">{t("Выбери ячейку, чтобы увидеть сведения.", "Choose a cell to inspect the declaration.")}</p>}>{right =>
-              <dl><dt>{t("В выгрузке", "In the export")}</dt><dd>{selectionText()}</dd>
+              <dl><dt>{state().configurationMode ? t("Состояние", "State") : t("В выгрузке", "In the export")}</dt><dd>{selectionText()}</dd>
                 <dt>RLS</dt><dd>{right.restricted ? t("Есть ограничение", "Restricted") : t("Без условия", "No condition")}</dd>
                 <dt>{t("Правка", "Editing")}</dt><dd>{unlocked(row, right) ? t("Доступна", "Available") : t("Только чтение", "Read-only")}</dd>
               </dl>
