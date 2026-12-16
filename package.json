@@ -841,9 +841,9 @@
       "explorer": [
         {
           "id": "eska.explorer.projects",
-          "name": "ESKA: 1C Explorer",
+          "name": "%metadataView%",
           "visibility": "collapsed",
-          "contextualTitle": "ESKA: 1C Explorer"
+          "contextualTitle": "%metadataView%"
         }
       ],
       "debug": [
@@ -1707,7 +1707,7 @@
       }
     ],
     "configuration": {
-      "title": "ESKA: 1C Explorer",
+      "title": "%metadataView%",
       "properties": {
         "eska.explorer.buildExecutable": {
           "type": "string",

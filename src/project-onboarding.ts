@@ -118,14 +118,15 @@ export function registerProjectOnboarding(_context: vscode.ExtensionContext): vs
       const component = wrapper ?? (plan.action === "clone" ? await findTool("eska-vcs", "eska-vcs", sibling) : plan.action === "artifact" ? undefined : project);
       if (!component) throw new Error(text("missing"));
       const args = onboardingArguments(plan);
-      let workflow: string | undefined;
+      let workflowLabel: string | undefined;
       if (wrapper && plan.action !== "clone") {
         const selected = await vscode.window.showQuickPick([
           { label: text("trunk"), value: "trunk" }, { label: text("githubFlow"), value: "github-flow" },
           { label: text("gitFlow"), value: "git-flow" }, { label: text("custom"), value: "custom" },
         ], { title: text("workflow") });
         if (!selected) return;
-        workflow = selected.value; args.push("--workflow", workflow);
+        args.push("--workflow", selected.value);
+        workflowLabel = selected.label;
       }
       let platformVersion: string | undefined;
       if (plan.action !== "clone") {
@@ -143,7 +144,7 @@ export function registerProjectOnboarding(_context: vscode.ExtensionContext): vs
         if (wrapper && platform.ibcmd) args.push("--ibcmd", platform.ibcmd);
         if (wrapper && platform.container) args.push("--distrobox", platform.container);
       }
-      const detail = [plan.target, workflow, platformVersion, plan.type ? text(plan.type) : undefined, plan.source, plan.artifact, plan.repository].filter(Boolean).join("\n");
+      const detail = [plan.target, workflowLabel, platformVersion, plan.type ? text(plan.type) : undefined, plan.source, plan.artifact, plan.repository].filter(Boolean).join("\n");
       if (await vscode.window.showWarningMessage(text("confirm"), { modal: true, detail }, text("apply")) !== text("apply")) return;
       if (disposed || operation.signal.aborted) return;
       if (!vscode.workspace.isTrusted) throw new Error(text("trust"));

@@ -157,7 +157,7 @@ export async function openFormDiff(entry: ScmFileEntry, ctx: ScmFileActionsConte
       }
       if (!main && !detached) { comparisons.delete(identity); releaseXml(); }
     });
-    web.html = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}' ${web.cspSource} 'wasm-unsafe-eval'; style-src ${web.cspSource} 'unsafe-inline'; font-src ${web.cspSource}; img-src ${web.cspSource} data:; connect-src ${web.cspSource}"><link rel="stylesheet" href="${asset("form-preview.css")}"></head><body data-mode="scm"><div id="root"></div><script id="form-preview-script" nonce="${nonce}" data-picture-root="${web.asWebviewUri(pictures)}/" src="${asset("form-preview.js")}"></script></body></html>`;
+    web.html = `<!doctype html><html lang="${ru ? "ru" : "en"}"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}' ${web.cspSource} 'wasm-unsafe-eval'; style-src ${web.cspSource} 'unsafe-inline'; font-src ${web.cspSource}; img-src ${web.cspSource} data:; connect-src ${web.cspSource}"><link rel="stylesheet" href="${asset("form-preview.css")}"></head><body data-mode="scm"><div id="root"></div><script id="form-preview-script" nonce="${nonce}" data-picture-root="${web.asWebviewUri(pictures)}/" src="${asset("form-preview.js")}"></script></body></html>`;
     return panel;
   }
   try {

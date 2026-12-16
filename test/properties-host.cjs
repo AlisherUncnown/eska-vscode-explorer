@@ -58,6 +58,14 @@ exports.run = async function () {
   assert.ok(first.panel.visible);
   assert.ok(first.panel.webview.html.includes('Content-Security-Policy'));
   assert.ok(first.panel.webview.html.includes('view.css'));
+  const russian = vscode.env.language.toLowerCase().startsWith('ru');
+  const label = russian ? 'Свойства' : 'Properties';
+  assert.equal(manifest.contributes.commands.find(command => command.command === action.command).title, label);
+  assert.equal(manifest.contributes.views.explorer.find(view => view.id === 'eska.explorer.projects').name,
+    russian ? 'ESKA: Обозреватель 1С' : 'ESKA: 1C Explorer');
+  assert.ok(first.panel.webview.html.includes(`<html lang="${russian ? 'ru' : 'en'}">`));
+  assert.ok(first.panel.webview.html.includes(`<title>ESKA: ${label}</title>`));
+  assert.ok(first.panel.webview.html.includes(`aria-label="${label}"`));
   assert.ok(first.choices.some(choice => choice.label === 'Comment'));
   await vscode.commands.executeCommand(action.command, goods);
   assert.equal([...explorer.propertiesTabs.tabs.values()][0], first, 'the same object reuses its editor tab');
