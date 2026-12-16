@@ -266,6 +266,11 @@ function propertyView(property, path, query) {
   return card;
 }
 
+function labelIcon(button, label) {
+  button.title = label;
+  button.setAttribute("aria-label", label);
+}
+
 /** Filter inside collections and auto-reveal matches without overwriting saved expansion. */
 function render() {
   if (!snapshot) return;
@@ -282,14 +287,14 @@ function render() {
   for (const type of ["undo", "redo"]) {
     const button = document.getElementById(type);
     button.hidden = !editing.unlocked;
-    button.textContent = labels[type];
+    labelIcon(button, labels[type]);
     button.disabled = editing.busy || editing.blocked || !editing.schema?.[type];
   }
   refresh.disabled = Boolean(editing.busy);
   items.setAttribute("aria-label", labels.properties);
   search.placeholder = labels.search;
   search.setAttribute("aria-label", labels.search);
-  refresh.textContent = labels.refresh;
+  labelIcon(refresh, labels.refresh);
   const query = search.value.trim().toLocaleLowerCase();
   const matches = snapshot.status === "ready" ? childrenWithPaths(snapshot.properties, "properties")
     .filter(({ field }) => !query || searchable(field, snapshot.language).includes(query)) : [];

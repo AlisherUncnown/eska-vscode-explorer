@@ -35,7 +35,7 @@ exports.run = async () => {
     if (!baseline) {
       assert.equal(await ui.evaluate(`(() => {
         const refresh = document.querySelector("#refresh"), icon = getComputedStyle(refresh, "::before");
-        return refresh.textContent.length > 0 && icon.clipPath.startsWith("path(")
+        return !refresh.textContent.trim() && refresh.title === refresh.getAttribute("aria-label") && refresh.title.length > 0 && icon.clipPath.startsWith("path(")
           && icon.backgroundColor === getComputedStyle(refresh).color && icon.width === "14px"
           && document.querySelector("#undo").hidden && document.querySelector("#redo").hidden;
       })()`), true, "Refresh has a theme-aware icon; locked history stays invisible");
@@ -48,7 +48,7 @@ exports.run = async () => {
         const undo=document.querySelector("#undo"), redo=document.querySelector("#redo");
         const l=getComputedStyle(undo,"::before"), r=getComputedStyle(redo,"::before"), refresh=getComputedStyle(document.querySelector("#refresh"),"::before");
         return undo.disabled && redo.disabled && !undo.hidden && !redo.hidden
-          && undo.textContent.length > 0 && redo.textContent.length > 0
+          && [undo,redo].every(b=>!b.textContent.trim() && b.title === b.getAttribute("aria-label") && b.title.length > 0 && b.offsetWidth >= 28)
           && l.width===refresh.width && l.height===refresh.height && l.verticalAlign===refresh.verticalAlign
           && l.clipPath===r.clipPath && l.clipPath!==refresh.clipPath && r.transform!==l.transform;
       })()`), true, "localized disabled Undo/Redo share optical size and mirror directions");
