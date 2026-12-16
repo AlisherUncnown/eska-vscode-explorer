@@ -18,6 +18,10 @@ exports.run = async () => {
   const expected = { ...before, [relative]: Buffer.from(source.replace(colorSpan, "$1#1379CA$2")) };
   const extension = vscode.extensions.all.find(item => item.packageJSON.name === "eska-explorer");
   await extension.activate();
+  const russian = vscode.env.language.startsWith("ru");
+  const caption = russian ? "Изменить переопределение цвета стиля…" : "Edit style color override…";
+  const applyCaption = russian ? "Применить" : "Apply";
+  const review = russian ? "Переопределение цвета стиля" : "Style color override";
   const descriptor = path.join(first, "Styles/F_ReportStyle.xml");
   await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(descriptor));
   await vscode.commands.executeCommand("eska.explorer.revealActiveFile");
@@ -77,7 +81,7 @@ exports.run = async () => {
     await vscode.commands.executeCommand("eska.explorer.revealActiveFile");
     await clickCaption('.monaco-list-row[aria-label^="F_ReportStyle."]', "F_ReportStyle", "right");
     await until(() => evaluate(`Array.from(document.querySelectorAll(".context-view .action-label"))
-      .some(el => el.textContent.trim() === "Edit style color override…")`), "localized command visible in native menu");
+      .some(el => el.textContent.trim() === ${JSON.stringify(caption)})`), "localized command visible in native menu");
     await key("Escape", 27);
     // Execute the contributed command with the actual entry obtained from the selected tree row.
     const action = vscode.commands.executeCommand("eska.explorer.editStyleColorOverride");
@@ -88,18 +92,22 @@ exports.run = async () => {
     await evaluate(`(() => {const e=document.querySelector(${JSON.stringify(input)});e.focus();e.select();})()`);
     await send("Input.insertText", { text: "#1379CA" });
     await key("Enter", 13);
-    await until(() => evaluate("document.querySelector('.monaco-dialog-box')?.innerText.includes('#FF00FF → #1379CA')"), "visible native review");
+    await until(() => evaluate(`(() => {
+      const dialog = document.querySelector(".monaco-dialog-box");
+      return dialog?.innerText.includes("#FF00FF → #1379CA") && dialog.innerText.includes(${JSON.stringify(review)});
+    })()`), "visible native review");
     assert.deepEqual(await snapshot(first), before, "opening the review did not write files");
     return { action };
   }
   try {
     const cancel = await proposed();
-    await clickCaption(".monaco-dialog-box .monaco-button", "Cancel");
+    // Cancel is supplied by VS Code itself; the synthetic RU language pack only selects the locale.
+    await key("Escape", 27);
     await until(() => evaluate("!document.querySelector('.monaco-dialog-box')"), "review cancelled");
     await cancel.action;
     assert.deepEqual(await snapshot(first), before, "cancel did not write files");
     const apply = await proposed();
-    await clickCaption(".monaco-dialog-box .monaco-button", "Apply");
+    await clickCaption(".monaco-dialog-box .monaco-button", applyCaption);
     await until(async () => (await fs.readFile(path.join(first, relative))).equals(expected[relative]), "reviewed literal written");
     await apply.action;
     assert.deepEqual(await snapshot(first), expected);
