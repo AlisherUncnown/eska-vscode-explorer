@@ -55,6 +55,7 @@ function setup(mode, byRole, many = 1) {
           objects: [{ id: mode === "missing-target" ? "catalog:НеПодменять" : objectId, name: "Заявка" }, ...(configuration ? [{id:configurationId,name:"Конфигурация",scope:"configuration"}] : [])], roles: [{ id: roleId, name: "Бухгалтер" }, ...Array.from({ length: many - 1 }, (_, i) => ({ id: "role:Роль" + i, name: "Роль " + i }))], rights };
       case "metadata/roleRightsPreview":
         if (mode === "configuration-failure") throw new ExplorerError("requestFailed","object_invalid",{reason:"role_right_dependencies",right:"Administration",missing:["DataAdministration"]});
+        if (mode === "object-failure") throw new ExplorerError("requestFailed","object_invalid",{reason:"role_right_dependencies",right:"Edit",missing:["Update"]});
         reviewed = true;
         return { snapshot: sha, changed: true, outputSnapshot: output, paths: [wire(mode === "foreign" ? "Other.xml" : roleFile)] };
       case "metadata/roleRightsApply":
@@ -213,4 +214,16 @@ test("an unavailable registry target never opens or requests permissions of a di
   assert.equal(f.last().anchor,"");
   assert.deepEqual(f.last().rows,[]);
   assert.match(f.last().notice,/не поддерживается/);
+});
+
+
+test("ordinary permission dependency notices use the table labels and retain the draft", async () => {
+  const f = setup("object-failure", false);
+  await f.run();
+  const id = f.last().focus;
+  await f.action("toggle", { id, name: "Read" });
+  await f.action("preview");
+  assert.equal(f.last().notice, "«Редактирование»: недоступны обязательные права Изменение.");
+  assert.deepEqual(f.last().draft, [{name:"Read",enabled:true}]);
+  assert.equal(f.last().review, null);
 });

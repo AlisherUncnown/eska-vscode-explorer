@@ -2,6 +2,7 @@ import type * as vscode from "vscode";
 import { randomBytes } from "node:crypto";
 import { ExplorerError, isRecord, isWirePath, type WirePath } from "./protocol.js";
 import { hasDirtySource, nativePath, resolveSourcePath } from "./source.js";
+import { ordinaryRoleRightLabel } from "./role-right-labels.js";
 import type { MetadataTree, TreeEntry } from "./tree.js";
 
 type Language = "ru-RU" | "en-US";
@@ -236,12 +237,13 @@ export class RoleRightsEditor {
       const code = problem instanceof ExplorerError ? problem.domain ?? problem.code : undefined;
       const details = problem instanceof ExplorerError ? problem.details : undefined;
       const row = v.rows.find(item => item.id === v.focus);
-      const caption = (name: string) => row?.rights.find(right => right.name === name)?.caption?.[v.language] ?? name;
+      const caption = (name: string) => row?.rights.find(right => right.name === name)?.caption?.[v.language]
+        ?? (v.configurationMode ? name : ordinaryRoleRightLabel(name, v.language));
       const missing = details?.missing;
-      v.notice = v.configurationMode && details?.reason === "role_right_dependencies" && typeof details.right === "string"
-        && Array.isArray(missing) && missing.every((name): name is string => typeof name === "string")
-        ? this.t(v, `«${caption(details.right)}»: нужны права ${missing.map(caption).join(", ")}.`,
-          `“${caption(details.right)}” requires: ${missing.map(caption).join(", ")}.`)
+      v.notice = details?.reason === "role_right_dependencies" && typeof details.right === "string"
+        && Array.isArray(missing) && missing.length > 0 && missing.every((name): name is string => typeof name === "string")
+        ? this.t(v, `«${caption(details.right)}»: недоступны обязательные права ${missing.map(caption).join(", ")}.`,
+          `“${caption(details.right)}”: required permissions unavailable: ${missing.map(caption).join(", ")}.`)
         : code === "role_dirty" ? this.t(v,"Сохрани открытые файлы роли и конфигурации, затем повтори.", "Save the open role and configuration files, then try again.")
         : code === "role_read_only" ? this.t(v,"Файл прав доступен только для чтения.", "The rights file is read-only.")
         : writing && v.needsRefresh ? this.t(v,"Не удалось подтвердить запись. Обнови данные перед повтором.", "Write could not be confirmed. Refresh before retrying.")

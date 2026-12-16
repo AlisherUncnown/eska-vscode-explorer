@@ -1,5 +1,6 @@
 import { createMemo, createSignal, createStore, reconcile, For, Show } from "solid-js";
 import { render } from "@solidjs/web";
+import { permissions, additionalPermissions, ordinaryRoleRightLabel } from "../../src/role-right-labels.js";
 import "./style.css";
 
 declare function acquireVsCodeApi(): { postMessage: (message: unknown) => void };
@@ -10,23 +11,6 @@ type Row = Identity & { writable: boolean; rights: Right[] };
 type State = { language: "ru-RU" | "en-US"; revision: number; mode: "role" | "object"; anchor: string; focus: string;
   rows: Row[]; unavailable: string[]; busy: boolean; query: string; offset: number; total: number; pageSize: number; notice: string;
   configurationAvailable?: boolean; configurationMode?: boolean; needsRefresh: boolean; draft: Change[]; review: null | { paths: string[]; changes: Change[] } };
-const permissions = [
-  ["Read", "Чтение", "Read"], ["Insert", "Добавление", "Insert"], ["Update", "Изменение", "Update"],
-  ["Delete", "Удаление", "Delete"], ["View", "Просмотр", "View"], ["InteractiveInsert", "Интер. добавление", "Interactive insert"],
-  ["Edit", "Редактирование", "Edit"], ["InteractiveDelete", "Интер. удаление", "Interactive delete"],
-] as const;
-const additionalPermissions = [
-  ["Use", "Использование", "Use"],
-  ["InteractiveSetDeletionMark", "Интер. пометка удаления", "Interactive set deletion mark"],
-  ["InteractiveClearDeletionMark", "Интер. снятие пометки удаления", "Interactive clear deletion mark"],
-  ["InteractiveDeleteMarked", "Интер. удаление помеченных", "Interactive delete marked"],
-  ["Posting", "Проведение", "Posting"],
-  ["UndoPosting", "Отмена проведения", "Undo posting"],
-  ["InteractivePosting", "Интер. проведение", "Interactive posting"],
-  ["InteractivePostingRegular", "Интер. неоперативное проведение", "Interactive regular posting"],
-  ["InteractiveUndoPosting", "Интер. отмена проведения", "Interactive undo posting"],
-  ["InteractiveChangeOfPosted", "Интер. изменение проведённых", "Interactive change of posted"],
-] as const;
 const interactive = new Set<string>(["View", "InteractiveInsert", "Edit", "InteractiveDelete", ...additionalPermissions.map(([name]) => name).filter(name => name.startsWith("Interactive"))]);
 const api = acquireVsCodeApi();
 const [model, setState] = createStore<State>({
@@ -49,8 +33,7 @@ const label = (name: string) => {
     const right = state().rows[0]?.rights.find(item => item.name === name);
     if (right) return right.caption?.[state().language] ?? name;
   }
-  const match = permissions.find(column => column[0] === name) ?? additionalPermissions.find(column => column[0] === name);
-  return match ? t(match[1], match[2]) : name;
+  return ordinaryRoleRightLabel(name, state().language);
 };
 const caption = ({ id, name, kind }: Identity) => {
   if (kind === "ExchangePlan") return t("План обмена.", "Exchange plan.") + name;
