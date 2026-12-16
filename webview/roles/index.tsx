@@ -75,11 +75,12 @@ function App() {
   const unlocked = (row: Row, right: Right) => row.writable && right.editable && !right.restricted;
   const selectionText = () => inspected()?.enabled
     ? t("Предоставлено", "Granted") : t("Не предоставлено", "Not granted");
+  const refreshLabel = () => t("Обновить", "Refresh");
   const heading = () => t("Роли и права", "Roles and Permissions");
   return <>
     <header class="titlebar">
       <div><h1>{heading()}</h1><p>{t("Записи выгрузки Designer XML. Не показывает итоговый доступ пользователя.", "Declarations from Designer XML. Does not calculate effective user access.")}</p></div>
-      <button disabled={state().busy} onClick={() => send("refresh")}>{t("Обновить", "Refresh")}</button>
+      <button type="button" class="refresh-icon" aria-label={refreshLabel()} title={refreshLabel()} disabled={state().busy} onClick={() => send("refresh")}/>
     </header>
     <div class="workspace">
       <aside class="navigator" aria-label={t("Навигатор", "Navigator")}>

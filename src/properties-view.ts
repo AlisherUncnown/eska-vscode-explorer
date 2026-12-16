@@ -783,6 +783,7 @@ class PropertyTab implements vscode.Disposable {
   private html(): string {
     const webview = this.panel.webview;
     const common = webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, "resources", "shared", "ui.css"));
+    const icons = webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, "resources", "shared", "toolbar-icons.css"));
     const css = webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, "out", "properties-view.css"));
     const script = webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, "resources", "properties", "view.js"));
     const lang = vscode.env.language.toLowerCase().startsWith("ru") ? "ru" : "en";
@@ -790,11 +791,11 @@ class PropertyTab implements vscode.Disposable {
     return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8">
       <meta name="viewport" content="width=device-width, initial-scale=1">
       <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: ${webview.cspSource}; style-src ${webview.cspSource}; script-src ${webview.cspSource};">
-      <link rel="stylesheet" href="${common}"><link rel="stylesheet" href="${css}"><title>ESKA: ${properties}</title></head>
+      <link rel="stylesheet" href="${common}"><link rel="stylesheet" href="${icons}"><link rel="stylesheet" href="${css}"><title>ESKA: ${properties}</title></head>
       <body class="eska-progress-surface${this.compactCard ? " compact-properties" : ""}" aria-busy="true"><main class="page"><header class="heading"><div id="breadcrumb" class="breadcrumb"></div>
       <div class="title-row"><h1 id="title"></h1><button id="read-only" class="badge lock-button" type="button"></button><button id="undo" class="history-button" type="button" hidden></button><button id="redo" class="history-button" type="button" hidden></button></div></header>
       <div class="toolbar"><label class="visually-hidden" for="search"></label>
-      <input id="search" type="search" autocomplete="off"><button id="refresh" type="button"></button></div>
+      <input id="search" type="search" autocomplete="off"><button id="refresh" class="refresh-icon" type="button"></button></div>
       <figure id="picture-preview" class="picture-preview" hidden><div class="picture-frame" id="picture-frame">
       <span id="picture-status" role="status"></span></div>
       <figcaption id="picture-caption"></figcaption></figure>

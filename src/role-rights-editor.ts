@@ -84,8 +84,9 @@ export class RoleRightsEditor {
       return;
     }
     const assets = this.api.Uri.joinPath(this.extensionUri, "out");
+    const shared = this.api.Uri.joinPath(this.extensionUri, "resources", "shared");
     const panel = this.api.window.createWebviewPanel("eska.roleRights", language === "ru-RU" ? "Роли и права 1С" : "1C Roles and Permissions",
-      this.api.ViewColumn.Active, { enableScripts: true, localResourceRoots: [assets] });
+      this.api.ViewColumn.Active, { enableScripts: true, localResourceRoots: [assets, shared] });
     const newView: View = { panel, tree, project: entry.project, current, language, mode: modeOf(target), anchor: idOf(target), focus: "", revision: 0,
       objects: [], roles: [], rows: [], unavailable: [], busy: false, search: "", offset: 0, total: 0, draft: new Map(), notice: "", needsRefresh: false, loaded: false };
     this.views.set(entry.project, newView);
@@ -93,7 +94,7 @@ export class RoleRightsEditor {
     panel.webview.onDidReceiveMessage(message => { void this.receive(newView, message).catch(() => undefined); });
     const nonce = randomBytes(18).toString("base64");
     const uri = (name: string) => panel.webview.asWebviewUri(this.api.Uri.joinPath(assets, name));
-    panel.webview.html = `<!DOCTYPE html><html lang="${language}"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}'; style-src ${panel.webview.cspSource}"><link rel="stylesheet" href="${uri("role-rights.css")}"></head><body><main id="root"></main><script nonce="${nonce}" src="${uri("role-rights.js")}"></script></body></html>`;
+    panel.webview.html = `<!DOCTYPE html><html lang="${language}"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}'; style-src ${panel.webview.cspSource}"><link rel="stylesheet" href="${uri("role-rights.css")}"><link rel="stylesheet" href="${panel.webview.asWebviewUri(this.api.Uri.joinPath(shared, "toolbar-icons.css"))}"></head><body><main id="root"></main><script nonce="${nonce}" src="${uri("role-rights.js")}"></script></body></html>`;
     await this.action(newView, () => this.refresh(newView), false);
   }
 
