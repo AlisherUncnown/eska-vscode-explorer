@@ -217,8 +217,7 @@ export class RoleRightsEditor {
     v.offset = Math.max(0, Math.floor(first / v.pageSize) * v.pageSize);
     const page = v.anchor ? relevant.slice(v.offset, v.offset + v.pageSize) : [];
     const relation = v.relation;
-    v.rows = []; v.unavailable = []; v.revision++;
-    await this.publish(v);
+    const rows: View["rows"] = [], unavailable: string[] = [];
     const fixed = v.anchor, mode = v.mode;
     for (let offset = 0; offset < page.length; offset += 2) {
       this.check(v);
@@ -232,9 +231,10 @@ export class RoleRightsEditor {
         } catch { return item.id; }
       }));
       this.check(v);
-      for (const row of slice) if (typeof row === "string") v.unavailable.push(row); else v.rows.push(row);
-      await this.publish(v);
+      for (const row of slice) if (typeof row === "string") unavailable.push(row); else rows.push(row);
     }
+    // Commit one complete page. Publishing each batch makes the matrix redraw while scrolling or selecting.
+    v.rows = rows; v.unavailable = unavailable; v.revision++;
     if (relation && v.related && !configuration && relation.revision !== this.relationRevision(v)) v.relationStatus = "stale";
     if (!v.rows.some(row => row.id === v.focus)) v.focus = v.rows[0]?.id ?? "";
   }

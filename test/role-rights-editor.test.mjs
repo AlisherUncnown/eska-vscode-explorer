@@ -72,7 +72,7 @@ function setup(mode, byRole, many = 1, restrictions, relations) {
         assert.fail(method);
     }
   } };
-  return { calls, panel, listener: () => listener, last: () => states.at(-1), counts: () => [opened, revealed],
+  return { calls, states, panel, listener: () => listener, last: () => states.at(-1), counts: () => [opened, revealed],
     run: (capability = !!restrictions) => editor.run(tree, entry, () => true, "ru-RU", false, capability, !!relations),
     change: () => { project.info.generation = "1"; editor.changed(tree); },
     close: () => editor.stale(),
@@ -139,6 +139,17 @@ test("matrix reads one page, rejects navigation with a draft, and pivots from ro
   assert.equal(f.last().mode, "role");
   assert.equal(f.last().anchor, pivot);
   assert.equal(f.last().focus, objectId);
+});
+
+test("matrix publishes a complete page once, without empty or partial batches", async () => {
+  const f = setup("apply", false, 40);
+  await f.run();
+  const start = f.states.length;
+  await f.action("page", { delta: 1 });
+  assert.deepEqual(f.states.slice(start).map(({ busy, offset, rows }) => [busy, offset, rows.length]), [
+    [true, 8, 8], [false, 8, 8],
+  ]);
+  assert.equal(f.last().rows[0].id, "role:Роль7");
 });
 
 test("uncertain write cannot be repeated without refreshing source", async () => {

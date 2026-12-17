@@ -146,8 +146,8 @@ function App() {
           type="search" value={nav()} onInput={e => { setNav(e.currentTarget.value); setNavLimit(80); }} />
         <div class="nav-list">
           <For each={candidates().slice(0, navLimit())}>{entry =>
-            <button type="button" aria-current={state().anchor === entry.id ? "true" : undefined} disabled={waiting()}
-              title={caption(entry)} class={state().anchor === entry.id ? "current" : ""} onClick={() => send("select", { id: entry.id })}>{caption(entry)}</button>
+            <button type="button" aria-current={state().anchor === entry.id ? "true" : undefined} aria-disabled={waiting() ? "true" : undefined}
+              title={caption(entry)} class={state().anchor === entry.id ? "current" : ""} onClick={() => { if (!waiting()) send("select", { id: entry.id }); }}>{caption(entry)}</button>
           }</For>
           <Show when={candidates().length > navLimit()}><button type="button" onClick={() => setNavLimit(n => n + 80)}>{t("Показать ещё", "Show more")}</button></Show>
         </div>

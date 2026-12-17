@@ -21,7 +21,8 @@ exports.prepare=async f=>{
   await fs.writeFile(base+".xml",make("Role",name,2000+n));
   // 384 linked roles, including explicit deny (0) and RLS (2); other roles have valid but unlinked files.
   const bits=n%2===0?object("Document","Заявка",n!==0,n===2):"";
-  const linked=n===0?objects.slice(0,40).map(name=>object("Catalog",name,true)).join(""):"";
+  const linked=n===0||process.env.ESKA_ROLE_SELECTION&&n===4?objects.slice(0,40).map(name=>object("Catalog",name,true)).join("")
+   :process.env.ESKA_ROLE_SELECTION&&n%2===0?object("Catalog",targetName(4),true):"";
   await fs.writeFile(p.join(base,"Ext","Rights.xml"),`<Rights xmlns="http://v8.1c.ru/8.2/roles" version="2.22"><setForNewObjects>false</setForNewObjects><setForAttributesByDefault>true</setForAttributesByDefault><independentRightsOfChildObjects>false</independentRightsOfChildObjects>${bits+linked}</Rights>`);
  }));
 };
@@ -162,8 +163,72 @@ exports.run=async()=>{
    await until(async()=>!view.busy&&view.total===total&&await ui.evaluate("document.querySelector('.relation-loading')===null"),"loading clears and rows return");
    assert.equal(view.relationStatus,"");
  }
+ let selectionReceipt;
+ if(variant==="new"&&process.env.ESKA_ROLE_SELECTION){
+   const old=process.env.ESKA_ROLE_SELECTION==="baseline";
+   await v.commands.executeCommand("eska.explorer.roleRights",entry);
+   await until(()=>!view.busy&&view.mode==="object"&&view.anchor===objectId,"object pivot for selection");
+   const sample=async(name)=>{
+     await work.focus();
+     await ui.evaluate(`(() => {
+       const nav=document.querySelector('.nav-list'), row=[...nav.querySelectorAll('button')].find(el=>el.title.endsWith(${JSON.stringify(name)}));
+       nav.scrollTop=52;
+       row.scrollIntoView({block:"nearest"});
+       row.dataset.selectionProbe="true";
+       window.roleTest={nav,row,nodes:[...nav.children],batches:[]};
+       const roleTest=window.roleTest;
+       roleTest.observer=new MutationObserver(()=>roleTest.batches.push(document.querySelectorAll('tbody tr').length));
+       roleTest.observer.observe(document.querySelector('tbody'),{childList:true});
+       return true;
+     })()`);
+     const saved=await ui.evaluate("({offset:window.roleTest.nav.scrollTop})");
+     await ui.pointer('[data-selection-probe="true"]',true);
+     await until(async()=>view.busy&&await ui.evaluate("document.querySelector('.relation-loading')!==null"),"selection pending");
+     const during=await ui.evaluate(`(() => {
+       const {nav,row,nodes}=window.roleTest;
+       return {same:nodes.every((el,i)=>nav.children[i]===el),disabled:[...nav.children].filter(el=>el.disabled).length,
+         focused:document.activeElement===row,offset:nav.scrollTop};
+     })()`);
+     if(name===targetName(4)) await shot(old?"selection-before-ru":"selection-after-ru");
+     return {saved,during};
+   };
+   const finish=()=>ui.evaluate(`(() => {
+     const {nav,row,observer,batches}=window.roleTest; observer.disconnect(); delete row.dataset.selectionProbe;
+     return {batches,finalRows:document.querySelectorAll('tbody tr').length,
+       current:row.getAttribute('aria-current'),focused:document.activeElement===row,offset:nav.scrollTop};
+   })()`);
+   selectionReceipt=[];
+   for(const pivot of ["object","role"]){
+     if(pivot==="role"){
+       await click(".segmented button:nth-child(2)");
+       await until(()=>!view.busy&&view.mode==="role","role pivot for selection");
+     }
+     let unblock;
+     delayNext=new Promise(resolve=>{unblock=resolve;});
+     let result;
+     try{ result=await sample(pivot==="object"?targetName(4):roleName(4)); }finally{unblock();}
+     await until(async()=>!view.busy&&await ui.evaluate("window.roleTest.row.getAttribute('aria-current')==='true' && document.querySelector('.table-scroll').getAttribute('aria-busy')==='false'"),"selected row and rendered final matrix");
+     const final=await finish();
+     assert.equal(result.during.same,true);
+     assert.equal(result.during.offset,result.saved.offset);
+     assert.equal(final.offset,result.saved.offset);
+     assert.equal(final.current,"true");
+     if(old) {
+       assert.ok(result.during.disabled>1);
+       assert.equal(result.during.focused,false);
+       assert.ok(final.batches.length>1,JSON.stringify(final));
+     }
+     else {
+       assert.equal(result.during.disabled,0);
+       assert.equal(result.during.focused,true,JSON.stringify({pivot,result,final}));
+       assert.equal(final.focused,true,JSON.stringify({pivot,result,final}));
+       assert.ok(final.batches.length<=1,JSON.stringify(final));
+     }
+     selectionReceipt.push({pivot,...result,final});
+   }
+ }
  assert.ok(calls.every(([method])=>method==="metadata/roleDirectRelations"||method==="metadata/roleRights"));
  assert.deepEqual(await snapshot(f.source),before);
- await fs.writeFile(p.join(f.root,"host-result.json"),JSON.stringify({passed:true,editor:v.version,variant,locale,firstState,relationReads:refreshes().length,byteExact:true,loadingReceipt}));
+ await fs.writeFile(p.join(f.root,"host-result.json"),JSON.stringify({passed:true,editor:v.version,variant,locale,firstState,relationReads:refreshes().length,byteExact:true,loadingReceipt,selectionReceipt}));
  work.close(); ui.close();
 };
