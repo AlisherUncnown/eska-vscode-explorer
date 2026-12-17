@@ -56,7 +56,22 @@ exports.run = async function () {
   assert.ok(generated.startsWith("# eska-generated "));
   assert.ok(session.lease);
   const position = new vscode.Position(5, 15), uri = document.uri;
-  assert.ok(vscode.languages.match(session.client.clientOptions.documentSelector, document) > 0);
+  const selector = session.client.protocol2CodeConverter.asDocumentSelector(session.client.clientOptions.documentSelector);
+  assert.ok(vscode.languages.match(selector, document) > 0);
+  // A sibling with the same root prefix is not an analysis source.
+  const sourceSibling = fixture.source + "-sibling";
+  await fs.mkdir(sourceSibling);
+  const outsideBsl = path.join(sourceSibling, "Example.bsl");
+  await fs.writeFile(outsideBsl, "// not part of this source");
+  const outside = await vscode.workspace.openTextDocument(vscode.Uri.file(outsideBsl));
+  assert.equal(outside.languageId, "bsl");
+  assert.equal(vscode.languages.match(selector, outside), 0);
+  const inside = path.join(fixture.source, "Example.BSL");
+  await fs.writeFile(inside, "// registered source");
+  const upper = await vscode.languages.setTextDocumentLanguage(
+    await vscode.workspace.openTextDocument(vscode.Uri.file(inside)), "bsl",
+  );
+  assert.ok(vscode.languages.match(selector, upper) > 0, "uppercase BSL extension still matches");
   const hover = await until(async () => {
     const values = await vscode.commands.executeCommand("vscode.executeHoverProvider", uri, position);
     return values?.some(value => value.contents.some(content => (typeof content === "string" ? content : content.value).includes("Проверка"))) && values;
