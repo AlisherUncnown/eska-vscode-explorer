@@ -6,7 +6,7 @@ import "./style.css";
 declare function acquireVsCodeApi(): { postMessage: (message: unknown) => void };
 type Identity = { id: string; name: string; kind?: string };
 type Change = { name: string; enabled: boolean };
-type Right = Change & { editable: boolean; restricted: boolean; category?: string; caption?: Record<State["language"], string> };
+type Right = Change & { declared?: boolean; editable: boolean; restricted: boolean; category?: string; caption?: Record<State["language"], string> };
 type Row = Identity & { writable: boolean; rights: Right[] };
 type State = { language: "ru-RU" | "en-US"; revision: number; mode: "role" | "object"; anchor: string; focus: string;
   rows: Row[]; unavailable: string[]; busy: boolean; query: string; offset: number; total: number; pageSize: number; notice: string;
@@ -27,6 +27,15 @@ const [query, setQuery] = createSignal("");
 const [group, setGroup] = createSignal("all");
 const [selected, setSelected] = createSignal("");
 const t = (ru: string, en: string) => state().language === "ru-RU" ? ru : en;
+const declaration = (right: Right) => right.declared === false
+  ? t("Нет явной записи", "No explicit declaration") : right.declared === undefined
+    ? t("Состояние записи неизвестно", "Declaration state unknown")
+    : right.enabled ? t("Явно включено", "Explicitly enabled") : t("Явно выключено", "Explicitly disabled");
+const mark = (right: Right, draft?: boolean) => draft === undefined && right.declared !== true
+  ? right.declared === false ? "·" : "?" : (draft ?? right.enabled) ? "✓" : "−";
+const description = (right: Right, draft?: boolean) => declaration(right)
+  + (right.restricted ? " · RLS" : "")
+  + (draft === undefined ? "" : ` · ${t("Черновик", "Draft")}: ${draft ? t("Включить", "Enable") : t("Выключить", "Disable")}`);
 const send = (type: string, args: Record<string, unknown> = {}) => api.postMessage({ type, revision: state().revision, ...args });
 const label = (name: string) => {
   if (state().configurationMode) {
@@ -90,8 +99,6 @@ function App() {
   const draft = createMemo(() => new Map(state().draft.map(change => [change.name, change.enabled])));
   const waiting = () => state().busy || state().needsRefresh;
   const unlocked = (row: Row, right: Right) => row.writable && right.editable && !right.restricted;
-  const selectionText = () => inspected()?.enabled
-    ? t("Предоставлено", "Granted") : t("Не предоставлено", "Not granted");
   const refreshLabel = () => t("Обновить", "Refresh");
   const heading = () => t("Роли и права", "Roles and Permissions");
   return <>
@@ -150,15 +157,14 @@ function App() {
                   const right = () => row.rights.find(item => item.name === name);
                   const changed = () => row.id === state().focus && draft().has(name);
                   const granted = () => changed() ? draft().get(name) : right()?.enabled;
-                  const value = () => right() ? (granted() ? t("Предоставлено", "Granted") : t("Не предоставлено", "Not granted")) : t("Нет сведений", "No value");
-                  const description = () => `${caption(row)} · ${label(name)} · ${value()}${right()?.restricted ? " · RLS" : ""}`;
-                  return <td><Show when={right()} fallback={<span class="missing" title={value()}>·</span>}>{r =>
+                  const title = (r: Right) => `${caption(row)} · ${label(name)} · ${description(r, changed() ? draft().get(name) : undefined)}`;
+                  return <td><Show when={right()} fallback={<span class="missing" title={t("Нет сведений", "No value")}>·</span>}>{r =>
                     <button class={["permission", changed() ? "changed" : "", granted() ? "granted" : "", unlocked(row, r()) ? "" : "locked"].join(" ")}
-                      type="button" data-permission={name} aria-label={description()} title={description()} aria-pressed={aria(!!granted())} disabled={waiting()}
+                      type="button" data-permission={name} aria-label={title(r())} title={title(r())} aria-pressed={aria(!!granted())} disabled={waiting()}
                       onClick={() => {
                         setSelected(name);
                         send(unlocked(row, r()) ? "toggle" : "focus", { id: row.id, name });
-                      }}><span class="permission-mark" aria-hidden="true">{granted() ? "✓" : "−"}</span><Show when={r().restricted}><span class="rls" aria-hidden="true">RLS</span></Show></button>
+                      }}><span class="permission-mark" aria-hidden="true">{mark(r(), changed() ? draft().get(name) : undefined)}</span><Show when={r().restricted}><span class="rls" aria-hidden="true">RLS</span></Show></button>
                   }</Show></td>;
                 }}</For>
               </tr>
@@ -177,10 +183,11 @@ function App() {
                   <h3>{t(ru,en)}</h3>
                   <For each={items()}>{right => {
                     const granted = () => draft().get(right.name) ?? right.enabled;
+                    const title = () => `${label(right.name)} · ${description(right, draft().get(right.name))}`;
                     return <button type="button" class={["permission config-right", granted() ? "granted" : "", draft().has(right.name) ? "changed" : "", unlocked(row(), right) ? "" : "locked"].join(" ")}
-                      aria-pressed={aria(granted())} disabled={waiting()} data-permission={right.name}
+                      aria-pressed={aria(granted())} aria-label={title()} title={title()} disabled={waiting()} data-permission={right.name}
                       onClick={() => { setSelected(right.name); if (unlocked(row(), right)) send("toggle", { id: row().id, name: right.name }); }}>
-                      <span class="permission-mark" aria-hidden="true">{granted() ? "✓" : "−"}</span>
+                      <span class="permission-mark" aria-hidden="true">{mark(right, draft().get(right.name))}</span>
                       <span>{label(right.name)}</span><Show when={!unlocked(row(), right)}><small>{t("Только чтение", "Read-only")}</small></Show>
                     </button>;
                   }}</For>
@@ -208,8 +215,8 @@ function App() {
             <div class="pair-name">{caption(row)}</div>
             <div class="muted">{active() ? caption(active()!) : ""}</div>
             <Show when={inspected()} keyed fallback={<p class="muted">{t("Выбери ячейку, чтобы увидеть сведения.", "Choose a cell to inspect the declaration.")}</p>}>{right =>
-              <dl><dt>{state().configurationMode ? t("Состояние", "State") : t("В выгрузке", "In the export")}</dt><dd>{selectionText()}</dd>
-                <dt>RLS</dt><dd>{right.restricted ? t("Есть ограничение", "Restricted") : t("Без условия", "No condition")}</dd>
+              <dl><dt>{state().configurationMode ? t("Состояние", "State") : t("В выгрузке", "In the export")}</dt><dd>{declaration(right)}</dd>
+                <dt>RLS</dt><dd>{right.restricted ? t("Есть ограничения", "Restricted") : right.declared === true ? t("Без условия", "No condition") : "—"}</dd>
                 <dt>{t("Правка", "Editing")}</dt><dd>{unlocked(row, right) ? t("Доступна", "Available") : t("Только чтение", "Read-only")}</dd>
               </dl>
             }</Show>

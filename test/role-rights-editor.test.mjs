@@ -48,6 +48,11 @@ function setup(mode, byRole, many = 1) {
       { objectId: args.objectId, roleId: args.roleId, name: "Read", enabled: false, editable: true, restricted: false },
       { objectId: args.objectId, roleId: args.roleId, name: "Update", enabled: false, editable: true, restricted: true },
     ];
+    if (!scoped && mode === "provenance") rights.push(
+      {...named("View"),enabled:true,declared:true},
+      {...named("Insert"),declared:true},
+      {...named("Edit"),declared:false},
+    );
     switch (method) {
       case "metadata/roleRights":
         return { snapshot: sha, writable: true, paths: [wire("Configuration.xml"), wire(roleFile)],
@@ -226,4 +231,16 @@ test("ordinary permission dependency notices use the table labels and retain the
   assert.equal(f.last().notice, "Для права «Редактирование» недоступны обязательные права: Изменение.");
   assert.deepEqual(f.last().draft, [{name:"Read",enabled:true}]);
   assert.equal(f.last().review, null);
+});
+
+
+test("the webview receives observed, absent and unknown legacy declaration states", async () => {
+  const f = setup("provenance", false);
+  await f.run();
+  const rights=f.last().rows[0].rights;
+  assert.equal(rights.find(r=>r.name==="View").declared,true);
+  assert.equal(rights.find(r=>r.name==="Insert").declared,true);
+  assert.equal(rights.find(r=>r.name==="Edit").declared,false);
+  assert.equal(rights.find(r=>r.name==="Read").declared,undefined);
+  assert.equal(rights.find(r=>r.name==="Update").restricted,true);
 });

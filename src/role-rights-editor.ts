@@ -8,7 +8,7 @@ import type { MetadataTree, TreeEntry } from "./tree.js";
 type Language = "ru-RU" | "en-US";
 type Identity = { id: string; name: string; kind?: string | undefined; configuration?: true | undefined };
 const additionalObjectKinds = ["information-register", "accumulation-register", "report", "data-processor", "subsystem", "accounting-register", "calculation-register", "chart-of-accounts", "chart-of-calculation-types", "document-journal", "exchange-plan", "chart-of-characteristic-types", "business-process", "task", "constant", "common-form", "external-data-source", "common-command"];
-type Right = { objectId: string; roleId: string; name: string; enabled: boolean; editable: boolean; restricted: boolean; category?: string | undefined; caption?: Record<Language, string> | undefined };
+type Right = { objectId: string; roleId: string; name: string; enabled: boolean; declared?: boolean | undefined; editable: boolean; restricted: boolean; category?: string | undefined; caption?: Record<Language, string> | undefined };
 const hash = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
 export function roleRightsTarget(entry: TreeEntry, extensions = false): { roleId: string } | { objectId: string } | undefined {
   const type = entry.project.info.type;
@@ -42,7 +42,7 @@ function readRights(value: unknown, objectId: string, roleId: string, configurat
       ? { "ru-RU": text["ru-RU"], "en-US": text["en-US"] } : undefined;
     const category = configuration && typeof row.category === "string" ? row.category : undefined;
     return { objectId, roleId, name: row.name, enabled: row.enabled, editable: row.editable && (!configuration || !!caption),
-      restricted: row.restricted, category, caption };
+      declared: typeof row.declared === "boolean" ? row.declared : undefined, restricted: row.restricted, category, caption };
   });
 }
 function sourcePaths(value: unknown): WirePath[] {
@@ -183,7 +183,7 @@ export class RoleRightsEditor {
       ...(directory ? { objects: v.objects, roles: v.roles } : {}),
       configurationAvailable: !!v.configuration, configurationMode: !!v.configurationMode,
       rows: v.rows.map(row => ({ id: row.id, name: row.name, kind: row.kind, writable: row.writable,
-        rights: row.rights.map(({ name, enabled, editable, restricted, caption, category }) => ({ name, enabled, editable, restricted, caption, category })) })),
+        rights: row.rights.map(({ name, enabled, declared, editable, restricted, caption, category }) => ({ name, enabled, declared, editable, restricted, caption, category })) })),
       busy: v.busy, unavailable: v.unavailable.map(id => this.other(v).find(entry => entry.id === id)?.name ?? id),
       query: v.search, offset: v.offset, total: v.total, pageSize: PAGE, notice: v.notice, needsRefresh: v.needsRefresh,
       draft: [...v.draft].map(([name, enabled]) => ({ name, enabled })),
