@@ -152,7 +152,9 @@ export class RoleRightsEditor {
   private async load(v: View): Promise<void> {
     const query = v.search.toLocaleLowerCase(v.language);
     const configuration = v.configurationMode && v.mode === "role" ? v.configuration : undefined;
-    const relevant = configuration ? [configuration] : this.other(v).filter(item => item.name.toLocaleLowerCase(v.language).includes(query) || item.id.toLocaleLowerCase(v.language).includes(query));
+    const available = this.other(v);
+    const relevant = configuration ? [configuration] : query ? available.filter(item =>
+      item.name.toLocaleLowerCase(v.language).includes(query) || item.id.toLocaleLowerCase(v.language).includes(query)) : available;
     v.total = relevant.length;
     v.offset = Math.max(0, Math.min(v.offset, Math.floor(Math.max(v.total - 1, 0) / PAGE) * PAGE));
     const page = v.anchor ? relevant.slice(v.offset, v.offset + PAGE) : [];

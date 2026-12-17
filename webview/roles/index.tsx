@@ -1,6 +1,7 @@
 import { createMemo, createSignal, createStore, reconcile, For, Show } from "solid-js";
 import { render } from "@solidjs/web";
 import { permissions, additionalPermissions, ordinaryRoleRightLabel } from "../../src/role-right-labels.js";
+import { filterNavigation, indexNavigation } from "./navigator.js";
 import "./style.css";
 
 declare function acquireVsCodeApi(): { postMessage: (message: unknown) => void };
@@ -82,9 +83,12 @@ function App() {
   const mode = () => state().mode;
   const left = () => mode() === "object" ? objects() : roles();
   const active = createMemo(() => left().find(x => x.id === state().anchor));
+  const term = createMemo(() => nav().trim().toLocaleLowerCase(state().language));
+  const searching = createMemo(() => term().length > 0);
+  const navigationIndex = createMemo(() => searching() ? indexNavigation(left(), caption, state().language) : []);
   const candidates = createMemo(() => {
-    const term = nav().trim().toLocaleLowerCase(state().language);
-    return left().filter(x => caption(x).toLocaleLowerCase(state().language).includes(term));
+    const text = term(), limit = navLimit();
+    return text ? filterNavigation(navigationIndex(), text, limit) : left().slice(0, limit + 1);
   });
   const focused = createMemo(() => state().rows.find(row => row.id === state().focus));
   const inspected = createMemo(() => focused()?.rights.find(r => r.name === selected()));
