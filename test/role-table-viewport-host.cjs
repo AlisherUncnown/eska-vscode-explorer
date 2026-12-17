@@ -36,7 +36,14 @@ exports.run=async()=>{
  await until(()=>ex.connection.state.kind==="ready","ready workspace");
  const calls=[];
  const original=ex.connection.request.bind(ex.connection);
- ex.connection.request=(...args)=>{if(args[1]?.startsWith("metadata/role"))calls.push([args[1],args[2]]);return original(...args);};
+ let delayNext;
+ ex.connection.request=async(...args)=>{
+  if(args[1]?.startsWith("metadata/role"))calls.push([args[1],args[2]]);
+  if(args[1]==="metadata/roleDirectRelations"&&delayNext){
+   const delay=delayNext;delayNext=undefined;await delay;
+  }
+  return original(...args);
+ };
  const entry=await find(ex,objectId);assert.ok(entry);
  await v.commands.executeCommand("eska.explorer.roleRights",entry);
  const view=[...ex.roleRightsEditor.views.values()][0];
@@ -124,8 +131,39 @@ exports.run=async()=>{
      assert.equal(refreshes().length,count);
    }
  }
+ let loadingReceipt;
+ if(variant==="new"&&process.env.ESKA_ROLE_VIEWPORT_LOADING){
+   const baseline=process.env.ESKA_ROLE_VIEWPORT_LOADING==="baseline";
+   await v.commands.executeCommand("eska.explorer.roleRights",entry);
+   await until(()=>!view.busy&&view.mode==="object"&&view.anchor===objectId,"return to object perspective");
+   const total=view.total;
+   let release;
+   delayNext=new Promise(resolve=>{release=resolve;});
+   try{
+     await click(".refresh-icon");
+     const label=isRu?"Ищу связанные роли…":"Finding related roles…";
+     const get=()=>ui.evaluate(`(() => {
+       const el=document.querySelector(".relation-loading"), t=document.querySelector(".table-scroll"), s=el?.querySelector(".eska-progress-surface"), body=t.querySelector("tbody");
+       return {text:el?.textContent?.trim(),role:el?.getAttribute("role"),busy:t.getAttribute("aria-busy"),hidden:body.hidden,
+        spin:s&&getComputedStyle(s,"::before").animationName,empty:document.querySelector(".matrix").innerText.includes(${JSON.stringify(isRu?"Нет записей":"No entries")})};
+     })()`);
+     await until(async()=>view.busy&&(baseline||((await get()).text===label)),"visible pending relation query");
+     const pending=await get();
+     if(!baseline){
+       assert.equal(pending.text,label);assert.equal(pending.role,"status");
+       assert.equal(pending.busy,"true");assert.equal(pending.hidden,true);
+       assert.equal(pending.empty,false);assert.equal(pending.spin,"eska-progress-travel");
+     }else{
+       assert.equal(pending.text,undefined);
+     }
+     await shot(baseline?"loading-before-ru":"loading-after-ru");
+     loadingReceipt={baseline,pending};
+   }finally{release();}
+   await until(async()=>!view.busy&&view.total===total&&await ui.evaluate("document.querySelector('.relation-loading')===null"),"loading clears and rows return");
+   assert.equal(view.relationStatus,"");
+ }
  assert.ok(calls.every(([method])=>method==="metadata/roleDirectRelations"||method==="metadata/roleRights"));
  assert.deepEqual(await snapshot(f.source),before);
- await fs.writeFile(p.join(f.root,"host-result.json"),JSON.stringify({passed:true,editor:v.version,variant,locale,firstState,relationReads:refreshes().length,byteExact:true}));
+ await fs.writeFile(p.join(f.root,"host-result.json"),JSON.stringify({passed:true,editor:v.version,variant,locale,firstState,relationReads:refreshes().length,byteExact:true,loadingReceipt}));
  work.close(); ui.close();
 };

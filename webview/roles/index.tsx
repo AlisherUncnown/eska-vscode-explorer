@@ -14,7 +14,7 @@ type Right = Change & { declared?: boolean; editable: boolean; restricted: boole
 type Row = Identity & { writable: boolean; rights: Right[] };
 type State = { language: "ru-RU" | "en-US"; revision: number; mode: "role" | "object"; anchor: string; focus: string;
   rows: Row[]; unavailable: string[]; busy: boolean; query: string; offset: number; total: number; pageSize: number; notice: string;
-  related?: boolean; relationsAvailable?: boolean; relationStatus?: "partial" | "stale" | "failed" | "";
+  related?: boolean; relationsAvailable?: boolean; relationStatus?: "loading" | "partial" | "stale" | "failed" | "";
   restrictions?: RestrictionsState | null; restrictionsAvailable?: boolean; configurationAvailable?: boolean; configurationMode?: boolean; needsRefresh: boolean; draft: Change[]; review: null | { paths: string[]; changes: Change[] } };
 const interactive = new Set<string>(["View", "InteractiveInsert", "Edit", "InteractiveDelete", ...additionalPermissions.map(([name]) => name).filter(name => name.startsWith("Interactive"))]);
 const api = acquireVsCodeApi();
@@ -183,15 +183,19 @@ function App() {
             <option value="interactive">{t("Интерактивные", "Interactive")}</option>
           </select>
         </div>
-        <Show when={state().relationStatus}><p class="relation-status" role="status">{state().relationStatus === "partial"
+        <Show when={state().relationStatus === "loading"}><p class="relation-status relation-loading" role="status">
+          <span class="eska-progress-surface" aria-busy="true" aria-hidden="true"/>
+          {mode() === "object" ? t("Ищу связанные роли…", "Finding related roles…") : t("Ищу связанные объекты…", "Finding related objects…")}
+        </p></Show>
+        <Show when={state().relationStatus && state().relationStatus !== "loading"}><p class="relation-status" role="status">{state().relationStatus === "partial"
           ? t("Часть связей не прочитана. Сними фильтр, чтобы увидеть все пары.", "Some links could not be read. Clear the filter to see all pairs.")
           : state().relationStatus === "stale" ? t("Данные связей могли измениться. Обнови список.", "Link data may have changed. Refresh the list.")
           : t("Не удалось прочитать связи. Сними фильтр, чтобы увидеть все пары.", "Could not read links. Clear the filter to see all pairs.")}</p></Show>
-        <div ref={setTable} class="table-scroll" tabindex="0" aria-label={t("Матрица прав", "Permission matrix")}>
+        <div ref={setTable} class="table-scroll" tabindex="0" aria-busy={aria(state().busy)} aria-label={t("Матрица прав", "Permission matrix")}>
           <table>
             <thead><tr><th scope="col">{mode() === "object" ? t("Роль", "Role") : t("Объект", "Object")}</th>
               <For each={columns()}>{name => <th scope="col">{label(name)}</th>}</For></tr></thead>
-            <tbody><For each={state().rows}>{row =>
+            <tbody hidden={state().relationStatus === "loading"}><For each={state().rows}>{row =>
               <tr data-permission-row={row.id} class={row.id === state().focus ? "focused" : ""}>
                 <th scope="row"><button title={caption(row)} disabled={waiting()} onClick={() => { setSelected(""); send("focus", { id: row.id }); }}>{caption(row)}</button></th>
                 <For each={columns()}>{name => {
@@ -237,7 +241,7 @@ function App() {
             }</For></div>
           }</Show>
         </Show>
-        <Show when={state().busy}><p class="muted" role="status">{t("Загружаю права…", "Loading permissions…")}</p></Show>
+        <Show when={state().busy && state().relationStatus !== "loading"}><p class="muted" role="status">{t("Загружаю права…", "Loading permissions…")}</p></Show>
         <Show when={!state().busy && !state().rows.length && !state().relationStatus}><p class="muted">{t("Нет записей для текущего выбора.", "No entries for the current selection.")}</p></Show>
         <Show when={state().unavailable.length}><p class="muted">{t("Не прочитаны: ", "Not read: ")}{state().unavailable.join(", ")}</p></Show>
         <Show when={state().total > state().pageSize}>

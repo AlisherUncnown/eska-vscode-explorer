@@ -343,6 +343,28 @@ test("linked filter defaults on in both perspectives, selects from the entire di
   }
 });
 
+test("linked lookup reports progress before the response, and discards an outdated response", async () => {
+  for (const refreshDuringLookup of [false, true]) {
+    let finish, started;
+    const began = new Promise(resolve => { started = resolve; });
+    const f = setup("apply", false, 40, undefined, () => {
+      started();
+      return new Promise(resolve => { finish = resolve; });
+    });
+    const opening = f.run();
+    await began;
+    assert.equal(f.last().relationStatus, "loading");
+    assert.equal(f.last().busy, true);
+    assert.deepEqual(f.last().rows, []);
+    if (refreshDuringLookup) f.change();
+    finish({ complete: true, matches: [{ id: roleId, name: "Бухгалтер" }], incomplete: [] });
+    await opening;
+    assert.equal(f.last().busy, false);
+    assert.equal(f.last().relationStatus, refreshDuringLookup ? "stale" : "");
+    assert.deepEqual(f.last().rows.map(row => row.id), refreshDuringLookup ? [] : [roleId]);
+  }
+});
+
 test("incomplete or failed relation results do not silently become All; All and old backends remain available", async () => {
   for (const [result, status] of [
     [() => ({ complete:false, matches:[], incomplete:[{id:roleId,name:"Роль",reason:"rightsInvalid"}] }),"partial"],

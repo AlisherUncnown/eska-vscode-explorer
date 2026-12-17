@@ -60,7 +60,7 @@ type Row = Identity & { pair: Pair; snapshot: string; paths: WirePath[]; writabl
 type Change = { name: string; enabled: boolean };
 type Plan = { row: Row; changes: Change[]; outputSnapshot: string; paths: WirePath[] };
 type Relation = { revision: string; ids: Set<string>; complete: boolean };
-type RelationStatus = "partial" | "stale" | "failed" | "";
+type RelationStatus = "loading" | "partial" | "stale" | "failed" | "";
 type View = {
   panel: vscode.WebviewPanel; tree: MetadataTree; project: TreeEntry["project"]; language: Language; current: () => boolean;
   mode: Mode; anchor: string; anchorKind?: string | undefined; focus: string; revision: number;
@@ -121,7 +121,7 @@ export class RoleRightsEditor {
     panel.webview.onDidReceiveMessage(message => { void this.receive(newView, message).catch(() => undefined); });
     const nonce = randomBytes(18).toString("base64");
     const uri = (name: string) => panel.webview.asWebviewUri(this.api.Uri.joinPath(assets, name));
-    panel.webview.html = `<!DOCTYPE html><html lang="${language}"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}'; style-src ${panel.webview.cspSource}"><link rel="stylesheet" href="${uri("role-rights.css")}"><link rel="stylesheet" href="${panel.webview.asWebviewUri(this.api.Uri.joinPath(shared, "toolbar-icons.css"))}"></head><body><main id="root"></main><script nonce="${nonce}" src="${uri("role-rights.js")}"></script></body></html>`;
+    panel.webview.html = `<!DOCTYPE html><html lang="${language}"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}'; style-src ${panel.webview.cspSource}"><link rel="stylesheet" href="${uri("role-rights.css")}"><link rel="stylesheet" href="${uri("progress.css")}"><link rel="stylesheet" href="${panel.webview.asWebviewUri(this.api.Uri.joinPath(shared, "toolbar-icons.css"))}"></head><body><main id="root"></main><script nonce="${nonce}" src="${uri("role-rights.js")}"></script></body></html>`;
     await this.action(newView, () => this.refresh(newView), false);
   }
 
@@ -180,10 +180,17 @@ export class RoleRightsEditor {
   private async relatedChoices(v: View, available: Identity[]): Promise<Identity[]> {
     try {
       if (!v.relation || v.relation.revision !== this.relationRevision(v)) {
+        const revision = this.relationRevision(v);
+        v.relationStatus = "loading";
+        await this.publish(v);
         const result = await this.request(v, "metadata/roleDirectRelations", expected(v.mode, v.anchor));
+        if (revision !== this.relationRevision(v)) {
+          v.relationStatus = "stale";
+          return [];
+        }
         const matched = identities(result.matches), incomplete = identities(result.incomplete);
         if (typeof result.complete !== "boolean") throw new ExplorerError("protocolInvalid");
-        v.relation = { revision: this.relationRevision(v), ids: new Set(matched.map(item => item.id)),
+        v.relation = { revision, ids: new Set(matched.map(item => item.id)),
           complete: result.complete && !incomplete.length };
       }
       v.relationStatus = v.relation.complete ? "" : "partial";
