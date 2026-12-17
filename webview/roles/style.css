@@ -65,6 +65,9 @@ tr.focused { background: var(--vscode-list-inactiveSelectionBackground); }
 .permission.changed .permission-mark { background: var(--vscode-editor-selectionBackground); border-color: var(--accent); }
 .missing { color: var(--muted); }
 .rls { font-size: 9px; margin-left: 4px; color: var(--vscode-textLink-foreground); }
+/* Center the mark itself; reserve room for the badge without shifting it. */
+.table-scroll .permission:has(.rls) { position: relative; min-width: 62px; }
+.table-scroll .rls { position: absolute; left: calc(50% + 10px); margin-left: 0; }
 .pagination,.matrix p { margin-top: 8px; }
 .pair-name { margin-top: 6px; }
 dl { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px; }
