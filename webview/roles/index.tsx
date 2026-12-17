@@ -36,6 +36,7 @@ const label = (name: string) => {
   return ordinaryRoleRightLabel(name, state().language);
 };
 const caption = ({ id, name, kind }: Identity) => {
+  if (kind === "ChartOfCharacteristicTypes") return t("План видов характеристик.", "Chart of characteristic types.") + name;
   if (kind === "ExchangePlan") return t("План обмена.", "Exchange plan.") + name;
   if (kind === "DocumentJournal") return t("Журнал документов.", "Document journal.") + name;
   if (kind === "ChartOfAccounts") return t("План счетов.", "Chart of accounts.") + name;
