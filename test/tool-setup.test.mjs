@@ -13,11 +13,11 @@ const releases = require("../out/tooling/releases.js"), installation = require("
 const bundle = require("../out/tooling/bundle.js");
 const globalInstallation = require("../out/installation.js"), inspection = require("../out/tooling/inspect.js");
 const updateTask = { async runUpdateTask() { assert.fail("unexpected bundle task"); } };
-const originalManagedVersion = installation.managedVersion, originalLatestToolRelease = releases.latestToolRelease;
-const ui = { approved: false, cancelled: false, messages: [], settings: {}, bars: [], picks: [], choices: [], commands: [] };
+const originalManagedVersion = installation.managedVersion, originalLatestToolRelease = releases.latestToolRelease, originalManagedAnalyzer = installation.managedAnalyzer;
+const ui = { approved: false, cancelled: false, messages: [], settings: {}, userSettings: {}, bars: [], picks: [], choices: [], commands: [] };
 const vscode = {
   env: { language: "en-US", remoteName: undefined },
-  workspace: { isTrusted: true, getConfiguration() { return { get(key, fallback) { return ui.settings[key] ?? fallback; } }; } },
+  workspace: { isTrusted: true, getConfiguration() { return { get(key, fallback) { return ui.settings[key] ?? ui.userSettings[key] ?? fallback; }, inspect(key) { return { globalValue: ui.userSettings[key], workspaceValue: ui.settings[key] }; } }; } },
   StatusBarAlignment: { Right: 1 }, ProgressLocation: { Notification: 1 },
   commands: { async executeCommand(command) { ui.commands.push(command); } },
   window: {
@@ -53,7 +53,7 @@ async function fixture(t) {
   const home = await mkdtemp(join(process.env.ESKA_TEST_ROOT ?? resolve("../eska-playground"), "explorer-tool-ui-"));
   deferCleanup(t, () => rm(home, { recursive: true, force: true }));
   replace(t, os, "homedir", () => home);
-  ui.approved = false; ui.cancelled = false; ui.messages = []; ui.settings = {}; ui.bars = []; ui.picks = []; ui.choices = []; ui.commands = [];
+  ui.approved = false; ui.cancelled = false; ui.messages = []; ui.settings = {}; ui.userSettings = {}; ui.bars = []; ui.picks = []; ui.choices = []; ui.commands = [];
   const timestamps = new Map(), requests = [], actions = [], terminalPaths = [];
   const setup = new ToolingSetup({ extensionPath: resolve("."), environmentVariableCollection: { prepend(...args) { terminalPaths.push(args); } }, globalState: {
     get(key, fallback) { return timestamps.get(key) ?? fallback; }, async update(key, value) { timestamps.set(key, value); },
@@ -61,6 +61,10 @@ async function fixture(t) {
   async (path, action) => { actions.push(["pause", path]); try { return await action(); } finally { actions.push(["resume", path]); } });
   deferCleanup(t, () => setup.shutdown());
   replace(t, installation, "managedVersion", async (_root, kind) => kind === "project" ? "0.14.3" : kind === "vcs" ? undefined : "0.4.0");
+  replace(t, installation, "managedAnalyzer", async (root) => {
+    const version = await installation.managedVersion(root, "analyzer");
+    return version ? { version, channel: "stable", tag: `v${version}`, sha256: "a".repeat(64), size: 1 } : undefined;
+  });
   replace(t, releases, "latestToolRelease", async kind => { requests.push(kind); return { kind, version: kind === "project" ? "0.14.3" : "0.4.0", target: releases.hostTarget() }; });
   return { setup, timestamps, requests, actions, terminalPaths };
 }
@@ -479,4 +483,81 @@ test("a current project repairs an older receipt-owned VCS from the same release
   ui.approved = true;
   await setup.check("project");
   assert.deepEqual(actions, [["pause", vcs], ["stop", "project"], ["published"], ["resume", vcs], ["restart", "project"]]);
+});
+
+
+test("the managed Analyzer channel is host-scoped, uses its own daily slot, and asks before switching back", async t => {
+  const { setup, timestamps, actions } = await fixture(t);
+  const target = "x86_64-unknown-linux-gnu", hash = "b".repeat(64), tag = "nightly-" + "c".repeat(40);
+  const requests = [], writes = [];
+  const custom = join(setup.root, "..", "custom-analyzer");
+  await writeFile(custom, "explicit executable");
+  ui.settings.analyzerExecutable = custom;
+  setup.states.analyzer.info = { kind: "analyzer", path: custom, version: "0.3.8" };
+  let installed = { channel: "stable", tag: "v0.4.10", version: "0.4.10", sha256: hash, size: 7 };
+  replace(t, installation, "managedAnalyzer", async () => installed);
+  replace(t, installation, "managedVersion", async (_root, kind) => kind === "vcs" ? undefined : "0.4.9");
+  replace(t, releases, "latestToolRelease", async (kind, _host, _signal, channel) => {
+    if (kind !== "analyzer") return { kind, target, version: "0.4.9" };
+    requests.push(channel);
+    return { kind, target, version: channel === "nightly" ? tag : "0.4.9",
+      ...(channel === "nightly" ? { analyzerChannel: "nightly" } : {}),
+      asset: { name: "fixture", sha256: hash, size: 7 } };
+  });
+  replace(t, releases, "downloadAsset", async () => Buffer.from("fixture"));
+  replace(t, installation, "installAnalyzer", async (root, _bytes, release, _notices, _signal, consent) => {
+    assert.equal(consent, installed, "switch uses the reviewed previous receipt");
+    const channel = release.analyzerChannel ?? "stable";
+    installed = { ...installed, channel, tag: channel === "nightly" ? release.version : `v${release.version}`, version: "0.4.9" };
+    writes.push(channel);
+    return { kind: "analyzer", path: installation.managedPath(root, "analyzer", target), version: installed.version };
+  });
+  ui.settings.analyzerReleaseChannel = "nightly"; // checked-in workspace value is not authorization
+  await setup.background("analyzer");
+  assert.deepEqual(requests, ["stable"]);
+  ui.userSettings.analyzerReleaseChannel = "nightly";
+  await setup.background("analyzer");
+  assert.deepEqual(requests, ["stable", "nightly"]);
+  assert.equal(timestamps.size, 2);
+  assert.match(ui.messages.at(-1), /Switch managed BSL Analyzer/);
+  assert.deepEqual(writes, [], "dismissed switch leaves current receipt");
+
+  ui.approved = true;
+  await setup.check("analyzer");
+  assert.deepEqual(writes, ["nightly"]);
+  await setup.check("analyzer");
+  assert.deepEqual(writes, ["nightly"], "same Nightly tag is current even with a normal executable version");
+  ui.userSettings.analyzerReleaseChannel = "stable";
+  ui.approved = false;
+  await setup.updateAll();
+  assert.deepEqual(writes, ["nightly"]);
+  assert.match(ui.messages.at(-1), /Switch managed BSL Analyzer/);
+  ui.approved = true;
+  await setup.updateAll();
+  assert.deepEqual(writes, ["nightly", "stable"]);
+  assert.equal(await readFile(custom, "utf8"), "explicit executable");
+  assert.equal(setup.states.analyzer.info.path, custom);
+  assert.ok(actions.every(([, kind]) => kind !== "analyzer"), "a custom analyzer is neither stopped nor restarted");
+});
+
+test("initial Analyzer installation follows the user-selected Nightly channel", async t => {
+  const { setup } = await fixture(t);
+  ui.userSettings.analyzerReleaseChannel = "nightly";
+  ui.approved = true;
+  replace(t, inspection, "findTool", async () => undefined);
+  const target = "x86_64-unknown-linux-gnu";
+  const tag = "nightly-" + "d".repeat(40);
+  replace(t, releases, "latestToolRelease", async (kind, _host, _signal, channel) => {
+    assert.equal(kind, "analyzer"); assert.equal(channel, "nightly");
+    return { kind, version: tag, analyzerChannel: "nightly", target, asset: { name: "fixture" } };
+  });
+  replace(t, releases, "downloadAsset", async () => Buffer.from("fixture"));
+  replace(t, installation, "installAnalyzer", async (root, _bytes, release) => {
+    assert.equal(release.version, tag);
+    return { kind: "analyzer", path: installation.managedPath(root, "analyzer", target), version: "0.4.10" };
+  });
+  assert.equal((await setup.ensureAnalyzer()).version, "0.4.10");
+  assert.ok(ui.messages.some(text => text.includes(tag)));
+  ui.settings.analyzerExecutable = join(setup.root, "custom-analyzer");
+  await assert.rejects(() => setup.ensureAnalyzer(), { code: "executableMissing" });
 });

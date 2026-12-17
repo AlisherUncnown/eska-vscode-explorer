@@ -212,3 +212,17 @@ The clock describes waiting; it does not estimate database progress. The last
 sessions appear in the status bar without adding a cancellation action.
 
 Observed database-file changes show their own age and do not reset native-message silence or imply a completed restructuring step.
+
+
+### BSL Analyzer release channel
+
+The managed analyzer uses the latest **Stable** release by default. To choose
+official Nightly builds, set `eska.explorer.analyzerReleaseChannel` to
+`nightly` in User Settings for the local or remote extension host. Workspace
+settings cannot choose the channel. Run **Check for BSL Analyzer Updates** (or
+the all-components update) to apply the choice. Switching either way requires
+confirmation, including back to Stable when that binary reports an older
+version. Nightly builds are tracked by release tag even if their executable
+reports the same version. Both channels require a matching platform asset,
+exact size, and a published SHA-256 digest; no other channel is substituted.
+An explicit `analyzerExecutable` is never overwritten.
