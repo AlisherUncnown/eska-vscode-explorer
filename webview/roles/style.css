@@ -65,6 +65,9 @@ tr.focused { background: var(--vscode-list-inactiveSelectionBackground); }
 .permission.changed .permission-mark { background: var(--vscode-editor-selectionBackground); border-color: var(--accent); }
 .missing { color: var(--muted); }
 .rls { font-size: 9px; margin-left: 4px; color: var(--vscode-textLink-foreground); }
+/* Center the mark itself; reserve room for the badge without shifting it. */
+.table-scroll .permission:has(.rls) { position: relative; min-width: 62px; }
+.table-scroll .rls { position: absolute; left: calc(50% + 10px); margin-left: 0; }
 .pagination,.matrix p { margin-top: 8px; }
 .pair-name { margin-top: 6px; }
 dl { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px; }
@@ -89,4 +92,17 @@ dd { margin: 0; }
   .workspace { display: block; }
   .navigator { border-right: 0; border-bottom: 1px solid var(--line); }
   .nav-list { max-height: 130px; }
+}
+
+.scope-button[aria-pressed=true] { border-color: var(--accent); }
+.configuration-rights .matrix, .configuration-rights .inspector { grid-column: 2 / -1; }
+.configuration-rights .navigator { grid-row: span 2; }
+.configuration-rights .inspector { border: 0; border-top: 1px solid var(--line); }
+.config-group { margin: 8px 0; }
+.config-right { display: flex; justify-content: start; gap: 8px; width: 100%; text-align: start; white-space: normal; overflow-wrap: anywhere; }
+.config-right .permission-mark { flex: 0 0 14px; }
+.config-right small { margin-inline-start: auto; color: var(--muted); }
+
+@media (min-width: 1100px) {
+  .config-groups { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 0 16px; }
 }

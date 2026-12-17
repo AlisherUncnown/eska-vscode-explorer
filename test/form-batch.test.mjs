@@ -25,6 +25,11 @@ async function archive(root,entries) {
 const runtime={
   'out/extension.js':'extension bytes',
   'resources/properties/view.js':'property bytes',
+  'out/properties-context-menu.js':'property context menu bytes',
+  'out/properties-editing.js':'property editing bytes',
+  'out/properties-view.css':'property stylesheet bytes',
+  'out/query-designer.css':'query stylesheet bytes',
+  'out/project-settings.css':'settings stylesheet bytes',
   'out/form-preview.js':'form bytes',
   'out/form-preview.css':'form CSS',
   'out/form-fonts/font-raster-test.wasm':'WASM bytes',
@@ -100,6 +105,15 @@ test('stale WASM and CSS fail even while extension and property JS are unchanged
     await assert.rejects(verifyRuntime(vsix,{...paths,forms:true}),error=>error.code==='runtime_asset_mismatch'&&error.category==='harness'&&error.context.kind===kind&&error.context.path===path);
     await writeFile(join(paths[kind],path),runtime[path]);
   }
+});
+test('query stylesheet must be present and byte-identical even without form fixtures', async t => {
+  const root = await fixture(t), paths = await trees(root), input = entries();
+  const vsix = await archive(root, input);
+  await writeFile(join(paths.installed, 'out/query-designer.css'), 'stale');
+  await assert.rejects(verifyRuntime(vsix, paths), error => error.code === 'runtime_asset_mismatch' &&
+    error.context.kind === 'installed' && error.context.path === 'out/query-designer.css');
+  delete input['extension/out/query-designer.css'];
+  await assert.rejects(verifyRuntime(await archive(root, input), paths), { code: 'vsix_runtime_missing' });
 });
 test('missing form raster resources cannot pass installed form acceptance',async t=>{
   const root=await fixture(t),paths=await trees(root),input=entries();delete input['extension/out/form-fonts/font-raster-test.wasm'];

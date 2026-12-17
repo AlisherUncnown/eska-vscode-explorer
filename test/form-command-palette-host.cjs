@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const { openPropertyXml } = require('./form-xml-context-host.cjs');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const vscode = require('vscode');
@@ -38,7 +39,7 @@ async function checkDirtySource(ui, view, document, source) {
       details.open, details.querySelector('dl').textContent.includes('Orders'),
       ${maxWidth}.querySelector('td').textContent];
   })()`), ['AdditionSource', true, true, true, '15']);
-  await ui.evaluate(`${reference}.dispatchEvent(new KeyboardEvent('keydown',{key:'F12',bubbles:true}))`);
+  await openPropertyXml(ui, `${reference}`);
   await until(() => {
     const editor = vscode.window.activeTextEditor;
     if (editor?.document !== document) return false;

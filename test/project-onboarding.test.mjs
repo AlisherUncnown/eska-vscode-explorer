@@ -20,11 +20,11 @@ test('onboarding argv preserve paths and delegate artifact detection to the back
   for (const value of ['..','../other','a/b','a\\b','.', '', 'a\0b','CON','NUL.txt','trailing.']) assert.equal(validProjectDirectory(value),false,value);
   assert.equal(validProjectDirectory('Проект #1'),true);
 });
-function setup(action, { language = 'en', existing = false, code = 0, trusted = true, cancel = false, wrapper = true, inventory = {schema_version:1,kind:'installed-platforms',platforms:[]}, platform = 'later', inventoryFailure = false, buildAvailable = true } = {}) {
+function setup(action, { language = 'en', existing = false, code = 0, trusted = true, cancel = false, wrapper = true, inventory = {schema_version:1,kind:'installed-platforms',platforms:[]}, platform = 'later', inventoryFailure = false, buildAvailable = true, workflow } = {}) {
   let command, picker = 0; const calls = [], opens = [], errors = [], warnings = [], picks = [], inputs = [], inventoryCalls = [];
   const vscode = { env:{language}, workspace:{isTrusted:trusted,getConfiguration:()=>({get:key=>key==='buildExecutable'?'/custom/eska-build':'/tools/eska-project'})}, Uri:{file:fsPath=>({scheme:'file',fsPath})},ProgressLocation:{Notification:1},
     commands:{registerCommand:(id,callback)=>{command=callback;return{dispose(){}}},executeCommand:async(...args)=>opens.push(args)},
-    window:{showQuickPick:async (items,options)=>{picks.push({items,options});if(picker++===0)return items.find(item=>item.action===action);if(items.some(item=>'version' in item))return platform==='cancel'?undefined:items.find(item=>item.version===(platform==='later'?'':platform));return items[0]}, showOpenDialog:async options=>[{scheme:'file',fsPath:options.canSelectFiles?'/demo/source.cf':'/demo'}],
+    window:{showQuickPick:async (items,options)=>{picks.push({items,options});if(picker++===0)return items.find(item=>item.action===action);if(items.some(item=>'version' in item))return platform==='cancel'?undefined:items.find(item=>item.version===(platform==='later'?'':platform));return items.some(item=>item.value==='custom') && workflow ? items.find(item=>item.value===workflow) : items[0]}, showOpenDialog:async options=>[{scheme:'file',fsPath:options.canSelectFiles?'/demo/source.cf':'/demo'}],
       showInputBox:async options=>{inputs.push(options);return options.title.includes('Git')?'https://example.test/repo':'Проект #1'}, showWarningMessage:async(...args)=>{warnings.push(args);return cancel?undefined:args[2]},showErrorMessage:value=>errors.push(value),showInformationMessage(){},
       withProgress:async(_options,task)=>task({report() {}}, {onCancellationRequested:()=>({dispose(){}})})}};
   const api = load({'vscode':vscode,'node:fs/promises':{realpath:async value=>value,lstat:async path=>{if(existing)return{};const error=new Error(path);error.code='ENOENT';throw error}},'./tooling/inspect.js':{findTool:async(configured,name)=>name==='eska'&&!wrapper||name==='eska-build'&&!buildAvailable?undefined:name==='eska-build'?configured:`/tools/${name}`},'./runtime-tools.js':{runtimeJson:async(binary,args)=>{inventoryCalls.push([binary,args]);if(inventoryFailure)throw new Error('inventory failed');return inventory},runtimeOutput:async(binary,args,options)=>{assert.equal(options.timeout,0);assert.equal(typeof options.onProgress,"function");calls.push([binary,args]);return{code,stdout:'not a path',stderr:''}}}});
@@ -94,4 +94,13 @@ test('a single host platform uses the configured inventory executable and preser
 
 test('component fallback passes selected version without wrapper-only runner flags',async()=>{
   for(const action of ['new','init']){const state=setup(action,{wrapper:false,inventory:platforms,platform:'8.3.28.1000'});await state.run();assert.equal(state.errors.length,0);const args=Array.from(state.calls[0][1]);assert.deepEqual(args.slice(args.indexOf('--platform-version')),['--platform-version','8.3.28.1000']);}
+});
+test('the confirmation uses the localized workflow label but passes the stable workflow ID', async () => {
+  for (const [language, label] of [['en', 'Custom'], ['ru', 'Свой процесс']]) {
+    const state = setup('new', { language, workflow: 'custom' });
+    await state.run();
+    assert.equal(state.warnings[0][1].detail.split('\n')[1], label);
+    const args = state.calls[0][1];
+    assert.equal(args[args.indexOf('--workflow') + 1], 'custom');
+  }
 });

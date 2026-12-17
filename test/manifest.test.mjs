@@ -43,9 +43,21 @@ test("all manifest localization references resolve in both languages", async () 
   const en = await json("package.nls.json");
   const ru = await json("package.nls.ru.json");
   assert.deepEqual(Object.keys(en).sort(), Object.keys(ru).sort());
-  for (const [, key] of JSON.stringify(manifest).matchAll(/%([a-zA-Z]+)%/g)) {
+  for (const [, key] of JSON.stringify(manifest).matchAll(/%([\w.-]+)%/g)) {
     assert.ok(en[key]);
     assert.ok(ru[key]);
+  }
+  const view = manifest.contributes.views.explorer.find(view => view.id === "eska.explorer.projects");
+  assert.equal(view.name, "%metadataView%");
+  assert.equal(view.contextualTitle, view.name);
+  assert.equal(manifest.contributes.configuration.title, view.name);
+  assert.equal(en.metadataView, "ESKA: 1C Explorer");
+  assert.equal(ru.metadataView, "ESKA: Обозреватель 1С");
+  const commands = new Map(manifest.contributes.commands.map(command => [command.command, command.title]));
+  for (const items of Object.values(manifest.contributes.menus)) {
+    for (const item of items) {
+      if (item.command?.startsWith("eska.explorer.")) assert.match(commands.get(item.command), /^%[\w.-]+%$/);
+    }
   }
 });
 

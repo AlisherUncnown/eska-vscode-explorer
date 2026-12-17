@@ -4,6 +4,7 @@ import { TextTemplateEditor, isExternalTemplateOwner } from "./text-template-imp
 import { PictureImportEditor, pictureImportTarget } from "./picture-import.js";
 import { WsImportEditor } from "./ws-import.js";
 import { XdtoEditor } from "./xdto-editor.js";
+import { StyleColorOverrideEditor, styleColorOverrideTarget } from "./style-color-override.js";
 import { verifyCommittedSource } from "./metadata-object-review.js";
 import { MetadataObjects, type CommittedObject } from "./metadata-objects.js";
 import type { ObjectOperation } from "./metadata-object-protocol.js";
@@ -47,7 +48,7 @@ import { QueryTabs } from "./query/tabs.js";
 import { SourceAccess } from "./source-access.js";
 import { isXmlQueryOwner } from "./query/owner.js";
 import { queryBranches, queryLabel, queryLeaf, type QueryEntry } from "./query/tree.js";
-import { WorkspaceFiles, fileName, type WorkspaceEntry } from "./workspace-files.js";
+import { WorkspaceFiles, fileName, isWorkspaceXmlFile, type WorkspaceEntry } from "./workspace-files.js";
 import { ProjectWatcher, watchManifests, watchDirectory } from "./watch.js";
 import { basename, dirname, relative } from "node:path";
 import { projectEnabled, parseWorkspace, isRecord } from "./protocol.js";
@@ -136,6 +137,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
   private readonly spreadsheetCellEditor = new SpreadsheetCellEditor(vscode, configuredReadOnlyResource);
   private readonly pictureImportEditor = new PictureImportEditor(vscode, configuredReadOnlyResource);
   private readonly wsImportEditor = new WsImportEditor(vscode, configuredReadOnlyResource);
+  private readonly styleColorEditor: StyleColorOverrideEditor;
   private readonly xdtoEditor = new XdtoEditor(vscode, configuredReadOnlyResource);
   private readonly metadataObjects = new MetadataObjects(vscode, configuredReadOnlyResource);
   private readonly queries: QueryTabs;
@@ -157,6 +159,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
   private supportContextsPending: Promise<void> = Promise.resolve();
 
   constructor(private readonly context: vscode.ExtensionContext) {
+    this.styleColorEditor = new StyleColorOverrideEditor(vscode, configuredReadOnlyResource, context.extensionUri);
     this.roleRightsEditor = new RoleRightsEditor(vscode, configuredReadOnlyResource, context.extensionUri);
     this.git.configureScm(context, (key, ...values) => this.text(key, ...values), text => this.output.warn(text));
     this.scm = new MetadataChanges(context, this.git, () => this.treeLanguage, async () => {
@@ -183,7 +186,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
     this.sorting = new ProjectSorting(context.workspaceState);
     this.propertiesTabs = new PropertyTabs(context, () => this.treeLanguage, () => this.tree,
       (entry, choice) => this.open(entry, "xml", choice));
-    this.disposables.push(this.propertiesTabs, this.metadataCreation, this.metadataObjects, this.xdtoEditor, this.wsImportEditor, this.pictureImportEditor, this.textTemplateEditor, this.spreadsheetCellEditor);
+    this.disposables.push(this.propertiesTabs, this.metadataCreation, this.metadataObjects, this.xdtoEditor, this.styleColorEditor, this.wsImportEditor, this.pictureImportEditor, this.textTemplateEditor, this.spreadsheetCellEditor);
     this.connection = new Connection(String(context.extension.packageJSON.version),
       (state) => this.update(state), (text, level) => this.output[level ?? "info"](text));
     this.disposables.push(this.connection.onSourceChange(() => this.protectedSources.refresh()));
@@ -315,13 +318,24 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
       withProjectTreeProgress(vscode.window, () => this.refresh(entry))));
     this.disposables.push(vscode.commands.registerCommand("eska.explorer.openSource", (entry: TreeEntry) => this.open(entry)));
     this.disposables.push(vscode.commands.registerCommand("eska.explorer.openInNewTab", (entry: Element) => this.openInNewTab(entry)));
-    this.disposables.push(vscode.commands.registerCommand("eska.explorer.openXml", (entry: TreeEntry) => this.open(entry, "xml")));
+    this.disposables.push(vscode.commands.registerCommand("eska.explorer.openXml", (entry?: TreeEntry | WorkspaceEntry) => {
+      if (!entry) return;
+      if ("fileKind" in entry) { if (isWorkspaceXmlFile(entry)) return this.openFile(entry, undefined, true); }
+      else return this.open(entry, "xml");
+    }));
     this.disposables.push(vscode.commands.registerCommand("eska.explorer.createMetadata", (entry?: Element) => this.createMetadata(entry)));
     this.disposables.push(vscode.commands.registerCommand("eska.explorer.editXdto", (selected?: Element) => {
       const tree = this.tree, state = this.connection.state, entry = selected ?? this.view.selection[0];
       if (!tree || state.kind !== "ready" || !state.xdtoEditing || !entry || !("node" in entry)
         || entry.project.info.type !== "configuration" || !tree.projects.includes(entry.project)) return;
       return this.xdtoEditor.run(tree, entry, () => this.tree === tree && !this.disposed, this.treeLanguage);
+    }));
+    this.disposables.push(vscode.commands.registerCommand("eska.explorer.editStyleColorOverride", (selected?: Element) => {
+      const tree = this.tree, state = this.connection.state, entry = selected ?? this.view.selection[0];
+      if (!tree || state.kind !== "ready" || !state.styleColorOverrides || !entry || !("node" in entry)
+        || !styleColorOverrideTarget(entry) || !tree.projects.includes(entry.project)) return;
+      this.opening++;
+      return this.styleColorEditor.run(tree, entry, () => this.tree === tree && !this.disposed, this.treeLanguage, state.styleColorOverride === true);
     }));
     this.disposables.push(vscode.commands.registerCommand("eska.explorer.importWsdl", (selected?: Element) => {
       const tree = this.tree, state = this.connection.state, entry = selected ?? this.view.selection[0];
@@ -585,6 +599,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
         this.treeLanguage = this.resolveTreeLanguage();
         this.searchView?.refreshLabels();
         this.propertiesTabs.relabel();
+        this.styleColorEditor.relabel(this.treeLanguage);
         // Labels already contain both translations; reuse nodes and their expansion state.
         this.changed.fire(undefined);
       }
@@ -645,7 +660,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
   /** Resolve the active host locale without changing the workspace's language providers. */
   private text(key: MessageKey, ...values: string[]): string { return message(vscode.env.language, key, ...values); }
 
-  /** Only metadata labels use this override; commands and errors retain the editor's language. */
+  /** Metadata labels and their editor tabs use this override; commands and errors retain the editor's language. */
   private resolveTreeLanguage(): "ru-RU" | "en-US" {
     const language = vscode.workspace.getConfiguration("eska.explorer").get<string>("treeLanguage", "auto");
     return language === "ru-RU" || language === "en-US" ? language
@@ -760,13 +775,14 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
         : this.expanded.get(entry.key)
           ? vscode.TreeItemCollapsibleState.Expanded : vscode.TreeItemCollapsibleState.Collapsed);
       item.id = entry.key;
+      const xml = isWorkspaceXmlFile(entry);
       item.contextValue = entry.fileKind === "group" && entry.kind === "settings" ? "eskaProjectSettings"
-        : entry.fileKind === "entry" && !entry.directory ? "eskaFilesFile" : "eskaFiles";
+        : xml ? "eskaFilesXmlFile" : entry.fileKind === "entry" && !entry.directory ? "eskaFilesFile" : "eskaFiles";
       if (entry.fileKind === "entry") {
         item.resourceUri = vscode.Uri.file(entry.path);
         item.tooltip = entry.path;
         item.iconPath = entry.directory ? vscode.ThemeIcon.Folder : vscode.ThemeIcon.File;
-        if (!entry.directory) item.command = { command: "eska.explorer.openFile", title: this.text("openSource"), arguments: [entry] };
+        if (!entry.directory) item.command = { command: "eska.explorer.openFile", title: this.text(xml ? "workspaceXmlOpen" : "openSource"), arguments: [entry] };
       } else {
         const icons = { settings: "settings-gear", documentation: "book", other: "folder" };
         item.iconPath = new vscode.ThemeIcon(icons[entry.kind]);
@@ -907,6 +923,10 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
     const rightsTarget = this.connection.state.kind === "ready" && this.connection.state.roleRightsEditor
       ? roleRightsTarget(entry, this.connection.state.extensionRoleRights) : undefined;
     if (rightsTarget) item.contextValue += "RoleRights";
+    const styleEditor = this.connection.state.kind === "ready" && this.connection.state.styleColorOverrides && styleColorOverrideTarget(entry);
+    if (styleEditor) {
+      item.contextValue += "StyleColorOverride";
+    }
     item.accessibilityInformation = { label: support ? `${label}. ${this.support.explanation(entry)}` : label };
     item.iconPath = node.state === "error" ? new vscode.ThemeIcon("warning") : this.metadataIcon(entry);
     if (!node.parent) item.description = entry.project.info.scope.kind === "member"
@@ -915,6 +935,10 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
     if (node.id.kind === "standardAttribute") item.command = { command: "eska.explorer.properties", title: this.text("properties"), arguments: [entry] };
     else if (rightsTarget && "roleId" in rightsTarget && vscode.workspace.isTrusted) {
       item.command = { command: "eska.explorer.roleRights", title: this.text("roleRights"), arguments: [entry] };
+    } else if (node.metadataKind === "style" && node.id.kind === "object") {
+      item.command = styleEditor
+        ? { command: "eska.explorer.editStyleColorOverride", title: this.text("properties"), arguments: [entry] }
+        : { command: "eska.explorer.properties", title: this.text("properties"), arguments: [entry] };
     } else if (node.id.kind !== "collection" && !formBranch) item.command = { command: "eska.explorer.openSource", title: this.text("openSource"), arguments: [entry] };
     return item;
   }
@@ -1487,7 +1511,9 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
     const identity = () => JSON.stringify([project.info.projectId, project.info.root.objectId,
       project.info.scope, project.info.rootPath, project.info.sourcePath]);
     const originalIdentity = identity();
-    const receipt = await this.metadataObjects.run(tree, entry, operation, () => this.tree, this.treeLanguage);
+    const connection = this.connection.state;
+    const receipt = await this.metadataObjects.run(tree, entry, operation, () => this.tree, this.treeLanguage,
+      connection.kind === "ready" && connection.documentFormWizard === true);
     if (!receipt || this.disposed) return;
     const current = () => {
       if (this.tree !== tree || this.disposed || !tree.projects.includes(project) || !projectEnabled(project.info)
@@ -1532,7 +1558,10 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
         return target;
       } catch (error) {
         current();
-        if (attempt >= 2 || !(error instanceof ExplorerError) || error.code !== "sourceChanged"
+        // A follow-up file notification can evict a lazy child between reveal and source lookup.
+        // Rehydrate its ancestry only on an observed revision change; never repeat the write.
+        if (attempt >= 2 || !(error instanceof ExplorerError)
+          || !["sourceChanged", "sourceMissing"].includes(error.code)
           || (generation === project.info.generation && eventSequence === project.info.eventSequence)) throw error;
       }
     }
@@ -1572,20 +1601,49 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
     }
   }
 
-  /** Pin only file-backed rows through the same source and support checks as ordinary navigation. */
+  /** Open forms visually and pin file-backed text through ordinary source checks. */
   private async openInNewTab(entry: Element): Promise<void> {
     if (!entry) return;
     if ("fileKind" in entry) { await this.openFile(entry, false); return; }
-    if ("owner" in entry && "target" in entry) { await this.open(entry.owner, entry.target, undefined, false); return; }
+    if ("owner" in entry && "target" in entry) {
+      if (entry.target === "form") await this.openForm(entry.owner);
+      else await this.open(entry.owner, entry.target, undefined, false);
+      return;
+    }
     if ("node" in entry && (entry.node.id.kind === "module" || directModuleRole(entry))) {
       await this.open(entry, "default", undefined, false);
     }
   }
 
+  /** A physical XML row opens its known metadata UI; only the context action opens bytes. */
+  private async openWorkspaceXml(path: string): Promise<void> {
+    const tree = this.tree, opening = ++this.opening;
+    const current = () => tree === this.tree && opening === this.opening && !this.disposed;
+    try {
+      const row = tree && await revealFile(tree, path);
+      if (!current()) return;
+      if (row && ("owner" in row || isForm(row))) { await this.openForm(row); return; }
+      if (row) {
+        const action = this.getTreeItem(row).command;
+        if (action?.command === "eska.explorer.roleRights" || action?.command === "eska.explorer.editStyleColorOverride") {
+          await vscode.commands.executeCommand(action.command, ...(action.arguments ?? []));
+          return;
+        }
+        await this.showProperties(row);
+        return;
+      }
+    } catch (error) {
+      if (!current()) return;
+      if (error instanceof ExplorerError && ["cancelled", "obsolete"].includes(error.code)) return;
+    }
+    if (current()) void vscode.window.showInformationMessage(this.text("workspaceXmlUnavailable"));
+  }
+
   /** File groups use the same protected route as metadata nodes. */
-  private async openFile(entry: WorkspaceEntry, preview?: boolean): Promise<void> {
+  private async openFile(entry: WorkspaceEntry, preview?: boolean, explicitXml = false): Promise<void> {
     if (entry?.fileKind !== "entry" || entry.directory || !this.files?.scopes.some(scope =>
       relativeFile(scope.path, entry.path) !== undefined)) return;
+    if (!explicitXml && isWorkspaceXmlFile(entry)) { await this.openWorkspaceXml(entry.path); return; }
     const uri = await this.support.resolveUri(entry.path);
     if (uri.scheme === "file") {
       if (preview === undefined) await vscode.commands.executeCommand("vscode.open", uri);
@@ -1809,6 +1867,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
     this.metadataCreation.stale();
     this.metadataObjects.stale();
     this.xdtoEditor.stale();
+    this.styleColorEditor.stale();
     this.wsImportEditor.stale();
     this.pictureImportEditor.stale();
     this.textTemplateEditor.stale();

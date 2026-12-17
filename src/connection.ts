@@ -8,15 +8,13 @@ import { formatCapabilities } from "./formatting/protocol.js";
 import { isAbsolute } from "node:path";
 import { diagnostic, errorContext, type DiagnosticLog } from "./diagnostics.js";
 import { BackendProcess, type ProcessOptions } from "./process.js";
-import { API_VERSION, BASE_API_VERSION, QUERY_API_VERSION, RECOVERY_API_VERSION, SESSION_API_VERSION, LEGACY_API_VERSION, ExplorerError, isRecord, parseHandshake, parseWorkspace, type BackendKind, type WorkspaceSession } from "./protocol.js";
+import { API_VERSION, BASE_API_VERSION, QUERY_API_VERSION, RECOVERY_API_VERSION, SESSION_API_VERSION, LEGACY_API_VERSION, ExplorerError, assertHandshake, isRecord, parseWorkspace, type BackendKind, type WorkspaceSession } from "./protocol.js";
 import { queryCapabilities, type QueryCapabilities } from "./query/protocol.js";
 import { recoveryCapabilities, type RecoveryEndpoint } from "./query/recovery-protocol.js";
 import { querySessionCapabilities } from "./query/session-protocol.js";
 import { sourceCapabilities, type SourceEndpoint } from "./source-access.js";
 
-function formLayout(response: unknown): Record<string, string[]> | undefined {
-  if (!isRecord(response) || !isRecord(response.capabilities) || !isRecord(response.capabilities.formAuthoring)) return;
-  const layout = response.capabilities.formAuthoring.layoutParents;
+function formLayout(layout: unknown): Record<string, string[]> | undefined {
   if (!isRecord(layout) || !Object.values(layout).every(value => Array.isArray(value) && value.every(kind => typeof kind === "string"))) return;
   return layout as Record<string, string[]>;
 }
@@ -24,7 +22,77 @@ function formLayout(response: unknown): Record<string, string[]> | undefined {
 export interface ConnectionTarget { executable: string; path: string; name: string; locale: "ru-RU" | "en-US"; backend?: BackendKind }
 export type ConnectionState =
   | { kind: "disconnected" | "connecting" | "stopping" }
-  | { kind: "ready"; session: WorkspaceSession; version: string; supportPolicy: boolean; supportFiles: boolean; supportObjects: boolean; sourceNavigation: boolean; analyzerConfiguration: boolean; queryEditing: QueryCapabilities | undefined; metadataCreation?: boolean; metadataObjects?: boolean; xdtoEditing?: boolean; wsImport?: WsImportLimits | undefined; pictureImport?: PictureImportLimits | undefined; textTemplateImport?: WsImportLimits | undefined; documentTextTemplateImport?: WsImportLimits | undefined; reportBinaryTemplateCreate?: boolean; reportBinaryTemplateImport?: WsImportLimits | undefined; reportTextTemplateCreate?: boolean; reportTextTemplateImport?: WsImportLimits | undefined; dataProcessorTextTemplateImport?: WsImportLimits | undefined; dataProcessorTextTemplateCreate?: boolean; dataProcessorBinaryTemplateImport?: WsImportLimits | undefined; dataProcessorBinaryTemplateCreate?: boolean; dataProcessorHtmlTemplateImport?: WsImportLimits | undefined; dataProcessorHtmlTemplateCreate?: boolean; htmlTemplateImport?: WsImportLimits | undefined; binaryTemplateImport?: WsImportLimits | undefined; documentBinaryTemplateImport?: WsImportLimits | undefined; documentSpreadsheetTemplateCreate?: boolean; documentTextTemplateCreate?: boolean; documentBinaryTemplateCreate?: boolean; documentSpreadsheetTemplateImport?: WsImportLimits | undefined; spreadsheetTemplateImport?: WsImportLimits | undefined; htmlTemplateCreate?: boolean; binaryTemplateCreate?: boolean; spreadsheetTemplateCreate?: boolean; spreadsheetCellEditing?: boolean; documentSpreadsheetCellEditing?: boolean; reportSpreadsheetCellEditing?: boolean; dataProcessorSpreadsheetCellEditing?: boolean; externalSpreadsheetCellEditing?: boolean; reportSpreadsheetTemplateImport?: WsImportLimits | undefined; dataProcessorSpreadsheetTemplateImport?: WsImportLimits | undefined; externalSpreadsheetTemplateCreate?: WsImportLimits | undefined; externalTextTemplateCreate?: WsImportLimits | undefined; externalBinaryTemplateCreate?: WsImportLimits | undefined; htmlPageAdd?: WsImportLimits | undefined; externalHtmlTemplateCreate?: WsImportLimits | undefined; externalHtmlTemplateImport?: WsImportLimits | undefined; externalBinaryTemplateImport?: WsImportLimits | undefined; externalTextTemplateImport?: WsImportLimits | undefined; externalSpreadsheetTemplateImport?: WsImportLimits | undefined; spreadsheetCells?: boolean; roleRightsEditor?: boolean; extensionRoleRights?: boolean; sourceLabels?: boolean; standardAttributes?: boolean; formAuthoring?: boolean; formEditor?: boolean; formAttributeRename?: boolean; formLayoutEdit?: boolean; formLayout?: Record<string, string[]>; multilineStrings?: StringEndpoint; formPreview?: FormLimits; target: ConnectionTarget }
+  | {
+      kind: "ready";
+      session: WorkspaceSession;
+      version: string;
+      supportPolicy: boolean;
+      supportFiles: boolean;
+      supportObjects: boolean;
+      sourceNavigation: boolean;
+      analyzerConfiguration: boolean;
+      queryEditing: QueryCapabilities | undefined;
+      metadataCreation?: boolean;
+      metadataObjects?: boolean;
+      documentFormWizard?: boolean;
+      xdtoEditing?: boolean;
+      styleColorOverride?: boolean;
+      styleColorOverrides?: boolean;
+      wsImport?: WsImportLimits | undefined;
+      pictureImport?: PictureImportLimits | undefined;
+      textTemplateImport?: WsImportLimits | undefined;
+      documentTextTemplateImport?: WsImportLimits | undefined;
+      reportBinaryTemplateCreate?: boolean;
+      reportBinaryTemplateImport?: WsImportLimits | undefined;
+      reportTextTemplateCreate?: boolean;
+      reportTextTemplateImport?: WsImportLimits | undefined;
+      dataProcessorTextTemplateImport?: WsImportLimits | undefined;
+      dataProcessorTextTemplateCreate?: boolean;
+      dataProcessorBinaryTemplateImport?: WsImportLimits | undefined;
+      dataProcessorBinaryTemplateCreate?: boolean;
+      dataProcessorHtmlTemplateImport?: WsImportLimits | undefined;
+      dataProcessorHtmlTemplateCreate?: boolean;
+      htmlTemplateImport?: WsImportLimits | undefined;
+      binaryTemplateImport?: WsImportLimits | undefined;
+      documentBinaryTemplateImport?: WsImportLimits | undefined;
+      documentSpreadsheetTemplateCreate?: boolean;
+      documentTextTemplateCreate?: boolean;
+      documentBinaryTemplateCreate?: boolean;
+      documentSpreadsheetTemplateImport?: WsImportLimits | undefined;
+      spreadsheetTemplateImport?: WsImportLimits | undefined;
+      htmlTemplateCreate?: boolean;
+      binaryTemplateCreate?: boolean;
+      spreadsheetTemplateCreate?: boolean;
+      spreadsheetCellEditing?: boolean;
+      documentSpreadsheetCellEditing?: boolean;
+      reportSpreadsheetCellEditing?: boolean;
+      dataProcessorSpreadsheetCellEditing?: boolean;
+      externalSpreadsheetCellEditing?: boolean;
+      reportSpreadsheetTemplateImport?: WsImportLimits | undefined;
+      dataProcessorSpreadsheetTemplateImport?: WsImportLimits | undefined;
+      externalSpreadsheetTemplateCreate?: WsImportLimits | undefined;
+      externalTextTemplateCreate?: WsImportLimits | undefined;
+      externalBinaryTemplateCreate?: WsImportLimits | undefined;
+      htmlPageAdd?: WsImportLimits | undefined;
+      externalHtmlTemplateCreate?: WsImportLimits | undefined;
+      externalHtmlTemplateImport?: WsImportLimits | undefined;
+      externalBinaryTemplateImport?: WsImportLimits | undefined;
+      externalTextTemplateImport?: WsImportLimits | undefined;
+      externalSpreadsheetTemplateImport?: WsImportLimits | undefined;
+      spreadsheetCells?: boolean;
+      roleRightsEditor?: boolean;
+      extensionRoleRights?: boolean;
+      sourceLabels?: boolean;
+      standardAttributes?: boolean;
+      formAuthoring?: boolean;
+      formEditor?: boolean;
+      formAttributeRename?: boolean;
+      formLayoutEdit?: boolean;
+      formLayout?: Record<string, string[]>;
+      multilineStrings?: StringEndpoint;
+      formPreview?: FormLimits;
+      target: ConnectionTarget;
+    }
   | { kind: "error"; error: ExplorerError };
 
 /** Own the lifecycle independently of VS Code so restarts can be tested with real pipes. */
@@ -192,14 +260,18 @@ export class Connection {
           response = await initialize(supported.minor >= 17 ? { major: 1, minor: supported.minor } : supported.minor === 16 ? SESSION_API_VERSION : supported.minor >= 14 ? RECOVERY_API_VERSION
             : supported.minor === QUERY_API_VERSION.minor ? QUERY_API_VERSION : BASE_API_VERSION);
         }
-        const version = parseHandshake(response, backend);
-        const queries = backend === "project" ? queryCapabilities(response) : undefined;
-        const recovery = backend === "project" ? recoveryCapabilities(response) : undefined;
-        const sessions = backend === "project" ? querySessionCapabilities(response) : undefined;
-        const sources = backend === "project" ? sourceCapabilities(response) : undefined;
-        const formatting = backend === "project" ? formatCapabilities(response) : undefined;
-        const strings = backend === "project" ? stringCapabilities(response) : undefined;
-        const forms = backend === "project" ? formCapabilities(response) : undefined;
+        assertHandshake(response, backend);
+        const { apiVersion: { minor }, server: { version }, capabilities } = response;
+        const project = backend === "project";
+        const hello = response;
+        const projectOnly = <T>(parse: (value: unknown) => T): T | undefined => project ? parse(hello) : undefined;
+        const queries = projectOnly(queryCapabilities);
+        const recovery = projectOnly(recoveryCapabilities);
+        const sessions = projectOnly(querySessionCapabilities);
+        const sources = projectOnly(sourceCapabilities);
+        const formatting = projectOnly(formatCapabilities);
+        const strings = projectOnly(stringCapabilities);
+        const forms = projectOnly(formCapabilities);
         negotiated = true;
         if (revision !== this.revision) return;
         const request = async (method: string, params: Record<string, unknown>): Promise<unknown> => {
@@ -229,10 +301,9 @@ export class Connection {
           start: { value: target.path, encoding: "utf-8" }, selection: { kind: "current" }, diskCache: true,
         }));
         if (revision === this.revision) {
-          const layout = formLayout(response);
-          const metadata54 = isRecord(response) && isRecord(response.apiVersion) && response.apiVersion.major === 1
-            && typeof response.apiVersion.minor === "number" && response.apiVersion.minor >= 54
-            && isRecord(response.capabilities) ? response.capabilities : undefined;
+          const projectCapabilities = project ? capabilities : undefined;
+          const formsAuthoring = isRecord(capabilities.formAuthoring) ? capabilities.formAuthoring : undefined;
+          const layout = formLayout(formsAuthoring?.layoutParents);
           diagnostic(this.log, "connection_ready", { backendVersion: version, sessionId: session.sessionId,
             projects: session.projects.map((project) => ({ projectId: project.projectId, type: project.type,
               rootPath: project.rootPath, sourcePath: project.sourcePath, generation: project.generation })) });
@@ -242,22 +313,70 @@ export class Connection {
               const result = await child.request(method, params, 30_000, signal);
               if (this.child !== child) throw new ExplorerError("obsolete");
               return result;
-            } } } : {}), sourceNavigation: isRecord(response) && isRecord(response.capabilities) && response.capabilities.sourceNavigation === true,
-            supportPolicy: isRecord(response) && isRecord(response.capabilities) && response.capabilities.supportPolicy === true,
-            supportFiles: isRecord(response) && isRecord(response.capabilities) && response.capabilities.supportFiles === true,
-            supportObjects: isRecord(response) && isRecord(response.capabilities) && response.capabilities.supportObjects === true,
-            analyzerConfiguration: isRecord(response) && isRecord(response.capabilities) && response.capabilities.analyzerConfiguration === true,
-            sourceLabels: metadata54?.sourceLabels === true, standardAttributes: metadata54?.standardAttributes === true,
-            queryEditing: queries, roleRightsEditor: backend === "project" && isRecord(response) && isRecord(response.capabilities) && response.capabilities.roleRightsEditor === true, extensionRoleRights: backend === "project" && isRecord(response) && isRecord(response.apiVersion) && typeof response.apiVersion.minor === "number" && response.apiVersion.minor >= 113, externalSpreadsheetCellEditing: backend === "project" && isRecord(response) && isRecord(response.capabilities) && response.capabilities.externalSpreadsheetCellEditing === true, dataProcessorSpreadsheetCellEditing: backend === "project" && isRecord(response) && isRecord(response.capabilities) && response.capabilities.dataProcessorSpreadsheetCellEditing === true, reportSpreadsheetCellEditing: backend === "project" && isRecord(response) && isRecord(response.capabilities) && response.capabilities.reportSpreadsheetCellEditing === true, documentSpreadsheetCellEditing: backend === "project" && isRecord(response) && isRecord(response.capabilities) && response.capabilities.documentSpreadsheetCellEditing === true, spreadsheetCells: backend === "project" && isRecord(response) && isRecord(response.capabilities) && response.capabilities.spreadsheetCells === true, spreadsheetCellEditing: backend === "project" && isRecord(response) && isRecord(response.capabilities) && response.capabilities.spreadsheetCellEditing === true, spreadsheetTemplateCreate: backend === "project" && isRecord(response) && isRecord(response.capabilities) && response.capabilities.spreadsheetTemplateCreate === true, documentTextTemplateCreate: backend === "project" && isRecord(response) && isRecord(response.capabilities) && response.capabilities.documentTextTemplateCreate === true, documentBinaryTemplateCreate: backend === "project" && isRecord(response) && isRecord(response.capabilities) && response.capabilities.documentBinaryTemplateCreate === true, documentSpreadsheetTemplateCreate: backend === "project" && isRecord(response) && isRecord(response.capabilities) && response.capabilities.documentSpreadsheetTemplateCreate === true, externalSpreadsheetTemplateCreate: backend === "project" ? externalSpreadsheetTemplateCreateLimits(response) : undefined, externalTextTemplateCreate: backend === "project" ? externalTextTemplateCreateLimits(response) : undefined, externalBinaryTemplateCreate: backend === "project" ? externalBinaryTemplateCreateLimits(response) : undefined, htmlPageAdd: backend === "project" ? htmlPageAddLimits(response) : undefined, externalHtmlTemplateCreate: backend === "project" ? externalHtmlTemplateCreateLimits(response) : undefined, externalHtmlTemplateImport: backend === "project" ? externalHtmlTemplateImportLimits(response) : undefined, externalBinaryTemplateImport: backend === "project" ? externalBinaryTemplateImportLimits(response) : undefined, externalTextTemplateImport: backend === "project" ? externalTextTemplateImportLimits(response) : undefined, externalSpreadsheetTemplateImport: backend === "project" ? externalSpreadsheetTemplateImportLimits(response) : undefined, dataProcessorSpreadsheetTemplateImport: backend === "project" ? dataProcessorSpreadsheetTemplateImportLimits(response) : undefined, reportSpreadsheetTemplateImport: backend === "project" ? reportSpreadsheetTemplateImportLimits(response) : undefined, documentSpreadsheetTemplateImport: backend === "project" ? documentSpreadsheetTemplateImportLimits(response) : undefined, spreadsheetTemplateImport: backend === "project" ? spreadsheetTemplateImportLimits(response) : undefined, binaryTemplateCreate: backend === "project" && isRecord(response) && isRecord(response.capabilities) && response.capabilities.binaryTemplateCreate === true, binaryTemplateImport: backend === "project" ? binaryTemplateImportLimits(response) : undefined, documentBinaryTemplateImport: backend === "project" ? documentBinaryTemplateImportLimits(response) : undefined, htmlTemplateCreate: backend === "project" && isRecord(response) && isRecord(response.capabilities) && response.capabilities.htmlTemplateCreate === true, htmlTemplateImport: backend === "project" ? htmlTemplateImportLimits(response) : undefined, textTemplateImport: backend === "project" ? textTemplateImportLimits(response) : undefined, documentTextTemplateImport: backend === "project" ? documentTextTemplateImportLimits(response) : undefined, dataProcessorHtmlTemplateCreate: backend === "project" && isRecord(response) && isRecord(response.capabilities) && response.capabilities.dataProcessorHtmlTemplateCreate === true, dataProcessorHtmlTemplateImport: backend === "project" ? dataProcessorHtmlTemplateImportLimits(response) : undefined, dataProcessorBinaryTemplateImport: backend === "project" ? dataProcessorBinaryTemplateImportLimits(response) : undefined, dataProcessorBinaryTemplateCreate: backend === "project" && isRecord(response) && isRecord(response.capabilities) && response.capabilities.dataProcessorBinaryTemplateCreate === true, reportBinaryTemplateImport: backend === "project" ? reportBinaryTemplateImportLimits(response) : undefined, reportBinaryTemplateCreate: backend === "project" && isRecord(response) && isRecord(response.capabilities) && response.capabilities.reportBinaryTemplateCreate === true, reportTextTemplateImport: backend === "project" ? reportTextTemplateImportLimits(response) : undefined, reportTextTemplateCreate: backend === "project" && isRecord(response) && isRecord(response.capabilities) && response.capabilities.reportTextTemplateCreate === true, dataProcessorTextTemplateImport: backend === "project" ? dataProcessorTextTemplateImportLimits(response) : undefined, dataProcessorTextTemplateCreate: backend === "project" && isRecord(response) && isRecord(response.capabilities) && response.capabilities.dataProcessorTextTemplateCreate === true, pictureImport: backend === "project" ? pictureImportLimits(response) : undefined, wsImport: backend === "project" ? wsImportLimits(response) : undefined, xdtoEditing: backend === "project" && isRecord(response) && isRecord(response.capabilities) && response.capabilities.xdtoEditing === true, metadataCreation: backend === "project" && creationCapability(response), metadataObjects: backend === "project" && objectCapability(response), formAuthoring: backend === "project" && objectCapability(response, "formAuthoring"),
-            formEditor: backend === "project" && formEditorCapability(response) && isRecord(response)
-              && isRecord(response.capabilities) && isRecord(response.capabilities.formAuthoring)
-              && response.capabilities.formAuthoring.draft === true, ...(layout ? { formLayout: layout } : {}),
-            formAttributeRename: backend === "project" && isRecord(response) && isRecord(response.apiVersion) && Number(response.apiVersion.minor) >= 57
-              && isRecord(response.capabilities) && isRecord(response.capabilities.formAuthoring)
-              && response.capabilities.formAuthoring.renameAttribute === true,
-            formLayoutEdit: backend === "project" && isRecord(response) && isRecord(response.apiVersion) && Number(response.apiVersion.minor) >= 58
-              && isRecord(response.capabilities) && isRecord(response.capabilities.formAuthoring)
-              && response.capabilities.formAuthoring.layout === true,
+            } } } : {}),
+            sourceNavigation: capabilities.sourceNavigation === true,
+            supportPolicy: capabilities.supportPolicy === true,
+            supportFiles: capabilities.supportFiles === true,
+            supportObjects: capabilities.supportObjects === true,
+            analyzerConfiguration: capabilities.analyzerConfiguration === true,
+            sourceLabels: minor >= 54 && capabilities.sourceLabels === true,
+            standardAttributes: minor >= 54 && capabilities.standardAttributes === true,
+            styleColorOverrides: minor >= 116 && projectCapabilities?.styleColorOverrides === true,
+            styleColorOverride: minor >= 115 && projectCapabilities?.styleColorOverride === true,
+            queryEditing: queries,
+            roleRightsEditor: projectCapabilities?.roleRightsEditor === true,
+            extensionRoleRights: project && minor >= 113,
+            externalSpreadsheetCellEditing: projectCapabilities?.externalSpreadsheetCellEditing === true,
+            dataProcessorSpreadsheetCellEditing: projectCapabilities?.dataProcessorSpreadsheetCellEditing === true,
+            reportSpreadsheetCellEditing: projectCapabilities?.reportSpreadsheetCellEditing === true,
+            documentSpreadsheetCellEditing: projectCapabilities?.documentSpreadsheetCellEditing === true,
+            spreadsheetCells: projectCapabilities?.spreadsheetCells === true,
+            spreadsheetCellEditing: projectCapabilities?.spreadsheetCellEditing === true,
+            spreadsheetTemplateCreate: projectCapabilities?.spreadsheetTemplateCreate === true,
+            documentTextTemplateCreate: projectCapabilities?.documentTextTemplateCreate === true,
+            documentBinaryTemplateCreate: projectCapabilities?.documentBinaryTemplateCreate === true,
+            documentSpreadsheetTemplateCreate: projectCapabilities?.documentSpreadsheetTemplateCreate === true,
+            externalSpreadsheetTemplateCreate: projectOnly(externalSpreadsheetTemplateCreateLimits),
+            externalTextTemplateCreate: projectOnly(externalTextTemplateCreateLimits),
+            externalBinaryTemplateCreate: projectOnly(externalBinaryTemplateCreateLimits),
+            htmlPageAdd: projectOnly(htmlPageAddLimits),
+            externalHtmlTemplateCreate: projectOnly(externalHtmlTemplateCreateLimits),
+            externalHtmlTemplateImport: projectOnly(externalHtmlTemplateImportLimits),
+            externalBinaryTemplateImport: projectOnly(externalBinaryTemplateImportLimits),
+            externalTextTemplateImport: projectOnly(externalTextTemplateImportLimits),
+            externalSpreadsheetTemplateImport: projectOnly(externalSpreadsheetTemplateImportLimits),
+            dataProcessorSpreadsheetTemplateImport: projectOnly(dataProcessorSpreadsheetTemplateImportLimits),
+            reportSpreadsheetTemplateImport: projectOnly(reportSpreadsheetTemplateImportLimits),
+            documentSpreadsheetTemplateImport: projectOnly(documentSpreadsheetTemplateImportLimits),
+            spreadsheetTemplateImport: projectOnly(spreadsheetTemplateImportLimits),
+            binaryTemplateCreate: projectCapabilities?.binaryTemplateCreate === true,
+            binaryTemplateImport: projectOnly(binaryTemplateImportLimits),
+            documentBinaryTemplateImport: projectOnly(documentBinaryTemplateImportLimits),
+            htmlTemplateCreate: projectCapabilities?.htmlTemplateCreate === true,
+            htmlTemplateImport: projectOnly(htmlTemplateImportLimits),
+            textTemplateImport: projectOnly(textTemplateImportLimits),
+            documentTextTemplateImport: projectOnly(documentTextTemplateImportLimits),
+            dataProcessorHtmlTemplateCreate: projectCapabilities?.dataProcessorHtmlTemplateCreate === true,
+            dataProcessorHtmlTemplateImport: projectOnly(dataProcessorHtmlTemplateImportLimits),
+            dataProcessorBinaryTemplateImport: projectOnly(dataProcessorBinaryTemplateImportLimits),
+            dataProcessorBinaryTemplateCreate: projectCapabilities?.dataProcessorBinaryTemplateCreate === true,
+            reportBinaryTemplateImport: projectOnly(reportBinaryTemplateImportLimits),
+            reportBinaryTemplateCreate: projectCapabilities?.reportBinaryTemplateCreate === true,
+            reportTextTemplateImport: projectOnly(reportTextTemplateImportLimits),
+            reportTextTemplateCreate: projectCapabilities?.reportTextTemplateCreate === true,
+            dataProcessorTextTemplateImport: projectOnly(dataProcessorTextTemplateImportLimits),
+            dataProcessorTextTemplateCreate: projectCapabilities?.dataProcessorTextTemplateCreate === true,
+            pictureImport: projectOnly(pictureImportLimits),
+            wsImport: projectOnly(wsImportLimits),
+            xdtoEditing: projectCapabilities?.xdtoEditing === true,
+            metadataCreation: project && creationCapability(response),
+            metadataObjects: project && objectCapability(response),
+            formAuthoring: project && objectCapability(response, "formAuthoring"),
+            documentFormWizard: minor >= 114 && projectCapabilities?.documentFormWizard === true,
+            formEditor: project && formEditorCapability(response) && formsAuthoring?.draft === true,
+            ...(layout ? { formLayout: layout } : {}),
+            formAttributeRename: project && minor >= 57 && formsAuthoring?.renameAttribute === true,
+            formLayoutEdit: project && minor >= 58 && formsAuthoring?.layout === true,
             target });
         }
       } catch (error) {

@@ -13,7 +13,7 @@
 2. В меню Extensions выберите **Install from VSIX…** и укажите собранный пакет.
 3. Для прежней полной CLI явно задайте `eska.explorer.backend = "legacy"`;
    пользовательский путь сохраняется, соединение помечается Legacy.
-4. Откройте доверенную папку с `eska.toml` и Designer XML; раскройте **ESKA: 1C Explorer**.
+4. Откройте доверенную папку с `eska.toml` и Designer XML; раскройте **ESKA: Обозреватель 1С**.
    [Настройка проекта](setup.ru.md). bsl-analyzer необязателен.
 
 Также можно выполнить `code --install-extension /полный/путь/eska-explorer.vsix`.

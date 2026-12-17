@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const vscode = require('vscode');
+const { frame } = require('./webview-host.cjs');
 
 async function until(predicate, message) {
   const deadline = Date.now() + 20000;
@@ -35,11 +36,12 @@ exports.run = async function () {
   const root = roots.find(value => value.node);
   const catalogGroup = named(await explorer.getChildren(root), 'Справочники');
   const goods = named(await explorer.getChildren(catalogGroup), 'Товары');
-  assert.match(explorer.getTreeItem(goods).contextValue, /Creatable$/);
+  assert.match(explorer.getTreeItem(goods).contextValue, /Creatable(?:RoleRights)?$/);
   const service = explorer.metadataCreation, originalApi = service.api;
+  const show = service.review.show.bind(service.review);
   const providerDocuments = [], notices = [], errors = [], inputs = [];
   let kind = 'attribute', apply = true, beforeApply;
-  const window = { tabGroups: vscode.window.tabGroups,
+  const window = { tabGroups: vscode.window.tabGroups, withProgress: vscode.window.withProgress,
     async showQuickPick(items, options) {
       if (options.canPickMany) return [items.find(value => value.value.kind === 'boolean')];
       return items.find(value => value.value === kind) ?? items[0];
@@ -48,23 +50,32 @@ exports.run = async function () {
       const value = inputs.shift(); assert.notEqual(value, undefined, options.title);
       assert.equal(options.validateInput?.(value), undefined); return value;
     },
-    async showInformationMessage(message, ...items) {
-      notices.push(message);
-      if (!items.length) return;
-      const tab = vscode.window.tabGroups.all.flatMap(group => group.tabs).find(tab => tab.input instanceof vscode.TabInputTextDiff
-        && tab.input.modified.scheme === 'eska-metadata-creation');
-      assert.ok(tab, 'review opens a native readonly diff');
-      const before = await vscode.workspace.openTextDocument(tab.input.original);
-      const after = await vscode.workspace.openTextDocument(tab.input.modified);
-      assert.equal(before.isDirty, false); assert.equal(after.isDirty, false);
-      providerDocuments.push({ before: before.getText(), after: after.getText() });
-      await beforeApply?.();
-      return apply ? items[0] : undefined;
-    },
+    async showInformationMessage(message) { notices.push(message); },
     async showErrorMessage(message) { errors.push(message); },
   };
   service.api = { Uri: vscode.Uri, TabInputTextDiff: vscode.TabInputTextDiff, CancellationTokenSource: vscode.CancellationTokenSource,
     workspace: vscode.workspace, commands: vscode.commands, window };
+  service.review.show = async (...args) => {
+    const result = show(...args);
+    let visual = await frame({ selector: '#source:not([hidden])', state: {} });
+    try {
+      const currentDiff = () => vscode.window.tabGroups.activeTabGroup.activeTab?.input instanceof vscode.TabInputTextDiff;
+      assert.equal(currentDiff(), false);
+      await visual.pointer('#source', true);
+      await until(currentDiff, 'explicit XML request');
+      const tab = vscode.window.tabGroups.activeTabGroup.activeTab.input;
+      providerDocuments.push({
+        before: (await vscode.workspace.openTextDocument(tab.original)).getText(),
+        after: (await vscode.workspace.openTextDocument(tab.modified)).getText(),
+      });
+      await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+      visual.close(); visual = await frame({ selector: '#source:not([hidden])', state: {} });
+      await beforeApply?.();
+      await visual.evaluate(`document.getElementById('${apply ? 'accept' : 'cancel'}').focus()`);
+      await visual.key(' ', 'Space', 32);
+      return await result;
+    } finally { visual.close(); }
+  };
   try {
     // Run the public command, review exact snapshots and observe automatic tree reveal.
     inputs.push('НовыйРеквизит', '');
@@ -116,7 +127,7 @@ exports.run = async function () {
     await vscode.window.showTextDocument(document);
     await vscode.commands.executeCommand('workbench.action.files.revert');
     assert.equal(document.isDirty, false);
-  } finally { service.api = originalApi; }
+  } finally { service.api = originalApi; service.review.show = show; }
   await fs.writeFile(path.join(fixture.root, 'host-result.json'), JSON.stringify({ passed: true,
     suite: 'metadata-creation', treeLanguages: ['en-US', 'ru-RU'], created: ['НовыйРеквизит', 'НовыеСтроки', 'Проверен'], nativeDiffs: providerDocuments.length,
     preserved: ['mixed line endings', 'BOM', 'cancelled preview', 'dirty XML during review'], notifications: notices.length }));

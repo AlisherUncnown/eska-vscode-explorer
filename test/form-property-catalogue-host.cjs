@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const { openPropertyXml } = require('./form-xml-context-host.cjs');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const vscode = require('vscode');
@@ -83,15 +84,12 @@ exports.run = async () => {
         keptTitle:globalThis.__catalogueTitle===row('Title').querySelector('details') && globalThis.__catalogueTitle.open};})()`);
     assert.deepEqual(dirty,{united:false,alignment:'GroupHorizontalAlign',width:['form','0'],tooltip:'form',importance:'High',keptTitle:true});
     cases.push('dirty-aliases-and-stable-expanded-title');
-    await ui.evaluate(`document.querySelector('[data-palette-id="platform:DisplayImportance"]').dispatchEvent(new KeyboardEvent('keydown',{key:'F12',bubbles:true}))`);
+    await openPropertyXml(ui, `document.querySelector('[data-palette-id="platform:DisplayImportance"]')`);
     await until(() => vscode.window.activeTextEditor?.document.uri.fsPath === file && !vscode.window.activeTextEditor.selection.isEmpty, 'attribute XML navigation');
     assert.equal(vscode.window.activeTextEditor.document.getText(vscode.window.activeTextEditor.selection), 'DisplayImportance="High"');
     main.panel.reveal();
     cases.push('exact-attribute-source');
-    await ui.evaluate(`(() => {
-      const repeated = document.querySelectorAll('[data-property-namespace="urn:extra"]');
-      repeated[1].dispatchEvent(new KeyboardEvent('keydown',{key:'F12',bubbles:true}));
-    })()`);
+    await openPropertyXml(ui, `document.querySelectorAll('[data-property-namespace="urn:extra"]')[1]`);
     await until(() => {
       const editor = vscode.window.activeTextEditor;
       return editor?.document.uri.fsPath === file && editor.document.getText(editor.selection).includes('>second<');
@@ -151,7 +149,7 @@ exports.run = async () => {
       assert.equal(numeric.choiceTab,null);
       assert.equal(view.selected.key.value,selected);
       cases.push('dirty-type-maximum-and-event-rows');
-      await ui.evaluate(`document.querySelector('[data-palette-id="platform:OnChange"]').dispatchEvent(new KeyboardEvent('keydown',{key:'F12',bubbles:true}))`);
+      await openPropertyXml(ui, `document.querySelector('[data-palette-id="platform:OnChange"]')`);
       await until(() => vscode.window.activeTextEditor?.document.uri.fsPath===file
         && vscode.window.activeTextEditor.document.getText(vscode.window.activeTextEditor.selection)===eventXml, 'event XML wrapper selected');
       main.panel.reveal();
@@ -188,7 +186,7 @@ exports.run = async () => {
       }
       const unavailable = await inputRows();
       assert.ok(unavailable.choiceTitle.endsWith(ru?'Недоступно в этом режиме':'Unavailable in this mode'));
-      await ui.evaluate(`document.querySelector('[data-palette-id="platform:ChoiceList"]').dispatchEvent(new KeyboardEvent('keydown',{key:'F12',bubbles:true}))`);
+      await openPropertyXml(ui, `document.querySelector('[data-palette-id="platform:ChoiceList"]')`);
       await until(() => vscode.window.activeTextEditor?.document.uri.fsPath===file
         && vscode.window.activeTextEditor.document.getText(vscode.window.activeTextEditor.selection)===choiceXml, 'disabled property source selected');
       main.panel.reveal();
@@ -251,7 +249,7 @@ exports.run = async () => {
       cases.push('dirty-form-root-settings-storage-and-scaling');
 
       for (const [id,xml] of [['ConditionalAppearance',appearance],['OnOpen',events],['SettingsStorage',stored]]) {
-        await ui.evaluate(`document.querySelector('[data-palette-id="platform:${id}"]').dispatchEvent(new KeyboardEvent('keydown',{key:'F12',bubbles:true}))`);
+        await openPropertyXml(ui, `document.querySelector('[data-palette-id="platform:${id}"]')`);
         await until(() => vscode.window.activeTextEditor?.document.uri.fsPath===file
           && vscode.window.activeTextEditor.document.getText(vscode.window.activeTextEditor.selection)===xml,
           'exact form source for '+id);
@@ -325,7 +323,7 @@ exports.run = async () => {
       assert.equal(manual.unique,false);
       cases.push('button-palette-dirty-manual-bounds-and-importance');
       for (const [id,xml] of [['DisplayImportance',attr],['CommandName',local]]) {
-        await ui.evaluate(`document.querySelector('[data-palette-id="platform:${id}"]').dispatchEvent(new KeyboardEvent('keydown',{key:'F12',bubbles:true}))`);
+        await openPropertyXml(ui, `document.querySelector('[data-palette-id="platform:${id}"]')`);
         await until(() => vscode.window.activeTextEditor?.document.uri.fsPath===file
           && vscode.window.activeTextEditor.document.getText(vscode.window.activeTextEditor.selection)===xml,
           'exact button source for '+id);
@@ -412,7 +410,7 @@ async function checkCheckboxPalette({view, main, ui, document, select, edit, ori
     assert.equal(tumbler.rawThreeState,true);
     cases.push('checkbox-palette-dirty-tumbler-and-raw-three-state');
     for (const [id,xml] of [['CheckBoxType',mode],['OnChange',event]]) {
-      await ui.evaluate(`document.querySelector('[data-palette-id="platform:${id}"]').dispatchEvent(new KeyboardEvent('keydown',{key:'F12',bubbles:true}))`);
+      await openPropertyXml(ui, `document.querySelector('[data-palette-id="platform:${id}"]')`);
       await until(() => vscode.window.activeTextEditor?.document.uri.fsPath===document.uri.fsPath
         && vscode.window.activeTextEditor.document.getText(vscode.window.activeTextEditor.selection)===xml,
       'exact checkbox source for '+id);

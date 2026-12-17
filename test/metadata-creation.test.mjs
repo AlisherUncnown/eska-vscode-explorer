@@ -107,7 +107,7 @@ function harness(root, options = {}) {
   class TabInputTextDiff { constructor(original, modified) { this.original = original; this.modified = modified; } }
   class CancellationTokenSource { token = { isCancellationRequested: false }; cancel() { this.token.isCancellationRequested = true; } dispose() {} }
   let working = false;
-  const api = { Uri, TabInputTextDiff, CancellationTokenSource,
+  const api = { Uri, TabInputTextDiff, CancellationTokenSource, ViewColumn: { Active: 1 },
     workspace: { isTrusted: true, registerTextDocumentContentProvider(_scheme, value) { provider = value; return { dispose() {} }; },
       async openTextDocument() { return { get isDirty() { return dirty; }, getText: () => text }; } },
     commands: { async executeCommand(command, before, after) {
@@ -125,19 +125,32 @@ function harness(root, options = {}) {
       },
       async showQuickPick(items, settings) { assert.equal(working, false); calls.push('pick'); return options.cancel === 'input' ? undefined : settings.canPickMany ? (options.composite ? items : [items[0]]) : options.kind === 'table-part' && items.some(item => item.value === 'table-part') ? items.find(item => item.value === 'table-part') : items[0]; },
       async showInputBox() { calls.push('input'); return inputs.shift(); },
-      async showInformationMessage(value, ...items) {
-        assert.equal(working, false);
-        messages.push(value);
-        if (!items.length) return;
-        if (options.dirty === 'review') dirty = true;
-        if (options.changed) await writeFile(join(root, 'owner.xml'), 'changed');
-        if (options.stale) { current = undefined; creation.stale(); }
-        if (options.closed) tabs.length = 0;
-        return options.cancel === 'review' ? undefined : items[0];
+      createWebviewPanel() {
+        let dispose, receive;
+        return { onDidDispose(listener) { dispose = listener; return { dispose() {} }; }, dispose() { dispose?.(); },
+          webview: {
+            onDidReceiveMessage(listener) {
+              receive = listener;
+              queueMicrotask(() => receive({ type: 'ready' }));
+              return { dispose() {} };
+            },
+            async postMessage(value) {
+              assert.equal(working, false);
+              assert.match(value.detail, /Товары/);
+              assert.equal(calls.includes('diff'), false, 'XML is not shown on entry');
+              if (options.xml) receive({ type: 'source' });
+              if (options.dirty === 'review') dirty = true;
+              if (options.changed) await writeFile(join(root, 'owner.xml'), 'changed');
+              if (options.stale) { current = undefined; creation.stale(); }
+              if (options.closed) dispose();
+              else receive({ type: options.cancel === 'review' ? 'cancel' : 'accept' });
+            },
+          } };
       },
+      async showInformationMessage(value) { assert.equal(working, false); messages.push(value); },
       async showErrorMessage(value) { messages.push(value); calls.push('error'); } } };
   const project = { info: { sourcePath: { value: root, encoding: 'utf-8' } } };
-  const entry = { project, node: { id: { kind: 'object', objectId: owner } } };
+  const entry = { project, node: { id: { kind: 'object', objectId: owner }, label: { kind: 'name', text: 'Товары' } } };
   const tree = { async request(_project, method, params) {
     assert.equal(working, true);
     calls.push(method);
@@ -169,10 +182,11 @@ for (const scenario of [
 
 for (const locale of ['ru-RU', 'en-US']) test(`native wizard applies exactly the reviewed prepared input: ${locale}`, async t => {
   const root = await fixture(t); await writeFile(join(root, 'owner.xml'), original);
-  const value = harness(root, { locale }); deferCleanup(t, () => value.creation.dispose());
+  const value = harness(root, { locale, xml: locale === 'ru-RU' }); deferCleanup(t, () => value.creation.dispose());
   assert.equal(await value.run(), 'opaque-new-object');
   assert.equal(value.calls.filter(call => call === 'metadata/create').length, 1);
-  assert.ok(value.calls.indexOf('diff') < value.calls.indexOf('metadata/create'));
+  assert.equal(value.calls.includes('diff'), locale === 'ru-RU');
+  if (locale === 'ru-RU') assert.ok(value.calls.indexOf('diff') < value.calls.indexOf('metadata/create'));
   assert.equal(value.tabs.length, 0);
   assert.ok(value.messages.some(text => locale === 'ru-RU' ? text.includes('Создан объект') : text.includes('Created')));
 });

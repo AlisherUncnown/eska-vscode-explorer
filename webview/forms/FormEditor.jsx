@@ -67,7 +67,7 @@ export function FormEditor(props) {
               </Show>
             </Match>
             <Match when={intent === 'addDefinition'}>
-              <FormDefinitionEditor strings={s} locale={locale()} options={schema().typeOptions} node={selection()} section={props.draft.section} table={props.draft.placement?.table} submit={submit}/>
+              <FormDefinitionEditor strings={s} locale={locale()} options={schema().typeOptions} allowMain={!c.state.model?.attributes?.some(attribute => attribute.properties.some(property => property.key.name === 'MainAttribute' && property.value.kind === 'text' && ['true', '1'].includes(property.value.text)))} node={selection()} section={props.draft.section} table={props.draft.placement?.table} submit={submit}/>
             </Match>
             <Match when={intent === 'addTablePart' && selection()}>
               <TablePartEditor node={selection()} strings={s} submit={submit}/>

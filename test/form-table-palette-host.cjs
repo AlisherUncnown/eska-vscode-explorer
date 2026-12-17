@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const { openPropertyXml } = require('./form-xml-context-host.cjs');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const vscode = require('vscode');
@@ -42,7 +43,7 @@ exports.run = async () => {
           const row = ${row};
           return [row.dataset.propertyName,row.dataset.paletteSource,row.querySelector('td').textContent];
         })()`), ['MaxRowsCount','form','12']);
-        await ui.evaluate(`${row}.dispatchEvent(new KeyboardEvent('keydown',{key:'F12',bubbles:true}))`);
+        await openPropertyXml(ui, `${row}`);
         await until(() => vscode.window.activeTextEditor?.document === document
           && vscode.window.activeTextEditor.document.getText(vscode.window.activeTextEditor.selection).includes('<MaxRowsCount>12</MaxRowsCount>'),
         'table row limit navigates to canonical XML');

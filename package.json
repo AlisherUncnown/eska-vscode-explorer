@@ -642,6 +642,11 @@
         "enablement": "isWorkspaceTrusted"
       },
       {
+        "command": "eska.explorer.editStyleColorOverride",
+        "title": "%editStyleColorOverride%",
+        "category": "ESKA"
+      },
+      {
         "command": "eska.explorer.editXdto",
         "title": "%editXdto%",
         "category": "ESKA",
@@ -841,9 +846,9 @@
       "explorer": [
         {
           "id": "eska.explorer.projects",
-          "name": "ESKA: 1C Explorer",
+          "name": "%metadataView%",
           "visibility": "collapsed",
-          "contextualTitle": "ESKA: 1C Explorer"
+          "contextualTitle": "%metadataView%"
         }
       ],
       "debug": [
@@ -1083,6 +1088,11 @@
           "group": "eskaMetadata@5"
         },
         {
+          "command": "eska.explorer.editStyleColorOverride",
+          "when": "view == eska.explorer.projects && viewItem =~ /^eskaMetadata(Creatable|Parent)?StyleColorOverride$/",
+          "group": "eskaMetadata@4"
+        },
+        {
           "command": "eska.explorer.editXdto",
           "when": "view == eska.explorer.projects && viewItem =~ /^eskaMetadata(Creatable|Parent)?(File)?Xdto$/ && isWorkspaceTrusted",
           "group": "eskaMetadata@4"
@@ -1104,17 +1114,17 @@
         },
         {
           "command": "eska.explorer.properties",
-          "when": "view == eska.explorer.projects && (viewItem =~ /^eskaMetadata(Creatable|Parent)?(File)?(Xdto|Wsdl|Png|TextTemplate(HtmlTemplate)?|HtmlTemplate)?(BinaryTemplate)?(NewDocumentSpreadsheetTemplate)?(NewDocumentTextTemplate)?(NewDocumentBinaryTemplate)?(NewReportSpreadsheetTemplate)?(NewReportTextTemplate)?(NewReportBinaryTemplate)?(NewDataProcessorSpreadsheetTemplate)?(NewDataProcessorTextTemplate)?(NewDataProcessorBinaryTemplate)?(NewDataProcessorHtmlTemplate)?(SpreadsheetTemplate(CellEdit)?)?(TemplateContents)?(RoleRights)?$/ || viewItem =~ /^eskaCommonModule(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaModuleObject(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaForm(Parent)?$/ || viewItem =~ /^eskaRoot(Filtered|Unfiltered)?(Sorted)?(Creatable|Parent)?(NewTextTemplate)?(NewHtmlTemplate)?(NewBinaryTemplate)?(NewSpreadsheetTemplate)?$/ || viewItem == eskaStandardAttribute)",
+          "when": "view == eska.explorer.projects && (viewItem =~ /^eskaMetadata(Creatable|Parent)?(File)?(Xdto|Wsdl|Png|TextTemplate(HtmlTemplate)?|HtmlTemplate)?(BinaryTemplate)?(NewDocumentSpreadsheetTemplate)?(NewDocumentTextTemplate)?(NewDocumentBinaryTemplate)?(NewReportSpreadsheetTemplate)?(NewReportTextTemplate)?(NewReportBinaryTemplate)?(NewDataProcessorSpreadsheetTemplate)?(NewDataProcessorTextTemplate)?(NewDataProcessorBinaryTemplate)?(NewDataProcessorHtmlTemplate)?(SpreadsheetTemplate(CellEdit)?)?(TemplateContents)?(RoleRights)?(StyleColorOverride)?$/ || viewItem =~ /^eskaCommonModule(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaModuleObject(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaForm(Parent)?$/ || viewItem =~ /^eskaRoot(Filtered|Unfiltered)?(Sorted)?(Creatable|Parent)?(NewTextTemplate)?(NewHtmlTemplate)?(NewBinaryTemplate)?(NewSpreadsheetTemplate)?$/ || viewItem == eskaStandardAttribute)",
           "group": "navigation@1"
         },
         {
           "command": "eska.explorer.openXml",
-          "when": "view == eska.explorer.projects && (viewItem =~ /^eskaMetadata(Creatable|Parent)?(File)?(Xdto|Wsdl|Png|TextTemplate(HtmlTemplate)?|HtmlTemplate)?(BinaryTemplate)?(NewDocumentSpreadsheetTemplate)?(NewDocumentTextTemplate)?(NewDocumentBinaryTemplate)?(NewReportSpreadsheetTemplate)?(NewReportTextTemplate)?(NewReportBinaryTemplate)?(NewDataProcessorSpreadsheetTemplate)?(NewDataProcessorTextTemplate)?(NewDataProcessorBinaryTemplate)?(NewDataProcessorHtmlTemplate)?(SpreadsheetTemplate(CellEdit)?)?(TemplateContents)?(RoleRights)?$/ || viewItem =~ /^eskaCommonModule(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaModuleObject(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaForm(Parent)?$/ || viewItem =~ /^eskaRoot(Filtered|Unfiltered)?(Sorted)?(Creatable|Parent)?(NewTextTemplate)?(NewHtmlTemplate)?(NewBinaryTemplate)?(NewSpreadsheetTemplate)?$/)",
+          "when": "view == eska.explorer.projects && (viewItem == eskaFilesXmlFile || viewItem =~ /^eskaMetadata(Creatable|Parent)?(File)?(Xdto|Wsdl|Png|TextTemplate(HtmlTemplate)?|HtmlTemplate)?(BinaryTemplate)?(NewDocumentSpreadsheetTemplate)?(NewDocumentTextTemplate)?(NewDocumentBinaryTemplate)?(NewReportSpreadsheetTemplate)?(NewReportTextTemplate)?(NewReportBinaryTemplate)?(NewDataProcessorSpreadsheetTemplate)?(NewDataProcessorTextTemplate)?(NewDataProcessorBinaryTemplate)?(NewDataProcessorHtmlTemplate)?(SpreadsheetTemplate(CellEdit)?)?(TemplateContents)?(RoleRights)?(StyleColorOverride)?$/ || viewItem =~ /^eskaCommonModule(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaModuleObject(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaForm(Parent)?$/ || viewItem =~ /^eskaRoot(Filtered|Unfiltered)?(Sorted)?(Creatable|Parent)?(NewTextTemplate)?(NewHtmlTemplate)?(NewBinaryTemplate)?(NewSpreadsheetTemplate)?$/)",
           "group": "navigation@2"
         },
         {
           "command": "eska.explorer.refreshNode",
-          "when": "view == eska.explorer.projects && (viewItem =~ /^eskaFiles(File)?$/ || viewItem == eskaMetadataGroup || viewItem == eskaModulesGroup || viewItem == eskaGroup || viewItem =~ /^eskaMetadata(Creatable|Parent)?(File)?(Xdto|Wsdl|Png|TextTemplate(HtmlTemplate)?|HtmlTemplate)?(BinaryTemplate)?(NewDocumentSpreadsheetTemplate)?(NewDocumentTextTemplate)?(NewDocumentBinaryTemplate)?(NewReportSpreadsheetTemplate)?(NewReportTextTemplate)?(NewReportBinaryTemplate)?(NewDataProcessorSpreadsheetTemplate)?(NewDataProcessorTextTemplate)?(NewDataProcessorBinaryTemplate)?(NewDataProcessorHtmlTemplate)?(SpreadsheetTemplate(CellEdit)?)?(TemplateContents)?(RoleRights)?$/ || viewItem =~ /^eskaCommonModule(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaModuleObject(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaForm(Parent)?$/ || viewItem =~ /^eskaRoot(Sorted)?(Creatable|Parent)?(NewTextTemplate)?(NewHtmlTemplate)?(NewBinaryTemplate)?(NewSpreadsheetTemplate)?$/ || viewItem =~ /^eskaRootFiltered(Sorted)?(Creatable|Parent)?(NewTextTemplate)?(NewHtmlTemplate)?(NewBinaryTemplate)?(NewSpreadsheetTemplate)?$/ || viewItem =~ /^eskaRootUnfiltered(Sorted)?(Creatable|Parent)?(NewTextTemplate)?(NewHtmlTemplate)?(NewBinaryTemplate)?(NewSpreadsheetTemplate)?$/)",
+          "when": "view == eska.explorer.projects && (viewItem =~ /^eskaFiles((Xml)?File)?$/ || viewItem == eskaMetadataGroup || viewItem == eskaModulesGroup || viewItem == eskaGroup || viewItem =~ /^eskaMetadata(Creatable|Parent)?(File)?(Xdto|Wsdl|Png|TextTemplate(HtmlTemplate)?|HtmlTemplate)?(BinaryTemplate)?(NewDocumentSpreadsheetTemplate)?(NewDocumentTextTemplate)?(NewDocumentBinaryTemplate)?(NewReportSpreadsheetTemplate)?(NewReportTextTemplate)?(NewReportBinaryTemplate)?(NewDataProcessorSpreadsheetTemplate)?(NewDataProcessorTextTemplate)?(NewDataProcessorBinaryTemplate)?(NewDataProcessorHtmlTemplate)?(SpreadsheetTemplate(CellEdit)?)?(TemplateContents)?(RoleRights)?(StyleColorOverride)?$/ || viewItem =~ /^eskaCommonModule(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaModuleObject(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaForm(Parent)?$/ || viewItem =~ /^eskaRoot(Sorted)?(Creatable|Parent)?(NewTextTemplate)?(NewHtmlTemplate)?(NewBinaryTemplate)?(NewSpreadsheetTemplate)?$/ || viewItem =~ /^eskaRootFiltered(Sorted)?(Creatable|Parent)?(NewTextTemplate)?(NewHtmlTemplate)?(NewBinaryTemplate)?(NewSpreadsheetTemplate)?$/ || viewItem =~ /^eskaRootUnfiltered(Sorted)?(Creatable|Parent)?(NewTextTemplate)?(NewHtmlTemplate)?(NewBinaryTemplate)?(NewSpreadsheetTemplate)?$/)",
           "group": "inline@3"
         },
         {
@@ -1164,17 +1174,17 @@
         },
         {
           "command": "eska.explorer.createObject",
-          "when": "view == eska.explorer.projects && (viewItem =~ /^eskaRoot/ || viewItem == eskaMetadataGroup || viewItem == eskaModulesGroup || viewItem =~ /(Creatable|Parent)(File)?(Xdto|Wsdl|Png|TextTemplate(HtmlTemplate)?|HtmlTemplate)?(BinaryTemplate)?(NewDocumentSpreadsheetTemplate)?(NewDocumentTextTemplate)?(NewDocumentBinaryTemplate)?(NewReportSpreadsheetTemplate)?(NewReportTextTemplate)?(NewReportBinaryTemplate)?(NewDataProcessorSpreadsheetTemplate)?(NewDataProcessorTextTemplate)?(NewDataProcessorBinaryTemplate)?(NewDataProcessorHtmlTemplate)?(SpreadsheetTemplate(CellEdit)?)?(TemplateContents)?(RoleRights)?$/) && isWorkspaceTrusted && eska.explorer.metadataObjects",
+          "when": "view == eska.explorer.projects && (viewItem =~ /^eskaRoot/ || viewItem == eskaMetadataGroup || viewItem == eskaModulesGroup || viewItem =~ /(Creatable|Parent)(File)?(Xdto|Wsdl|Png|TextTemplate(HtmlTemplate)?|HtmlTemplate)?(BinaryTemplate)?(NewDocumentSpreadsheetTemplate)?(NewDocumentTextTemplate)?(NewDocumentBinaryTemplate)?(NewReportSpreadsheetTemplate)?(NewReportTextTemplate)?(NewReportBinaryTemplate)?(NewDataProcessorSpreadsheetTemplate)?(NewDataProcessorTextTemplate)?(NewDataProcessorBinaryTemplate)?(NewDataProcessorHtmlTemplate)?(SpreadsheetTemplate(CellEdit)?)?(TemplateContents)?(RoleRights)?(StyleColorOverride)?$/) && isWorkspaceTrusted && eska.explorer.metadataObjects",
           "group": "navigation@4"
         },
         {
           "command": "eska.explorer.copyObject",
-          "when": "view == eska.explorer.projects && (viewItem =~ /^eskaMetadata(Creatable|Parent)?(File)?(Xdto|Wsdl|Png|TextTemplate(HtmlTemplate)?|HtmlTemplate)?(BinaryTemplate)?(NewDocumentSpreadsheetTemplate)?(NewDocumentTextTemplate)?(NewDocumentBinaryTemplate)?(NewReportSpreadsheetTemplate)?(NewReportTextTemplate)?(NewReportBinaryTemplate)?(NewDataProcessorSpreadsheetTemplate)?(NewDataProcessorTextTemplate)?(NewDataProcessorBinaryTemplate)?(NewDataProcessorHtmlTemplate)?(SpreadsheetTemplate(CellEdit)?)?(TemplateContents)?(RoleRights)?$/ || viewItem =~ /^eskaCommonModule(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaModuleObject(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaForm(Parent)?$/) && isWorkspaceTrusted && eska.explorer.metadataObjects",
+          "when": "view == eska.explorer.projects && (viewItem =~ /^eskaMetadata(Creatable|Parent)?(File)?(Xdto|Wsdl|Png|TextTemplate(HtmlTemplate)?|HtmlTemplate)?(BinaryTemplate)?(NewDocumentSpreadsheetTemplate)?(NewDocumentTextTemplate)?(NewDocumentBinaryTemplate)?(NewReportSpreadsheetTemplate)?(NewReportTextTemplate)?(NewReportBinaryTemplate)?(NewDataProcessorSpreadsheetTemplate)?(NewDataProcessorTextTemplate)?(NewDataProcessorBinaryTemplate)?(NewDataProcessorHtmlTemplate)?(SpreadsheetTemplate(CellEdit)?)?(TemplateContents)?(RoleRights)?(StyleColorOverride)?$/ || viewItem =~ /^eskaCommonModule(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaModuleObject(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaForm(Parent)?$/) && isWorkspaceTrusted && eska.explorer.metadataObjects",
           "group": "authoring@2"
         },
         {
           "command": "eska.explorer.deleteObject",
-          "when": "view == eska.explorer.projects && (viewItem =~ /^eskaMetadata(Creatable|Parent)?(File)?(Xdto|Wsdl|Png|TextTemplate(HtmlTemplate)?|HtmlTemplate)?(BinaryTemplate)?(NewDocumentSpreadsheetTemplate)?(NewDocumentTextTemplate)?(NewDocumentBinaryTemplate)?(NewReportSpreadsheetTemplate)?(NewReportTextTemplate)?(NewReportBinaryTemplate)?(NewDataProcessorSpreadsheetTemplate)?(NewDataProcessorTextTemplate)?(NewDataProcessorBinaryTemplate)?(NewDataProcessorHtmlTemplate)?(SpreadsheetTemplate(CellEdit)?)?(TemplateContents)?(RoleRights)?$/ || viewItem =~ /^eskaCommonModule(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaModuleObject(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaForm(Parent)?$/) && isWorkspaceTrusted && eska.explorer.metadataObjects",
+          "when": "view == eska.explorer.projects && (viewItem =~ /^eskaMetadata(Creatable|Parent)?(File)?(Xdto|Wsdl|Png|TextTemplate(HtmlTemplate)?|HtmlTemplate)?(BinaryTemplate)?(NewDocumentSpreadsheetTemplate)?(NewDocumentTextTemplate)?(NewDocumentBinaryTemplate)?(NewReportSpreadsheetTemplate)?(NewReportTextTemplate)?(NewReportBinaryTemplate)?(NewDataProcessorSpreadsheetTemplate)?(NewDataProcessorTextTemplate)?(NewDataProcessorBinaryTemplate)?(NewDataProcessorHtmlTemplate)?(SpreadsheetTemplate(CellEdit)?)?(TemplateContents)?(RoleRights)?(StyleColorOverride)?$/ || viewItem =~ /^eskaCommonModule(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaModuleObject(Creatable|Parent)?(File)?$/ || viewItem =~ /^eskaForm(Parent)?$/) && isWorkspaceTrusted && eska.explorer.metadataObjects",
           "group": "authoring@3"
         },
         {
@@ -1184,7 +1194,7 @@
         },
         {
           "command": "eska.explorer.openInNewTab",
-          "when": "view == eska.explorer.projects && viewItem =~ /^(eskaFiles|eskaFormSource|eskaFormModule|eskaMetadata|eskaCommonModule|eskaModuleObject)(Creatable|Parent)?File(Xdto|Wsdl|Png|TextTemplate(HtmlTemplate)?|HtmlTemplate)?(BinaryTemplate)?(NewDocumentSpreadsheetTemplate)?(NewDocumentTextTemplate)?(NewDocumentBinaryTemplate)?(NewReportSpreadsheetTemplate)?(NewReportTextTemplate)?(NewReportBinaryTemplate)?(NewDataProcessorSpreadsheetTemplate)?(NewDataProcessorTextTemplate)?(NewDataProcessorBinaryTemplate)?(NewDataProcessorHtmlTemplate)?(SpreadsheetTemplate(CellEdit)?)?(TemplateContents)?(RoleRights)?$/",
+          "when": "view == eska.explorer.projects && viewItem =~ /^(eskaFiles(Xml)?|eskaFormSource|eskaFormModule|eskaMetadata|eskaCommonModule|eskaModuleObject)(Creatable|Parent)?File(Xdto|Wsdl|Png|TextTemplate(HtmlTemplate)?|HtmlTemplate)?(BinaryTemplate)?(NewDocumentSpreadsheetTemplate)?(NewDocumentTextTemplate)?(NewDocumentBinaryTemplate)?(NewReportSpreadsheetTemplate)?(NewReportTextTemplate)?(NewReportBinaryTemplate)?(NewDataProcessorSpreadsheetTemplate)?(NewDataProcessorTextTemplate)?(NewDataProcessorBinaryTemplate)?(NewDataProcessorHtmlTemplate)?(SpreadsheetTemplate(CellEdit)?)?(TemplateContents)?(RoleRights)?(StyleColorOverride)?$/",
           "group": "navigation@3"
         }
       ],
@@ -1303,6 +1313,10 @@
         },
         {
           "command": "eska.explorer.importWsdl",
+          "when": "false"
+        },
+        {
+          "command": "eska.explorer.editStyleColorOverride",
           "when": "false"
         },
         {
@@ -1707,7 +1721,7 @@
       }
     ],
     "configuration": {
-      "title": "ESKA: 1C Explorer",
+      "title": "%metadataView%",
       "properties": {
         "eska.explorer.buildExecutable": {
           "type": "string",

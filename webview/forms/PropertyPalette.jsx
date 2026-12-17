@@ -1,5 +1,6 @@
 import { For, Show, Switch, Match, createMemo } from 'solid-js';
 import { PropertyScalar, PropertyValue, ReadonlyFlag } from './PropertyValue.jsx';
+import { isContextMenuKey, openXmlContext, xmlAction, xmlMenuKeys } from './xml-context-menu.js';
 import { InspectorIconButton } from './InspectorIcon.jsx';
 
 function caption(value, state) {
@@ -35,14 +36,20 @@ function Row(props) {
     if (field()) return { kind: 'property', property: field().key, occurrence: value().occurrence };
     if (value().kind === 'qualifier') return { kind: 'attribute', attribute: value().key };
   };
-  const locate = () => { const selection = target(); if (selection) props.locate(selection); };
+  const sourceMenu = event => {
+    const selection = target();
+    if (!selection) return;
+    const identity = props.node.identity;
+    openXmlContext(props.menu, event, label(), [xmlAction(state, 'locateProperty', state.strings.source,
+      () => props.locate({ ...selection, identity }))]);
+  };
   const control = () => props.field(row().id);
   return <tr class={{ 'form-event': value().kind === 'declaredEvent' }} data-palette-id={row().id} data-palette-source={value().sourceKind ?? value().kind}
     data-property-name={value().kind === 'declaredEvent' ? 'Event' : xmlKey()?.name} data-property-namespace={xmlKey() ? xmlKey().namespace ?? '' : undefined}
-    tabindex={target() ? '0' : undefined}
+    tabindex={target() ? '0' : undefined} aria-keyshortcuts={target() ? xmlMenuKeys : undefined}
     data-palette-available={row().available === false ? 'false' : undefined}
     title={hint()}
-    onKeyDown={event => { if (target() && event.target === event.currentTarget && ['F12', 'Enter'].includes(event.key)) { event.preventDefault(); locate(); } }}>
+    onContextMenu={sourceMenu} onKeyDown={event => { if (isContextMenuKey(event)) sourceMenu(event); }}>
     <th>{label()}</th><td class={{ 'form-property-default': value().kind === 'absent' }}>
       <Show when={control()} fallback={<Switch>
         <Match when={handler()}><button class="form-handler" type="button" title={state.strings.handler} onClick={() => props.openHandler(handler().index)}>{handler().handler.name}</button></Match>
@@ -67,7 +74,7 @@ function Row(props) {
 
 export function PropertyPalette(props) {
   const rows = category => props.palette.rows.filter(row => row.category === category && row.available !== false && !props.exclude?.(row));
-  const render = row => <Row row={row()} node={props.node} state={props.state} locate={props.locate}
+  const render = row => <Row row={row()} node={props.node} state={props.state} menu={props.menu} locate={props.locate}
     field={props.field} control={props.control} handlers={props.handlers} openHandler={props.openHandler} editableHandler={props.editableHandler}/>;
   const group = (id, label, entries) => {
     const indexed = createMemo(() => new Map(entries().map(row => [row.id, row])));

@@ -60,6 +60,20 @@ exports.run = async function () {
     if(process.env.ESKA_EXPECT_CONSTRUCTOR_LEGACY_TOOLS==='1')assert.equal(await client.evaluate('document.querySelectorAll(".query-settings,.text-tools,.item-table").length'),0);
     assert.equal(await client.evaluate('document.querySelectorAll("[role=tab]").length'), Number(process.env.ESKA_EXPECT_CONSTRUCTOR_PAGES ?? 11));
     assert.equal(await client.evaluate('document.querySelector("[role=tab]").textContent'), vscode.env.language === 'ru' ? 'Таблицы и поля' : 'Tables and fields');
+    if (process.env.ESKA_QUERY_CSS_RECEIPT) {
+      const css = await until(async () => await client.evaluate(`(() => {
+        const sheet = [...document.styleSheets].find(style => /\\/designer\\.css$|\\/query-designer\\.css$/.test(style.href ?? ""));
+        if (!sheet?.cssRules.length) return null;
+        const metrics = selector => {
+          const element = document.querySelector(selector);
+          const css = getComputedStyle(element);
+          return [css.display, css.gridTemplateColumns, css.gap, css.padding, css.color];
+        };
+        return { href: new URL(sheet.href).pathname, rules: Array.from(sheet.cssRules, rule => rule.cssText),
+          metrics: [metrics(".sections"), metrics(".constructor-apply"), metrics(".query-preview")] };
+      })()`), "query stylesheet loaded and rendered");
+      await fs.writeFile(process.env.ESKA_QUERY_CSS_RECEIPT, JSON.stringify(css));
+    }
     await pick(client);
     await client.evaluate('document.querySelector(".all-fields").click()');
     await until(() => client.evaluate('document.querySelector(".query-preview pre").textContent.includes("Товары.Ref")'), 'Add All acknowledged'); await ready(client);

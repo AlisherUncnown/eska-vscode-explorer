@@ -6,12 +6,13 @@ import { reviewRename } from "./property-rename-review.js";
 import { pickPropertyValue } from "./property-value-picker.js";
 import * as vscode from "vscode";
 import { message } from "./messages.js";
-import { ExplorerError, isRecord } from "./protocol.js";
+import { ExplorerError, isRecord, type WirePath } from "./protocol.js";
 import { objectSynonym, propertyChoices, type PropertyChoice, type PropertyKey } from "./properties.js";
 import { presentedItems, referenceTargets } from "./property-presentation.js";
 import { revealHit } from "./search.js";
 import { metadataIcons } from "./icons.js";
 import { picturePreview, type PicturePreview } from "./picture.js";
+import { visiblePropertyRows, type VisibleProperty } from "./property-rows.js";
 import { nodeKey, type MetadataTree, type TreeEntry } from "./tree.js";
 
 const scopedReferenceReviews = {
@@ -43,7 +44,7 @@ interface ViewState {
   icons: Record<string, Record<string, string>>;
   picture: PicturePreview | { status: "loading" } | undefined;
   editing: EditingView;
-  properties: Pick<PropertyChoice, "index" | "label" | "key" | "caption" | "qualifiers" | "value" | "description" | "presentation">[];
+  properties: VisibleProperty[];
 }
 
 /** One editor tab belongs to one project-scoped metadata identity. */
@@ -74,7 +75,8 @@ class PropertyTab implements vscode.Disposable {
     private readonly openReference: (tree: MetadataTree, entry: TreeEntry) => Promise<void>,
     private readonly closed: () => void) {
     const roots = [vscode.Uri.joinPath(context.extensionUri, "resources", "properties"),
-      vscode.Uri.joinPath(context.extensionUri, "resources", "icons"), vscode.Uri.joinPath(context.extensionUri, "resources", "shared")];
+      vscode.Uri.joinPath(context.extensionUri, "resources", "icons"), vscode.Uri.joinPath(context.extensionUri, "resources", "shared"),
+      vscode.Uri.joinPath(context.extensionUri, "out")];
     const label = entry.node.label.kind === "name" ? entry.node.label.text : entry.node.label.translations[language()];
     const title = `${label} · ${message(vscode.env.language, "properties")}`;
     this.panel = vscode.window.createWebviewPanel("eska.explorer.properties", title, vscode.ViewColumn.Active,
@@ -289,9 +291,18 @@ class PropertyTab implements vscode.Disposable {
     this.editorNotice(key);
   }
 
+  private get compactCard(): boolean {
+    return this.entry.node.metadataKind === "catalog" || this.entry.node.metadataKind === "document";
+  }
+
+  private editingHint(): Parameters<typeof message>[1] {
+    return this.editor.schema?.fields.some(field => field.schema.domain === "styleFontHeight")
+      ? "propertyStyleFontHeightEditingHint" : this.compactCard ? "propertyCompactEditingHint" : "propertyEditingHint";
+  }
+
   /** Editing status updates reuse the current values rather than starting another source load. */
   private editorNotice(key: Parameters<typeof message>[1]): void {
-    this.state = this.makeState(this.state.status, message(vscode.env.language, key));
+    this.state = this.makeState(this.state.status, message(vscode.env.language, key === "propertyEditingHint" ? this.editingHint() : key));
     this.publish();
   }
 
@@ -335,7 +346,7 @@ class PropertyTab implements vscode.Disposable {
       delete this.editor.draftTitles[id];
       this.pendingEdits.delete(id);
       const notice = !this.editor.blocked && !this.editor.busy && !Object.keys(this.editor.drafts).length
-        ? message(vscode.env.language, "propertyEditingHint") : this.state.notice;
+        ? message(vscode.env.language, this.editingHint()) : this.state.notice;
       this.state = this.makeState(this.state.status, notice);
       this.publish();
       return;
@@ -553,7 +564,10 @@ class PropertyTab implements vscode.Disposable {
         title: message(vscode.env.language, "renameScanning"), cancellable: false },
       () => this.tree.request(this.entry.project, "metadata/renamePreview", { objectId, newName: next }, controller.signal)));
       if (controller.signal.aborted || this.disposed || this.tree !== this.currentTree()) return;
-      if (!await reviewRename(vscode, this.context, this.entry.project.info.sourcePath, plan, this.language(), controller.signal)) {
+      const state = this.tree.connection.state;
+      const labels = state.kind === "ready" && state.sourceLabels
+        ? (paths: WirePath[]) => this.tree.request(this.entry.project, "metadata/sourceLabels", { paths }, controller.signal) : undefined;
+      if (!await reviewRename(vscode, this.context, this.entry.project.info.sourcePath, plan, this.language(), controller.signal, labels)) {
         this.renameDraft = undefined; this.editorNotice("propertyEditingHint"); return;
       }
       if (controller.signal.aborted || this.disposed || this.tree !== this.currentTree()) return;
@@ -726,12 +740,13 @@ class PropertyTab implements vscode.Disposable {
         : status === "loading" && this.entry.node.metadataKind === "common-picture" ? { status: "loading" } : undefined,
       labels: {
         unlock: text("propertyUnlock"), lock: text("propertyLock"), editing: text("propertyEditing"),
-        undo: text("propertyUndo"), redo: text("propertyRedo"), apply: text("propertyApply"), cancel: text("propertyCancel"),
+        undo: text("propertyUndo"), redo: text("propertyRedo"), apply: text("propertyApply"), applyComment: text("renameApplyShort"), cancel: text("propertyCancel"),
         changeType: text("propertyChangeType"), unchanged: text("propertyOtherValues"),
         chooseReference: text("propertyChooseReference"), unset: text("propertyUnset"),
         chooseValue: text("propertyChooseValue"), rename: text("rename"), predefinedMove: text("predefinedMoveApply"),
         choiceParameterName: text("propertyChoiceParameterName"), parameterName: text("propertyParameterName"),
         integerRange: text("propertyIntegerRange", "{0}", "{1}"),
+        styleFontHeight: text("propertyStyleFontHeight"), styleFontHeightRange: text("propertyStyleFontHeightRange"),
         inheritedNumerator: text("propertyInheritedNumerator"),
         hierarchyDisabled: text("propertyHierarchyDisabled"),
         extDimensionTypesMissing: text("propertyExtDimensionTypesMissing"),
@@ -752,8 +767,7 @@ class PropertyTab implements vscode.Disposable {
         pictureUnsupported: text("pictureUnsupported"), pictureInvalid: text("pictureInvalid"),
         pictureTooLarge: text("pictureTooLarge"), pictureUnavailable: text("pictureUnavailable"),
       },
-      properties: this.choices.map(({ index, label, key, caption, qualifiers, value, description, presentation }) =>
-        ({ index, label, key, ...(caption ? { caption } : {}), qualifiers, value, description, ...(presentation ? { presentation } : {}) })),
+      properties: visiblePropertyRows(this.choices, this.editor),
     };
   }
 
@@ -769,22 +783,24 @@ class PropertyTab implements vscode.Disposable {
   private html(): string {
     const webview = this.panel.webview;
     const common = webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, "resources", "shared", "ui.css"));
-    const css = webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, "resources", "properties", "view.css"));
+    const icons = webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, "resources", "shared", "toolbar-icons.css"));
+    const css = webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, "out", "properties-view.css"));
     const script = webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, "resources", "properties", "view.js"));
     const lang = vscode.env.language.toLowerCase().startsWith("ru") ? "ru" : "en";
+    const properties = message(lang, "properties");
     return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8">
       <meta name="viewport" content="width=device-width, initial-scale=1">
       <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: ${webview.cspSource}; style-src ${webview.cspSource}; script-src ${webview.cspSource};">
-      <link rel="stylesheet" href="${common}"><link rel="stylesheet" href="${css}"><title>ESKA Properties</title></head>
-      <body class="eska-progress-surface" aria-busy="true"><main class="page"><header class="heading"><div id="breadcrumb" class="breadcrumb"></div>
+      <link rel="stylesheet" href="${common}"><link rel="stylesheet" href="${icons}"><link rel="stylesheet" href="${css}"><title>ESKA: ${properties}</title></head>
+      <body class="eska-progress-surface${this.compactCard ? " compact-properties" : ""}" aria-busy="true"><main class="page"><header class="heading"><div id="breadcrumb" class="breadcrumb"></div>
       <div class="title-row"><h1 id="title"></h1><button id="read-only" class="badge lock-button" type="button"></button><button id="undo" class="history-button" type="button" hidden></button><button id="redo" class="history-button" type="button" hidden></button></div></header>
       <div class="toolbar"><label class="visually-hidden" for="search"></label>
-      <input id="search" type="search" autocomplete="off"><button id="refresh" type="button"></button></div>
+      <input id="search" type="search" autocomplete="off"><button id="refresh" class="refresh-icon" type="button"></button></div>
       <figure id="picture-preview" class="picture-preview" hidden><div class="picture-frame" id="picture-frame">
       <span id="picture-status" role="status"></span></div>
       <figcaption id="picture-caption"></figcaption></figure>
       <p id="count" class="count" aria-live="polite"></p><p id="notice" class="notice" role="status"></p>
-      <section id="items" class="items" aria-label="Properties"></section></main>
+      <section id="items" class="items" aria-label="${properties}"></section></main>
       <script type="module" src="${script}"></script></body></html>`;
   }
 

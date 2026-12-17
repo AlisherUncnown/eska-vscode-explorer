@@ -87,6 +87,32 @@ exports.run = async () => {
           assert.equal(await ui.evaluate("document.querySelector('h1')?.textContent"), "Роли и права");
           assert.equal(await ui.evaluate("document.querySelector('.segmented button')?.textContent"), "По объектам");
         }
+        const captures = process.env.ESKA_HOST_RIGHTS_TOOLBAR;
+        if (captures) {
+          const base = process.env.ESKA_HOST_RIGHTS_TOOLBAR_BASE === "1";
+          const caption = vscode.env.language.startsWith("ru") ? "Обновить" : "Refresh";
+          const toolbar = ".titlebar > button";
+          const info = await ui.evaluate(`(() => {
+            const b=document.querySelector('${toolbar}'), i=getComputedStyle(b,"::before"), r=b.getBoundingClientRect();
+            return {text:b.textContent.trim(), title:b.title, aria:b.getAttribute("aria-label"), width:r.width, height:r.height,
+              icon:i.width, color:i.backgroundColor===getComputedStyle(b).color, clip:i.clipPath, disabled:b.disabled};
+          })()`);
+          assert.equal(info.text, base ? caption : "");
+          assert.equal(info.disabled,false);
+          if (!base) {
+            assert.equal(info.title,caption); assert.equal(info.aria,caption);
+            assert.equal(info.icon,"14px"); assert.equal(info.color,true); assert.match(info.clip,/^path\(/);
+            assert.ok(info.width>=28&&info.height>=26);
+          }
+          await fs.mkdir(captures,{recursive:true});
+          const work = await require("./query-constructor-dom.cjs").connectWorkbench(until);
+          try { await work.screenshot(path.join(captures,base?"roles-before.png":"roles-after.png")); }
+          finally { work.close(); }
+          const revision=view.revision;
+          await click(toolbar);
+          await until(()=>!view.busy && view.revision>revision,"toolbar refresh round-tripped through the real backend");
+          assert.equal(await fs.readFile(rights,"utf8"),initial,"refresh does not write rights");
+        }
         const permissionSelector = `[data-permission-row="${roleId}"] [data-permission="Read"]`;
         const measurePermission = () => ui.evaluate(`(() => {
           const button = document.querySelector(${JSON.stringify(permissionSelector)});

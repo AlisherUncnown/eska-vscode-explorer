@@ -74,3 +74,54 @@ test('native Designer XML snapshots preserve a partial stage and the original in
   assert.deepEqual(await readFile(join(root,'.git/index')), index);
   assert.equal(await readFile(file,'utf8'),work);
 });
+
+test("a failed visual comparison requires explicit XML consent and revalidates the same SCM row", async () => {
+  const { createRequire } = await import("node:module");
+  const { runInNewContext } = await import("node:vm");
+  const compiled = new URL("../out/form-preview/scm-diff.js", import.meta.url);
+  const require = createRequire(compiled);
+  const source = await readFile(compiled, "utf8");
+  for (const [locale, decision, stale] of [
+    ["ru", undefined, false], ["en", "Compare XML", false], ["ru", "Сравнить XML", true],
+  ]) {
+    const calls = [];
+    let selecting;
+    const warning = new Promise(resolve => { selecting = resolve; });
+    const working = { scheme: "file", path: "/workspace/Forms/F/Ext/Form.xml", fsPath: "/workspace/Forms/F/Ext/Form.xml" };
+    const index = { scheme: "git", path: working.path, ref: "index" };
+    const vscode = {
+      env: { language: locale },
+      workspace: { isTrusted: true, fs: { readFile: async () => new Uint8Array() } },
+      window: { showWarningMessage: (...args) => { calls.push(args); return warning; } },
+      commands: { executeCommand: async (...args) => { calls.push(args); } },
+    };
+    const mock = {
+      vscode,
+      "../reveal.js": { relativeFile: () => "Forms/F/Ext/Form.xml" },
+      "node:fs/promises": { realpath: async path => path, lstat: async () => ({ isFile: () => true, size: 12 }) },
+      "../runtime-tools.js": { runtimeJson: async () => { throw new Error("malformed form"); } },
+      "./window.js": {},
+      "./scm-context.js": { scmContext: async () => null },
+    };
+    const module = { exports: {} };
+    runInNewContext(`(function (require, module, exports) {${source}\n})`, { TextDecoder })(
+      key => mock[key] ?? require(key), module, module.exports,
+    );
+    let invalid = false;
+    const pending = module.exports.openFormDiff(
+      { group: "working", label: "F", change: { uri: working, originalUri: working, status: Status.Modified } },
+      { api: { toGitUri: () => index }, repository: {rootUri: {fsPath: "/workspace"}, state:{HEAD:{commit:"a"}}},
+        validate: () => { if (invalid) throw new Error("stale row"); } },
+      "eska", {},
+    );
+    for (let i = 0; i < 10 && !calls.length; i++) await new Promise(resolve => setImmediate(resolve));
+    const ru = locale === "ru";
+    assert.deepEqual(calls, [[ru ? "Не удалось построить визуальное сравнение формы." : "Could not build a visual form comparison.",
+      ru ? "Сравнить XML" : "Compare XML"]], "opening the comparison never opens XML before consent");
+    invalid = stale;
+    selecting(decision);
+    if (stale) await assert.rejects(pending, /stale row/);
+    else assert.equal(await pending, true);
+    assert.deepEqual(calls.slice(1), decision && !stale ? [["vscode.diff", index, working, "F"]] : []);
+  }
+});

@@ -1,3 +1,4 @@
+import { isContextMenuKey, xmlAction, xmlMenuKeys } from './xml-context-menu.js';
 import { openStructuralMenu } from './structural-menu.mjs';
 import { For, Show, createEffect, createMemo, createSignal, onSettled } from 'solid-js';
 import { automaticCommands, text } from './model.mjs';
@@ -90,7 +91,6 @@ export function StructurePane(props) {
     c.ui('folded', folded);
     if (!collapse) virtual.reveal(positions().get(state.selected) ?? -1);
   }
-  const locate = row => c.post({ type: 'locate', target: { kind: 'element', identity: row.node.identity } });
   const addition = row => formAddPlacement(props.index.nodes, state.model.root, state.formLayout, row);
   const movement = (row, delta) => formSiblingMove(props.index.nodes, state.model.root, state.formLayout, row, delta);
   const move = (row, delta) => {
@@ -104,7 +104,7 @@ export function StructurePane(props) {
   function keyboard(event) {
     const list = rows();
     const index = positions().get(state.selected) ?? -1, row = list[index];
-    if (row && (event.key === 'ContextMenu' || event.shiftKey && event.key === 'F10')) {
+    if (row && isContextMenuKey(event)) {
       event.preventDefault();
       contextMenu(row, document.getElementById('form-row-' + row.key) ?? event.currentTarget);
       return;
@@ -132,7 +132,6 @@ export function StructurePane(props) {
         else next = props.index.nodes.get(row?.parent);
         break;
       case 'Enter': if (row) c.select(row.node); break;
-      case 'F12': if (row) locate(row); break;
       default: return;
     }
     if (next) { c.select(next.node, false, event, list); virtual.reveal(list.indexOf(next)); }
@@ -164,7 +163,7 @@ export function StructurePane(props) {
     <Show when={tree() && state.authoring && state.formLayout && paletteOpen()}>
       <ElementPalette controller={c} close={() => { setPaletteOpen(false); paletteToggle?.focus(); }}/>
     </Show>
-    <div ref={virtual.mount} hidden={!tree()} role="tree" aria-multiselectable="true" tabindex="0" class="form-tree" aria-label={state.strings.elements}
+    <div ref={virtual.mount} hidden={!tree()} role="tree" aria-multiselectable="true" aria-keyshortcuts={xmlMenuKeys} tabindex="0" class="form-tree" aria-label={state.strings.elements}
       aria-activedescendant={virtual.visible().some(row => row.key === state.selected) ? `form-row-${state.selected}` : undefined}
       onScroll={virtual.scroll} onKeyDown={keyboard}>
       <Show when={rows().length} fallback={<div class="form-list-empty">{state.strings.noMatches}</div>}>
@@ -279,7 +278,8 @@ export function DataPane(props) {
         id: 'removeDefinition', label: s.editRemove, icon: 'remove', run: () => c.openEditor('remove', target),
       });
     }
-    actions.push({ id: 'locateData', label: s.source, icon: 'xml', run: () => props.locate(row) });
+    if (state.phase === 'ready' && props.canLocate(row)) actions.push(xmlAction(state, 'locateData', s.source, () => props.locate(row)));
+    if (!actions.length) return;
     c.menu.open({ anchor, ...point, label: row.displayPath, actions });
   }
   let grid;
@@ -293,7 +293,7 @@ export function DataPane(props) {
     const list = rows().filter(row => !row.heading);
     const index = list.findIndex(row => row.id === current()?.id);
     const row = list[index];
-    if (row && (event.key === 'ContextMenu' || event.shiftKey && event.key === 'F10')) {
+    if (row && isContextMenuKey(event)) {
       event.preventDefault();
       dataMenu(row, document.getElementById('form-data-' + row.id) ?? event.currentTarget);
       return;
@@ -316,7 +316,6 @@ export function DataPane(props) {
         else if (row?.parent) next = props.index.byData.get(row.parent);
         break;
       case 'Enter': if (row) props.select(row); break;
-      case 'F12': if (row) props.locate(row); break;
       default: return;
     }
     if (next) { props.select(next); virtual.reveal(rows().indexOf(next)); }
@@ -344,7 +343,7 @@ export function DataPane(props) {
     <InspectorTabs tabs={definitionSections} active={state.ui.tab} change={name => c.ui('tab', name)}
       strings={state.strings} label={state.strings.data}/>
     <div ref={element => { grid = element; virtual.mount(element); }} class="form-table-scroll form-data-grid"
-      role="treegrid" aria-label={state.strings[state.ui.tab]} aria-colcount="2" aria-rowcount={rows().length + 1} tabindex="0"
+      role="treegrid" aria-keyshortcuts={xmlMenuKeys} aria-label={state.strings[state.ui.tab]} aria-colcount="2" aria-rowcount={rows().length + 1} tabindex="0"
       aria-activedescendant={virtual.visible().some(isSelected) ? `form-data-${props.activeData.id}` : undefined}
       onScroll={virtual.scroll} onKeyDown={keyboard}>
       <table class="form-definitions" role="presentation">

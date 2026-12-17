@@ -61,7 +61,9 @@ export async function openFormDiff(entry: ScmFileEntry, ctx: ScmFileActionsConte
     const empty = async () => ctx.repository.scmProvider === "eska"
       ? ctx.api.toGitUri(uri, SCM_EMPTY)
       : (await vscode.workspace.openTextDocument({language:"xml", content:""})).uri;
-    await vscode.commands.executeCommand("vscode.diff", before ?? await empty(), after ?? await empty(), entry.label);
+    const left = before ?? await empty(), right = after ?? await empty();
+    ctx.validate();
+    await vscode.commands.executeCommand("vscode.diff", left, right, entry.label);
   };
   const maxXmlBytes = 16 * 1024 * 1024;
   async function read(side?: vscode.Uri) {
@@ -97,8 +99,15 @@ export async function openFormDiff(entry: ScmFileEntry, ctx: ScmFileActionsConte
   }
   catch {
     ctx.validate();
-    void vscode.window.showWarningMessage(ru ? "Визуальная модель недоступна. Открывается XML." : "Visual model unavailable. Opening XML.");
-    await openOriginalXml();
+    const compareXml = ru ? "Сравнить XML" : "Compare XML";
+    const choice = await vscode.window.showWarningMessage(
+      ru ? "Не удалось построить визуальное сравнение формы." : "Could not build a visual form comparison.",
+      compareXml,
+    );
+    if (choice === compareXml && vscode.workspace.isTrusted) {
+      ctx.validate();
+      await openOriginalXml();
+    }
     return true;
   }
   ctx.validate();
@@ -157,7 +166,7 @@ export async function openFormDiff(entry: ScmFileEntry, ctx: ScmFileActionsConte
       }
       if (!main && !detached) { comparisons.delete(identity); releaseXml(); }
     });
-    web.html = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}' ${web.cspSource} 'wasm-unsafe-eval'; style-src ${web.cspSource} 'unsafe-inline'; font-src ${web.cspSource}; img-src ${web.cspSource} data:; connect-src ${web.cspSource}"><link rel="stylesheet" href="${asset("form-preview.css")}"></head><body data-mode="scm"><div id="root"></div><script id="form-preview-script" nonce="${nonce}" data-picture-root="${web.asWebviewUri(pictures)}/" src="${asset("form-preview.js")}"></script></body></html>`;
+    web.html = `<!doctype html><html lang="${ru ? "ru" : "en"}"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}' ${web.cspSource} 'wasm-unsafe-eval'; style-src ${web.cspSource} 'unsafe-inline'; font-src ${web.cspSource}; img-src ${web.cspSource} data:; connect-src ${web.cspSource}"><link rel="stylesheet" href="${asset("form-preview.css")}"></head><body data-mode="scm"><div id="root"></div><script id="form-preview-script" nonce="${nonce}" data-picture-root="${web.asWebviewUri(pictures)}/" src="${asset("form-preview.js")}"></script></body></html>`;
     return panel;
   }
   try {

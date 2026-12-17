@@ -58,7 +58,7 @@ export function Inspector(props) {
       value={() => props.layout.left} factor={() => 100 / props.layout.width}
       change={value => resize(detached() ? 'detachedLeft' : 'left', props.layout.leftMinimum, props.layout.leftMaximum, value)}/>
     <DataPane controller={c} index={index()} terms={terms} activeData={activeData()} relatedData={relatedData()}
-      reveal={dataReveal()} editTarget={selectedDefinition()} revealed={revealedData()} clearReveal={() => setDataReveal('')} select={selectData} locate={locateData} pluralRules={pluralRules()}/>
+      reveal={dataReveal()} editTarget={selectedDefinition()} revealed={revealedData()} clearReveal={() => setDataReveal('')} select={selectData} locate={locateData} canLocate={dataTarget} pluralRules={pluralRules()}/>
     <Show when={!detached()} fallback={
       <Splitter class="form-splitter form-inspector-sash--detached" label={state.strings.resizeInspector}
         range={{ minimum: props.layout.minimumHeight, maximum: props.layout.maximumTreeHeight }}

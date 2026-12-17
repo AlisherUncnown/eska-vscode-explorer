@@ -101,7 +101,11 @@ async function editTransactions(ui, view, read, original) {
 async function editLoan(ui, view, read, original) {
   const config = 'http://v8.1c.ru/8.1/data/enterprise/current-config';
   await until(() => click(ui, action('addDefinition')), 'open data attribute editor');
+  assert.ok(await input(ui, 'dialog input[required]', '1Invalid'));
+  assert.equal(await dom(ui, () => document.querySelector('dialog input[required]').checkValidity()), false);
   await until(() => input(ui, 'dialog input[required]', 'EskaAcceptanceType'), 'attribute name');
+  assert.equal(await dom(ui, () => document.querySelector('dialog input[required]').checkValidity()), true);
+  assert.deepEqual(ui.scriptErrors(), [], 'typing a definition name must not throw in the webview');
   assert.ok(await input(ui, 'dialog .form-type-editor input[type=search]', 'ВыдачаЗайма'));
   assert.ok(await input(ui, 'dialog .form-type-editor select[aria-label]', JSON.stringify([config, 'DocumentRef.ВыдачаЗайма']), 'change'));
   assert.ok(await input(ui, 'dialog .form-type-editor select[aria-label]', JSON.stringify(['http://www.w3.org/2001/XMLSchema', 'decimal']), 'change'));

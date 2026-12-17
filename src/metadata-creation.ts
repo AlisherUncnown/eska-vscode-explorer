@@ -3,6 +3,7 @@ import { readFile, stat } from "node:fs/promises";
 import { isDeepStrictEqual } from "node:util";
 import { ExplorerError, isRecord, MAX_RESPONSE } from "./protocol.js";
 import { withProjectTreeProgress } from "./view-progress.js";
+import { ApplyReview } from "./apply-review.js";
 import { existingSource } from "./source.js";
 import { message, type MessageKey } from "./messages.js";
 import type { MetadataTree, TreeEntry } from "./tree.js";
@@ -16,12 +17,14 @@ type Prompt = { token: vscode.CancellationToken; check(): void; language: Langua
 /** The native wizard owns temporary views only; Rust owns validation, identities and source writes. */
 export class MetadataCreation implements vscode.Disposable {
   private readonly documents = new Map<string, string>();
+  private readonly review: ApplyReview;
   private readonly provider: vscode.Disposable;
   private active: vscode.CancellationTokenSource | undefined;
   private serial = 0;
   private disposed = false;
 
   constructor(private readonly api: typeof vscode, private readonly readOnly: (document: vscode.TextDocument) => boolean) {
+    this.review = new ApplyReview(api);
     this.provider = api.workspace.registerTextDocumentContentProvider(SCHEME, {
       provideTextDocumentContent: uri => {
         const text = this.documents.get(uri.toString());
@@ -32,7 +35,7 @@ export class MetadataCreation implements vscode.Disposable {
   }
 
   /** A replaced backend cancels pending inputs before they can publish into a different project. */
-  stale(): void { this.active?.cancel(); this.active = undefined; }
+  stale(): void { this.active?.cancel(); this.active = undefined; this.review.dispose(); }
   dispose(): void { this.disposed = true; this.stale(); this.provider.dispose(); this.documents.clear(); }
 
   async run(tree: MetadataTree, entry: TreeEntry, current: () => MetadataTree | undefined, language: Language, initialKind?: CreationKind): Promise<string | undefined> {
@@ -43,7 +46,7 @@ export class MetadataCreation implements vscode.Disposable {
       if (this.disposed || scope.token.isCancellationRequested || tree !== current()) throw new ExplorerError("cancelled");
       if (!this.api.workspace.isTrusted) throw new ExplorerError("untrusted");
     } };
-    const uris: vscode.Uri[] = []; let committing = false;
+    const uris: vscode.Uri[] = []; let committing = false, opening: Thenable<unknown> | undefined;
     try {
       const owner = entry.node.id.objectId;
       const schema = creationSchema(await withProjectTreeProgress(this.api.window, () =>
@@ -62,13 +65,23 @@ export class MetadataCreation implements vscode.Disposable {
       const before = this.api.Uri.from({ scheme: SCHEME, path: `/${key}/before.xml` });
       const after = this.api.Uri.from({ scheme: SCHEME, path: `/${key}/after.xml` });
       uris.push(before, after); this.documents.set(before.toString(), preview.before); this.documents.set(after.toString(), preview.after);
-      await this.api.commands.executeCommand("vscode.diff", before, after, message(language, "creationReviewTitle", request.name), { preview: true });
+      const ownerLabel = entry.node.label.kind === "name" ? entry.node.label.text : entry.node.label.translations[language];
+      const kind = schema.kindOptions.find(option => option.value === request.kind)?.caption[language];
+      const title = kind ? `${kind}: ${request.name}` : request.name;
+      const types = request.types.map(type => (type.kind === "reference"
+        ? schema.references.find(item => item.object === type.object) : schema.capabilities.primitiveTypes.find(item => item.default.kind === type.kind))?.caption[language]);
+      const labels = schema.capabilities.fieldCaptions;
+      const detail = [
+        message(language, "creationReviewNotice", ownerLabel),
+        types.length && `${labels.type![language]}: ${types.join(", ")}`,
+        ...request.synonyms.map(value => `${labels.synonym![language]} (${value.language}): ${value.content}`),
+        request.comment && `${labels.comment![language]}: ${request.comment}`,
+      ].filter(Boolean).join("\n");
+      if (!await this.review.show(title, detail, message(language, "creationApply"), message(language, "projectActionCancel"), undefined, {
+        title: message(language, "creationReviewTitle"), label: message(language, "creationCompareXml"),
+        open: () => { opening = this.api.commands.executeCommand("vscode.diff", before, after, title, { preview: true }).then(undefined, () => undefined); },
+      })) return;
       prompt.check();
-      const apply = message(language, "creationApply");
-      const selected = await this.api.window.showInformationMessage(message(language, "creationReviewNotice", request.name),
-        apply, message(language, "propertyCancel"));
-      prompt.check();
-      if (selected !== apply || !this.reviewOpen(before, after)) return;
       await this.checkedPreview(path, plan); prompt.check();
       committing = true;
       // This call is never retried, including a lost acknowledgement after a successful write.
@@ -85,6 +98,7 @@ export class MetadataCreation implements vscode.Disposable {
     } finally {
       if (this.active === scope) this.active = undefined;
       scope.dispose();
+      await opening;
       await this.closeReview(uris);
     }
   }
@@ -167,11 +181,6 @@ export class MetadataCreation implements vscode.Disposable {
     if (document.isDirty) throw new ExplorerError("requestFailed", "creation_dirty_source");
     if (this.readOnly(document)) throw new ExplorerError("requestFailed", "property_read_only");
     return preview;
-  }
-
-  private reviewOpen(before: vscode.Uri, after: vscode.Uri): boolean {
-    return this.api.window.tabGroups.all.some(group => group.tabs.some(tab => tab.input instanceof this.api.TabInputTextDiff
-      && tab.input.original.toString() === before.toString() && tab.input.modified.toString() === after.toString()));
   }
 
   private async closeReview(uris: vscode.Uri[]): Promise<void> {

@@ -2,18 +2,21 @@ import type * as vscode from "vscode";
 import { randomBytes } from "node:crypto";
 import { ExplorerError, isRecord, isWirePath, type WirePath } from "./protocol.js";
 import { hasDirtySource, nativePath, resolveSourcePath } from "./source.js";
+import { ordinaryRoleRightLabel } from "./role-right-labels.js";
 import type { MetadataTree, TreeEntry } from "./tree.js";
 
 type Language = "ru-RU" | "en-US";
-type Identity = { id: string; name: string };
-type Right = { objectId: string; roleId: string; name: string; enabled: boolean; editable: boolean; restricted: boolean };
+type Identity = { id: string; name: string; kind?: string | undefined; configuration?: true | undefined };
+const additionalObjectKinds = ["information-register", "accumulation-register", "report", "data-processor", "subsystem", "accounting-register", "calculation-register", "chart-of-accounts", "chart-of-calculation-types", "document-journal", "exchange-plan", "chart-of-characteristic-types", "business-process", "task", "constant", "common-form", "external-data-source", "common-command"];
+type Right = { objectId: string; roleId: string; name: string; enabled: boolean; declared?: boolean | undefined; editable: boolean; restricted: boolean; category?: string | undefined; caption?: Record<Language, string> | undefined };
 const hash = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
 export function roleRightsTarget(entry: TreeEntry, extensions = false): { roleId: string } | { objectId: string } | undefined {
   const type = entry.project.info.type;
   if ((type !== "configuration" && !(extensions && type === "extension")) || entry.node.id.kind !== "object") return;
   const id = entry.node.id.objectId;
   if (/^role:[^/]+$/.test(id)) return { roleId: id };
-  if ((type === "extension" ? /^catalog:[^/]+$/ : /^(catalog|document):[^/]+$/).test(id)) return { objectId: id };
+  if ((type === "extension" ? /^catalog:[^/]+$/ : /^(catalog|document):[^/]+$/).test(id)
+    || type === "configuration" && additionalObjectKinds.includes(entry.node.metadataKind ?? "") && !id.includes("/")) return { objectId: id };
 }
 
 function identities(value: unknown): Identity[] {
@@ -23,10 +26,10 @@ function identities(value: unknown): Identity[] {
     if (!isRecord(item) || typeof item.id !== "string" || typeof item.name !== "string" || seen.has(item.id))
       throw new ExplorerError("protocolInvalid");
     seen.add(item.id);
-    return { id: item.id, name: item.name };
+    return { id: item.id, name: item.name, kind: typeof item.kind === "string" ? item.kind : undefined, configuration: item.scope === "configuration" ? true : undefined };
   });
 }
-function readRights(value: unknown, objectId: string, roleId: string): Right[] {
+function readRights(value: unknown, objectId: string, roleId: string, configuration: boolean): Right[] {
   if (!Array.isArray(value) || value.length > 128) throw new ExplorerError("protocolInvalid");
   const seen = new Set<string>();
   return value.map(row => {
@@ -34,7 +37,12 @@ function readRights(value: unknown, objectId: string, roleId: string): Right[] {
       || typeof row.enabled !== "boolean" || typeof row.editable !== "boolean" || typeof row.restricted !== "boolean"
       || seen.has(row.name)) throw new ExplorerError("protocolInvalid");
     seen.add(row.name);
-    return { objectId, roleId, name: row.name, enabled: row.enabled, editable: row.editable, restricted: row.restricted };
+    const text = row.caption;
+    const caption = configuration && isRecord(text) && typeof text["ru-RU"] === "string" && typeof text["en-US"] === "string"
+      ? { "ru-RU": text["ru-RU"], "en-US": text["en-US"] } : undefined;
+    const category = configuration && typeof row.category === "string" ? row.category : undefined;
+    return { objectId, roleId, name: row.name, enabled: row.enabled, editable: row.editable && (!configuration || !!caption),
+      declared: typeof row.declared === "boolean" ? row.declared : undefined, restricted: row.restricted, category, caption };
   });
 }
 function sourcePaths(value: unknown): WirePath[] {
@@ -46,13 +54,13 @@ function sourcePaths(value: unknown): WirePath[] {
 type Target = NonNullable<ReturnType<typeof roleRightsTarget>>;
 type Mode = "object" | "role";
 type Pair = { roleId: string; objectId: string };
-type Row = { id: string; name: string; pair: Pair; snapshot: string; paths: WirePath[]; writable: boolean; rights: Right[] };
+type Row = Identity & { pair: Pair; snapshot: string; paths: WirePath[]; writable: boolean; rights: Right[] };
 type Change = { name: string; enabled: boolean };
 type Plan = { row: Row; changes: Change[]; outputSnapshot: string; paths: WirePath[] };
 type View = {
   panel: vscode.WebviewPanel; tree: MetadataTree; project: TreeEntry["project"]; language: Language; current: () => boolean;
   mode: Mode; anchor: string; focus: string; revision: number;
-  objects: Identity[]; roles: Identity[]; rows: Row[]; unavailable: string[]; busy: boolean;
+  objects: Identity[]; roles: Identity[]; configuration?: Identity | undefined; configurationMode?: boolean | undefined; rows: Row[]; unavailable: string[]; busy: boolean;
   search: string; offset: number; total: number; draft: Map<string, boolean>; plan?: Plan;
   notice: string; needsRefresh: boolean; loaded: boolean;
 };
@@ -84,8 +92,9 @@ export class RoleRightsEditor {
       return;
     }
     const assets = this.api.Uri.joinPath(this.extensionUri, "out");
+    const shared = this.api.Uri.joinPath(this.extensionUri, "resources", "shared");
     const panel = this.api.window.createWebviewPanel("eska.roleRights", language === "ru-RU" ? "Роли и права 1С" : "1C Roles and Permissions",
-      this.api.ViewColumn.Active, { enableScripts: true, localResourceRoots: [assets] });
+      this.api.ViewColumn.Active, { enableScripts: true, localResourceRoots: [assets, shared] });
     const newView: View = { panel, tree, project: entry.project, current, language, mode: modeOf(target), anchor: idOf(target), focus: "", revision: 0,
       objects: [], roles: [], rows: [], unavailable: [], busy: false, search: "", offset: 0, total: 0, draft: new Map(), notice: "", needsRefresh: false, loaded: false };
     this.views.set(entry.project, newView);
@@ -93,7 +102,7 @@ export class RoleRightsEditor {
     panel.webview.onDidReceiveMessage(message => { void this.receive(newView, message).catch(() => undefined); });
     const nonce = randomBytes(18).toString("base64");
     const uri = (name: string) => panel.webview.asWebviewUri(this.api.Uri.joinPath(assets, name));
-    panel.webview.html = `<!DOCTYPE html><html lang="${language}"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}'; style-src ${panel.webview.cspSource}"><link rel="stylesheet" href="${uri("role-rights.css")}"></head><body><main id="root"></main><script nonce="${nonce}" src="${uri("role-rights.js")}"></script></body></html>`;
+    panel.webview.html = `<!DOCTYPE html><html lang="${language}"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}'; style-src ${panel.webview.cspSource}"><link rel="stylesheet" href="${uri("role-rights.css")}"><link rel="stylesheet" href="${panel.webview.asWebviewUri(this.api.Uri.joinPath(shared, "toolbar-icons.css"))}"></head><body><main id="root"></main><script nonce="${nonce}" src="${uri("role-rights.js")}"></script></body></html>`;
     await this.action(newView, () => this.refresh(newView), false);
   }
 
@@ -112,9 +121,18 @@ export class RoleRightsEditor {
   private async refresh(v: View): Promise<void> {
     const directory = await this.request(v, "metadata/roleRights");
     this.check(v);
-    v.objects = identities(directory.objects);
+    const objects = identities(directory.objects);
+    v.configuration = objects.find(item => item.configuration);
+    v.configurationMode = !!v.configuration && v.configurationMode;
+    v.objects = objects.filter(item => !item.configuration);
     v.roles = identities(directory.roles);
-    if (!this.own(v).some(item => item.id === v.anchor)) v.anchor = this.own(v)[0]?.id ?? "";
+    if (!this.own(v).some(item => item.id === v.anchor)) {
+      v.anchor = ""; v.rows = []; v.unavailable = []; v.total = 0; v.focus = ""; v.revision++;
+      v.needsRefresh = false;
+      v.notice = this.t(v,"Объект не поддерживается редактором прав.", "The permissions editor does not support this target.");
+      await this.publish(v, true);
+      return;
+    }
     v.needsRefresh = false;
     await this.publish(v, true);
     await this.load(v);
@@ -122,14 +140,21 @@ export class RoleRightsEditor {
 
   private async navigate(v: View, target: Target, focus = ""): Promise<void> {
     const mode = modeOf(target), id = idOf(target);
-    if (!(mode === "object" ? v.objects : v.roles).some(item => item.id === id)) return;
+    if (!(mode === "object" ? v.objects : v.roles).some(item => item.id === id)) {
+      v.notice = this.t(v,"Объект не поддерживается редактором прав.", "The permissions editor does not support this target.");
+      return;
+    }
+    if (mode !== v.mode) v.configurationMode = false;
     v.mode = mode; v.anchor = id; v.focus = focus; v.offset = 0; v.search = "";
     await this.load(v);
   }
 
   private async load(v: View): Promise<void> {
     const query = v.search.toLocaleLowerCase(v.language);
-    const relevant = this.other(v).filter(item => item.name.toLocaleLowerCase(v.language).includes(query) || item.id.toLocaleLowerCase(v.language).includes(query));
+    const configuration = v.configurationMode && v.mode === "role" ? v.configuration : undefined;
+    const available = this.other(v);
+    const relevant = configuration ? [configuration] : query ? available.filter(item =>
+      item.name.toLocaleLowerCase(v.language).includes(query) || item.id.toLocaleLowerCase(v.language).includes(query)) : available;
     v.total = relevant.length;
     v.offset = Math.max(0, Math.min(v.offset, Math.floor(Math.max(v.total - 1, 0) / PAGE) * PAGE));
     const page = v.anchor ? relevant.slice(v.offset, v.offset + PAGE) : [];
@@ -142,9 +167,9 @@ export class RoleRightsEditor {
         const pair = mode === "object" ? { objectId: fixed, roleId: item.id } : { roleId: fixed, objectId: item.id };
         try {
           const info = await this.request(v, "metadata/roleRights", pair);
-          if (!hash(info.snapshot) || typeof info.writable !== "boolean") throw new ExplorerError("protocolInvalid");
-          return { id: item.id, name: item.name, pair, snapshot: info.snapshot, paths: sourcePaths(info.paths),
-            writable: info.writable, rights: readRights(info.rights, pair.objectId, pair.roleId) };
+          if (!hash(info.snapshot) || typeof info.writable !== "boolean" || configuration && info.scope !== "configuration") throw new ExplorerError("protocolInvalid");
+          return { ...item, pair, snapshot: info.snapshot, paths: sourcePaths(info.paths),
+            writable: info.writable, rights: readRights(info.rights, pair.objectId, pair.roleId, !!configuration) };
         } catch { return item.id; }
       }));
       this.check(v);
@@ -158,8 +183,9 @@ export class RoleRightsEditor {
     if (!this.valid(v)) return;
     await v.panel.webview.postMessage({ type: "roleState", language: v.language, mode: v.mode, anchor: v.anchor, focus: v.focus, revision: v.revision,
       ...(directory ? { objects: v.objects, roles: v.roles } : {}),
-      rows: v.rows.map(row => ({ id: row.id, name: row.name, writable: row.writable,
-        rights: row.rights.map(({ name, enabled, editable, restricted }) => ({ name, enabled, editable, restricted })) })),
+      configurationAvailable: !!v.configuration, configurationMode: !!v.configurationMode,
+      rows: v.rows.map(row => ({ id: row.id, name: row.name, kind: row.kind, writable: row.writable,
+        rights: row.rights.map(({ name, enabled, declared, editable, restricted, caption, category }) => ({ name, enabled, declared, editable, restricted, caption, category })) })),
       busy: v.busy, unavailable: v.unavailable.map(id => this.other(v).find(entry => entry.id === id)?.name ?? id),
       query: v.search, offset: v.offset, total: v.total, pageSize: PAGE, notice: v.notice, needsRefresh: v.needsRefresh,
       draft: [...v.draft].map(([name, enabled]) => ({ name, enabled })),
@@ -211,7 +237,16 @@ export class RoleRightsEditor {
       await work();
     } catch (problem) {
       const code = problem instanceof ExplorerError ? problem.domain ?? problem.code : undefined;
-      v.notice = code === "role_dirty" ? this.t(v,"Сохрани открытые файлы роли и конфигурации, затем повтори.", "Save the open role and configuration files, then try again.")
+      const details = problem instanceof ExplorerError ? problem.details : undefined;
+      const row = v.rows.find(item => item.id === v.focus);
+      const caption = (name: string) => row?.rights.find(right => right.name === name)?.caption?.[v.language]
+        ?? (v.configurationMode ? name : ordinaryRoleRightLabel(name, v.language));
+      const missing = details?.missing;
+      v.notice = details?.reason === "role_right_dependencies" && typeof details.right === "string"
+        && Array.isArray(missing) && missing.length > 0 && missing.every((name): name is string => typeof name === "string")
+        ? this.t(v, `Для права «${caption(details.right)}» недоступны обязательные права: ${missing.map(caption).join(", ")}.`,
+          `“${caption(details.right)}”: required permissions unavailable: ${missing.map(caption).join(", ")}.`)
+        : code === "role_dirty" ? this.t(v,"Сохрани открытые файлы роли и конфигурации, затем повтори.", "Save the open role and configuration files, then try again.")
         : code === "role_read_only" ? this.t(v,"Файл прав доступен только для чтения.", "The rights file is read-only.")
         : writing && v.needsRefresh ? this.t(v,"Не удалось подтвердить запись. Обнови данные перед повтором.", "Write could not be confirmed. Refresh before retrying.")
         : this.t(v,"Не удалось проверить изменения. Проверь зависимости прав и актуальность файлов.", "Could not review the changes. Check permission dependencies and file freshness.");
@@ -234,21 +269,27 @@ export class RoleRightsEditor {
           await this.action(v, () => this.navigate(v, expected(v.mode, id)), false); return;
         }
         break;
+      case "configuration":
+        if (v.mode === "role" && v.configuration && noDraft()) {
+          v.configurationMode = !v.configurationMode; v.offset = 0; v.focus = "";
+          await this.action(v, () => this.load(v), false); return;
+        }
+        break;
       case "mode":
         if ((value.mode === "object" || value.mode === "role") && value.mode !== v.mode && noDraft()) {
-          const mode = value.mode, anchor = v.rows.find(row => row.id === v.focus)?.id ?? this.other(v)[0]?.id;
+          const mode = value.mode, anchor = !v.configurationMode && v.rows.find(row => row.id === v.focus)?.id || this.other(v)[0]?.id;
           if (anchor) await this.action(v, () => this.navigate(v, expected(mode, anchor), v.anchor), false);
           return;
         }
         break;
       case "page":
-        if (noDraft() && (value.delta === -1 || value.delta === 1)) {
+        if (!v.configurationMode && noDraft() && (value.delta === -1 || value.delta === 1)) {
           v.offset += numberOf(value.delta) * PAGE;
           await this.action(v, () => this.load(v), false); return;
         }
         break;
       case "search":
-        if (typeof value.query === "string" && value.query.length <= 128 && value.query !== v.search && noDraft()) {
+        if (!v.configurationMode && typeof value.query === "string" && value.query.length <= 128 && value.query !== v.search && noDraft()) {
           v.search = value.query; v.offset = 0;
           await this.action(v, () => this.load(v), false); return;
         }

@@ -33,6 +33,7 @@ try {
   await mkdir(join(root, "profile", "User"), { recursive: true });
   await writeFile(join(root, "profile", "User", "settings.json"), JSON.stringify({
     "workbench.startupEditor": "none", "onboarding.enabled": false,
+    ...(basename(suite) === "style-color-override-host.cjs" ? { "window.dialogStyle": "custom", "chat.disableAIFeatures": true } : {}),
     "telemetry.telemetryLevel": "off", "extensions.autoUpdate": false,
     "extensions.autoCheckUpdates": false, "update.mode": "none",
     ...(!nativeFormContext && ["scm-form-review-host.cjs", "scm-form-context-host.cjs", "scm-lines-host.cjs", "scm-history-host.cjs"].includes(basename(suite)) ? { "git.enabled": false, "eska.explorer.scm.mode": "eska" } : {}),
@@ -40,7 +41,8 @@ try {
       ? { "eska.explorer.scm.mode": "both" } : {}),
   }));
   const fixture = await createTreeProject(join(root, "project"), ["language-reference-host.cjs", "language-library-host.cjs", "language-add-host.cjs"].includes(basename(suite)) ? "processing" : process.env.ESKA_HOST_PROJECT_TYPE ?? "configuration");
-  if (basename(suite) === "scm-history-host.cjs") await (await import(pathToFileURL(suite).href)).prepare(fixture);
+  if (["scm-history-host.cjs", "document-form-wizard-host.cjs", "workspace-xml-navigation-host.cjs"].includes(basename(suite)))
+    await (await import(pathToFileURL(suite).href)).prepare(fixture);
   // Auto-activation can open metadata before the suite starts; publish this fixture first.
   const commonTemplateFixture = {
     "common-binary-profiles-host.cjs": "ESKA_HOST_COMMON_BINARY",
@@ -64,6 +66,7 @@ try {
     "extension-own-form-module-host.cjs": process.env.ESKA_HOST_EXTENSION_COMMON,
     "extension-own-common-form-module-host.cjs": process.env.ESKA_HOST_EXTENSION_COMMON,
     "extension-own-role-rights-host.cjs": process.env.ESKA_HOST_EXTENSION_COMMON,
+    "extension-own-style-rgb-host.cjs": process.env.ESKA_HOST_EXTENSION_COMMON,
     "extension-own-picture-host.cjs": process.env.ESKA_HOST_EXTENSION_COMMON,
     "extension-own-picture-png-host.cjs": process.env.ESKA_HOST_EXTENSION_COMMON,
     "extension-own-catalog-modules-host.cjs": process.env.ESKA_HOST_EXTENSION_COMMON,
@@ -98,6 +101,13 @@ try {
   }
   if (basename(suite) === "role-rights-host.cjs") {
     fixture.roleRights = await (await import("./role-rights-fixture.cjs")).prepare(fixture);
+  }
+  if (basename(suite) === "rename-host.cjs") {
+    // The watcher must start with the complete rename source, not a partially updated project.
+    await rm(join(fixture.source, "Catalogs/Товары/Ext/ManagerModule.bin"));
+    await mkdir(join(fixture.source, "Ext"), { recursive: true });
+    await writeFile(join(fixture.source, "Ext/ParentConfigurations.bin"), "{6,0,0,0,0,0}");
+    await writeFile(join(fixture.source, "Ext/SessionModule.bsl"), '\ufeffA = Catalogs.Товары;\r\nB = "Товары";\r\n');
   }
   if (basename(suite) === "module-tab-labels-host.cjs") {
     fixture.documentModules = await addDocumentModules(fixture);
@@ -168,7 +178,7 @@ try {
     const fields = Array.from({ length: 48 }, (_, index) => `${index} AS КолонкаРезультата${index}WithLongEnglishName`).join(',\r\n|');
     await writeFile(fixture.module, `\ufeffПроцедура Test()\r\nQ = "SELECT ${fields}\r\n|FROM (SELECT 1 AS NestedValue) AS Child";\r\nКонецПроцедуры\r\n`);
   }
-  if (["scm-form-review-host.cjs", "form-page-search-host.cjs", "form-compound-workflow-host.cjs", "form-selection-workflow-host.cjs", "form-interaction-host.cjs", "form-property-layout-host.cjs", "form-checkout-host.cjs", "form-preview-uri-host.cjs", "form-profile-host.cjs", "form-command-set-host.cjs", "form-editor-host.cjs", "form-preview-window-host.cjs", "form-handler-authoring-host.cjs", "form-preview-host.cjs", "form-multiple-windows-host.cjs", "form-lifecycle-host.cjs", "form-reconnect-host.cjs", "form-restore-host.cjs", "form-detached-space-host.cjs", "form-property-catalogue-host.cjs"].includes(basename(suite))) fixture.form = await (await import("./form-fixture.mjs")).createFormSource(fixture);
+  if (["scm-form-review-host.cjs", "form-attribute-review-host.cjs", "form-page-search-host.cjs", "form-compound-workflow-host.cjs", "form-selection-workflow-host.cjs", "form-interaction-host.cjs", "form-property-layout-host.cjs", "form-checkout-host.cjs", "form-preview-uri-host.cjs", "form-profile-host.cjs", "form-command-set-host.cjs", "form-editor-host.cjs", "form-preview-window-host.cjs", "form-handler-authoring-host.cjs", "form-preview-host.cjs", "form-multiple-windows-host.cjs", "form-lifecycle-host.cjs", "form-reconnect-host.cjs", "form-restore-host.cjs", "form-detached-space-host.cjs", "form-property-catalogue-host.cjs"].includes(basename(suite))) fixture.form = await (await import("./form-fixture.mjs")).createFormSource(fixture);
   if (basename(suite) === "scm-form-context-host.cjs") fixture.form = await (await import("./form-fixture.mjs")).createPictureFormSource(fixture);
   if (basename(suite) === "form-profile-host.cjs") {
     const projectFile = join(fixture.root, "eska.toml");
@@ -181,6 +191,7 @@ try {
     await writeFile(fixture.form.module, "// Form module\n");
   }
   if (basename(suite) === "form-inspectors-host.cjs") fixture.form = await (await import("./form-fixture.mjs")).createFormInspectorSource(fixture);
+  if (basename(suite) === "form-explicit-xml-host.cjs") fixture.form = await (await import("./form-fixture.mjs")).createFormHandlerSource(fixture);
   if (basename(suite) === "form-header-layout-host.cjs") fixture.form = await (await import("./form-fixture.mjs")).createHeaderLayoutSource(fixture);
   if (basename(suite) === "form-inspector-navigation-host.cjs") fixture.form = await (await import("./form-fixture.mjs")).createInspectorNavigationSource(fixture);
   if (basename(suite) === "form-handlers-host.cjs") fixture.form = await (await import("./form-fixture.mjs")).createFormHandlerSource(fixture);
@@ -213,7 +224,24 @@ try {
   if (basename(suite) === "form-button-links-host.cjs") fixture.buttonTypes = await (await import("./form-fixture.mjs")).createButtonLinksSource(fixture);
   if (basename(suite) === "form-button-types-host.cjs") fixture.buttonTypes = await (await import("./form-fixture.mjs")).createButtonTypesSource(fixture);
   if (basename(suite) === "form-picture-composition-host.cjs") fixture.pictureComposition = await (await import("./form-fixture.mjs")).createPictureCompositionSource(fixture);
-  if (basename(suite) === "form-style-composition-host.cjs") fixture.styleComposition = await (await import("./form-fixture.mjs")).createStyleCompositionSource(fixture);
+  if (["form-style-composition-host.cjs", "style-color-override-host.cjs", "extension-own-style-font-height-host.cjs"].includes(basename(suite))) {
+    fixture.styleComposition = await (await import("./form-fixture.mjs")).createStyleCompositionSource(fixture);
+    if (basename(suite) === "style-color-override-host.cjs" && process.env.ESKA_STYLE_LOCALIZED_DEMO === "1") {
+      // Only the disposable demo copy gets authored synonyms; the native fixture remains byte-exact.
+      for (const [file, ru, en] of [
+        ["Styles/F_ReportStyle.xml", "Стиль отчёта", "Report style"],
+        ["StyleItems/F_ProbeColor.xml", "Цвет отчёта", "Report color"],
+        ["StyleItems/F_ProbeFont.xml", "Шрифт отчёта", "Report font"],
+      ]) {
+        const descriptor = join(fixture.styleComposition.members.first.source, file);
+        const content = await readFile(descriptor, "utf8");
+        const localized = content.replace("<Synonym/>", "<Synonym><v8:item><v8:lang>ru</v8:lang><v8:content>"
+          + ru + "</v8:content></v8:item><v8:item><v8:lang>en</v8:lang><v8:content>" + en + "</v8:content></v8:item></Synonym>");
+        if (localized === content) throw new Error("Style demo expects an empty authored synonym: " + file);
+        await writeFile(descriptor, localized);
+      }
+    }
+  }
   if (basename(suite) === "form-owners-host.cjs") fixture.formOwners = await (await import("./form-fixture.mjs")).createOwnerFormSource(fixture);
   if (basename(suite) === "form-composition-host.cjs") fixture.formComposition = await (await import("./form-fixture.mjs")).createCompositionFormSource(fixture);
   if (basename(suite) === "form-activity-host.cjs") fixture.formActivity = await (await import("./form-fixture.mjs")).createFormActivitySource(fixture);
@@ -487,7 +515,7 @@ exports.activate = async function () {
 };\n`);
   }
   let installedStartupProbe = false;
-  if (process.env.ESKA_HOST_RESTART || process.env.ESKA_HOST_NORMAL) {
+  if (process.env.ESKA_HOST_RESTART || process.env.ESKA_HOST_NORMAL || basename(suite) === "style-color-override-host.cjs") {
     // VS Code deliberately skips editor restoration in extension-test mode. Run the
     // same assertions from a disposable startup extension in a normal development host.
     const probe = join(root, "restore-probe");

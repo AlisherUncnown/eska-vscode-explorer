@@ -42,7 +42,8 @@ test('property context groups accessible icon actions in both languages', async 
   for (const locale of ['ru-RU', 'en-US']) {
     const result = (await rendered)(locale, 'FormCommandBar', 'FormCommandBar');
     assert.match(result, /class="form-tools form-property-actions" role="group" aria-label="[^"]+"/u);
-    assert.equal((result.match(/class="form-icon-button"/g) ?? []).length, 3);
+    assert.equal((result.match(/class="form-icon-button"/g) ?? []).length, 2, "XML is no longer an inline icon");
+    assert.match(result, /class="form-property-context"[^>]*aria-keyshortcuts="Shift\+F10 ContextMenu"/u);
     assert.match(result, /data-edit-action="editTitle"[^>]*aria-keyshortcuts="F2"[^>]*title="[^"]+"[^>]*aria-label="[^"]+"/u);
     assert.match(result, /<path d="M3 10\.5L10\.5 3/u, 'edit pencil has an actual path');
     assert.doesNotMatch(result, /<kbd|class="form-context-path"/u);

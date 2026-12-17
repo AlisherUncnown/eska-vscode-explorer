@@ -140,6 +140,8 @@ h1 { font-size: 1.65em; font-weight: 600; line-height: 1.3; margin: 8px 0 0; ove
 .history-button { margin-top: 8px; }
 .property-editors { display: grid; gap: 14px; margin-top: 2px; }
 .property-editor { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 10px; max-width: 700px; }
+.style-font-height-row { grid-template-columns: minmax(0, 76px) minmax(0, 1fr); }
+.style-font-height-row .property-constraint { grid-column: 1 / -1; }
 .property-constraint { grid-column: 1; grid-row: 3; color: var(--vscode-descriptionForeground); }
 .property-restriction { margin: 8px 0 0; color: var(--vscode-descriptionForeground); font-size: 0.9em; }
 .property-editor > label { grid-column: 1 / -1; color: var(--vscode-descriptionForeground); }
@@ -157,3 +159,22 @@ button.property-input { text-align: start; }
 .boolean-checkbox { pointer-events: none; }
 .source-button { flex: none; }
 .property-input { grid-column: 1; width: 100%; }
+
+.property[data-property-context]:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: 3px;
+}
+
+/* Catalog and document cards keep the object identity and mode above the working area. */
+.compact-properties .page { max-width: 760px; padding: 16px clamp(14px, 3vw, 26px) 28px; margin-inline-start: 0; }
+.compact-properties .heading { margin-bottom: 4px; }
+.compact-properties .title-row { gap: 5px 8px; }
+.compact-properties h1 { margin: 4px 0; font-size: 1.4em; }
+.compact-properties .badge, .compact-properties .history-button { margin-top: 0; }
+.compact-properties .toolbar { padding: 5px 0; gap: 6px; }
+.compact-properties .notice, .compact-properties .count { margin: 4px 0; }
+.compact-properties .property { padding: 7px 0; }
+.compact-properties .property-name { margin-bottom: 3px; }
+.compact-properties .property-name:only-child { flex-basis: auto; }
+.compact-properties .boolean-property .property-name { margin-bottom: 0; }
+.comment-actions { grid-column: 1; justify-self: center; }

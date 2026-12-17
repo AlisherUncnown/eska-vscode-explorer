@@ -6,6 +6,7 @@ import { message, type MessageKey } from "./messages.js";
 import type { MetadataTree, TreeEntry, NodeId } from "./tree.js";
 import { objectPlan, objectSchema, type ObjectOperation, type ObjectPlan, type ObjectFile, type ObjectRequest, type ObjectSchema, type InitialField } from "./metadata-object-protocol.js";
 import { objectReview, verifyObjectSources } from "./metadata-object-review.js";
+import { chooseDocumentForm } from "./document-form-wizard.js";
 
 export interface CommittedObject { node: NodeId; files: ObjectFile[] }
 
@@ -27,7 +28,7 @@ export class MetadataObjects implements vscode.Disposable {
   dispose(): void { this.disposed = true; this.stale(); }
 
   async run(tree: MetadataTree, entry: TreeEntry, operation: ObjectOperation, current: () => MetadataTree | undefined,
-    language: Language): Promise<CommittedObject | undefined> {
+    language: Language, documentFormWizard = false): Promise<CommittedObject | undefined> {
     if (this.active) { void this.api.window.showInformationMessage(message(language, "creationBusy")); return; }
     if (!this.api.workspace.isTrusted || entry.node.id.kind === "module" || entry.node.id.kind === "standardAttribute"
       || entry.node.id.kind === "collection" && entry.node.id.collection.kind === "standardAttributes") return;
@@ -38,7 +39,7 @@ export class MetadataObjects implements vscode.Disposable {
     } };
     let committing = false;
     try {
-      const selected = operation === "create" ? await this.createRequest(tree, entry, prompt)
+      const selected = operation === "create" ? await this.createRequest(tree, entry, prompt, documentFormWizard)
         : this.existingRequest(entry, operation, language);
       if (selected === undefined) return;
       let request = selected;
@@ -58,6 +59,15 @@ export class MetadataObjects implements vscode.Disposable {
           prompt.check();
           if (request.operation === "delete" || request.operation === "create-module" || !(error instanceof ExplorerError)
             || !["creation_collision", "creation_invalid_name", "object_invalid", "object_property_conflict"].includes(error.domain ?? "")) throw error;
+          if (request.operation === "create-document-form") {
+            if (error.domain !== "creation_collision" && error.domain !== "creation_invalid_name") throw error;
+            const edit = message(language, "objectEditName");
+            if (await this.api.window.showErrorMessage(message(language, this.failure(error, false)),
+              edit, message(language, "propertyCancel")) !== edit) return;
+            prompt.check();
+            request.name = (await this.name(request.name, prompt)).trim();
+            continue;
+          }
           const conflict = error.domain === "object_property_conflict" && typeof error.details?.property === "string"
             && typeof error.details.value === "string" ? { property: error.details.property, value: error.details.value } : undefined;
           if (error.domain === "object_property_conflict" && (!conflict || !conflict.property)) throw new ExplorerError("protocolInvalid");
@@ -141,7 +151,8 @@ export class MetadataObjects implements vscode.Disposable {
       : { operation, source: entry.node.id.objectId, name: `${this.label(entry, language)}${message(language, "objectCopySuffix")}`, parent: null, propertyValues: {}, propertyReferences: {}, propertyTypes: {} };
   }
 
-  private async createRequest(tree: MetadataTree, entry: TreeEntry, prompt: Prompt): Promise<ObjectRequest | undefined> {
+  private async createRequest(tree: MetadataTree, entry: TreeEntry, prompt: Prompt,
+    wizardAvailable: boolean): Promise<ObjectRequest | undefined> {
     const id = entry.node.id;
     if (id.kind === "module" || id.kind === "standardAttribute" || id.kind === "collection" && !["metadata", "modules"].includes(id.collection.kind)) return;
     const owner = id.kind === "object" ? id.objectId : id.owner;
@@ -163,6 +174,13 @@ export class MetadataObjects implements vscode.Disposable {
     if (!picked) return;
     if (picked.role) return { operation: "create-module", owner, role: picked.role };
     if (!picked.metadata) throw new ExplorerError("protocolInvalid");
+    if (wizardAvailable && picked.metadata.value === "Form" && parent
+      && entry.project.info.type === "configuration" && parent.startsWith("document:") && !parent.includes("/")) {
+      const prepared = await chooseDocumentForm(this.api, parent, prompt, preset =>
+        tree.request(entry.project, "metadata/documentFormWizard", { owner: parent, preset }));
+      prompt.check();
+      if (prepared !== "empty") return prepared;
+    }
     const request: Extract<ObjectRequest, { operation: "create" }> = { operation: "create", kind: picked.metadata.value,
       name: await this.name(schema.namePrefix ?? "", prompt, schema.namePrefix), parent, template: null, propertyValues: {}, propertyReferences: {}, propertyTypes: {} };
     if (schema.requiredProperties[picked.metadata.key]?.length || schema.optionalProperties?.[picked.metadata.key]?.length) {

@@ -19,8 +19,13 @@ class FormPayloadTests(unittest.TestCase):
                       'docs/setup.md': 'Connection instructions', 'docs/setup.ru.md': 'Подключение',
                       'resources/icons/support/LICENSE': 'Icon license', 'resources/icons/support/NOTICE.md': 'Icon notices',
                       'out/extension.js': 'extension runtime', 'out/query-designer.js': 'query runtime',
+                      'out/query-designer.css': 'query styles', 'out/properties-context-menu.js': 'properties menu',
+                      'out/properties-editing.js': 'properties editor', 'out/rename-review.js': 'rename review runtime',
+                      'out/rename-review.css': 'rename review styles',
+                      'out/properties-view.css': 'properties styles',
+                      'out/progress.css': 'progress rules',
                       'out/project-settings.js': 'settings runtime',
-                      'resources/settings/settings.css': 'settings styles',
+                      'out/project-settings.css': 'settings styles',
                       'resources/forms/jet/UserTemplateDelete/100.png': 'command picture',
                       'resources/forms/jet/NOTICE.md': 'picture attribution',
                       'resources/forms/jet/LICENSE-MIT': 'source license',
@@ -33,7 +38,7 @@ class FormPayloadTests(unittest.TestCase):
             path = self.source / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(content, encoding='utf-8')
-        self.outputs = {name: {} for name in self.files if name.startswith('out/') and name != 'out/extension.js'}
+        self.outputs = {name: {} for name in self.files if name.startswith('out/') and name not in {'out/extension.js', 'out/progress.css'}}
         self.metadata = self.source / 'out/query-designer-meta.json'
         self.write_metadata(self.outputs)
         self.archive = self.root / 'release.vsix'
@@ -81,14 +86,14 @@ class FormPayloadTests(unittest.TestCase):
 
     def test_declared_forms_require_complete_browser_output_metadata(self):
         self.package()
-        for name in self.outputs.keys() - {'out/project-settings.js'}:
+        for name in ['out/query-designer.js', 'out/query-designer.css', 'out/form-preview.js', 'out/form-preview.css']:
             with self.subTest(output=name):
                 self.write_metadata({key: value for key, value in self.outputs.items() if key != name})
                 with self.assertRaisesRegex(AssertionError, 'Missing form'):
                     self.module.check(self.archive, self.source)
 
     def test_project_settings_require_the_exact_bundle_and_styles(self):
-        for name in ['out/project-settings.js', 'resources/settings/settings.css']:
+        for name in ['out/project-settings.js', 'out/project-settings.css', 'out/properties-view.css']:
             with self.subTest(asset=name, failure='missing'):
                 self.package(removed=name)
                 with self.assertRaisesRegex(AssertionError, 'missing archive files:.*' + name):
@@ -97,6 +102,9 @@ class FormPayloadTests(unittest.TestCase):
                 self.package(changed={name: 'changed bytes'})
                 with self.assertRaisesRegex(AssertionError, name):
                     self.module.check(self.archive, self.source)
+        self.package(extra={'resources/settings/settings.css': 'unminified duplicate'})
+        with self.assertRaisesRegex(AssertionError, 'Unexpected archive files:.*resources/settings/settings.css'):
+            self.module.check(self.archive, self.source)
         self.package(extra={'resources/settings/unreferenced.css': 'unreferenced style'})
         with self.assertRaisesRegex(AssertionError, 'Unexpected archive files:.*unreferenced.css'):
             self.module.check(self.archive, self.source)

@@ -436,6 +436,11 @@ class VsixPayloadTests(unittest.TestCase):
                       'resources/icons/support/LICENSE': 'Icon license', 'resources/icons/support/NOTICE.md': 'Icon notices',
                       'out/extension.js': 'exports.activate = () => {};',
                       'out/query-designer.js': 'document.body.replaceChildren();',
+                      'out/query-designer.css': 'query styles', 'out/properties-context-menu.js': 'properties menu',
+                      'out/properties-editing.js': 'properties editor', 'out/rename-review.js': 'rename review runtime',
+                      'out/properties-view.css': 'properties styles',
+                      'out/progress.css': 'progress rules',
+                      'out/rename-review.css': 'rename review styles',
                       'resources/shared/ui.css': '.eska-control { display: flex; }'}
         for name, content in self.files.items():
             path = self.source / name
@@ -499,6 +504,25 @@ class VsixPayloadTests(unittest.TestCase):
                 self.package(removed=name)
                 with self.assertRaisesRegex(AssertionError, 'missing archive files:.*' + re.escape(name)):
                     self.module.check(self.archive, self.source)
+
+    def test_support_icon_templates_do_not_ship_but_composites_are_verified(self):
+        templates = {f'resources/icons/support/{name}.svg': f'template {name}'
+                     for name in ('lock', 'lock_open_right', 'no_encryption')}
+        for name, content in templates.items():
+            (self.source / name).write_text(content, encoding='utf-8')
+        output = 'resources/icons/support/generated/dark/catalog-lock.svg'
+        self.files[output] = 'self-contained composite'
+        composite = self.source / output
+        composite.parent.mkdir(parents=True)
+        composite.write_text(self.files[output], encoding='utf-8')
+        self.package()
+        self.module.check(self.archive, self.source)
+        self.package(extra=templates)
+        with self.assertRaisesRegex(AssertionError, 'Unexpected archive files:.*support/lock.svg'):
+            self.module.check(self.archive, self.source)
+        self.package(changed={output: 'incorrect composite'})
+        with self.assertRaisesRegex(AssertionError, output):
+            self.module.check(self.archive, self.source)
 
     def test_compressed_payload_cannot_hide_installed_or_javascript_growth(self):
         """Each budget rejects a real archive independently of its compression ratio."""

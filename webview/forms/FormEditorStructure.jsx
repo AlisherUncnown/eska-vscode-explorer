@@ -1,6 +1,8 @@
 import { For, Show, createMemo, createSignal } from 'solid-js';
 import { TypeChoice } from './FormEditorFields.jsx';
 import { FormTypeEditor } from './FormTypeEditor.jsx';
+import { validFormDefinitionName } from './form-definition-name.js';
+import { isDynamicList, mainTables, nativeDefinitionProperties } from './native-form-definition.js';
 import { addType, definitionSections, property, targetKey } from './editor-model.mjs';
 
 function pathLabel(node, index, strings) {
@@ -147,17 +149,23 @@ export function FormDefinitionEditor(props) {
   const section = definitionSections[props.section];
   const canColumn = section === 'attribute' && props.node?.target.kind === 'attribute';
   const [column, setColumn] = createSignal(!!props.table);
-  function nameValidity(input) {
-    const value = input.value.trim();
-    const collision = intent === 'group' || isCopy ? usedNames.has(value.toLowerCase()) : schema.nodes.some(candidate => candidate.target.kind === 'attribute' && !candidate.target.name.includes('.')
-      && candidate.target.name.toLowerCase() === value.toLowerCase() && candidate.target.name !== node.target.name);
-    input.setCustomValidity(value && (/^[\p{L}_][\p{L}\p{Nd}_]*$/u.test(value) && !/[\u{10000}-\u{10FFFF}]/u.test(value)) && value.length <= 80 && !collision ? '' : s.editInvalidName);
+  const [main, setMain] = createSignal(false);
+  const [mainTable, setMainTable] = createSignal('');
+  const topAttribute = () => section === 'attribute' && !column();
+  const automaticList = () => topAttribute() && isDynamicList(type());
+  const tables = createMemo(() => mainTables(props.options?.choices ?? []));
+  function updateName(input) {
+    setName(input.value);
+    input.setCustomValidity(validFormDefinitionName(input.value.trim()) ? '' : s.editInvalidName);
   }
   function submit(event) {
     event.preventDefault();
-    if (!name().trim() || !section) return;
+    if (!validFormDefinitionName(name().trim()) || !section) return;
     props.submit([{ kind: 'addDefinition', section, parent: column() ? props.node.target : null, ...(column() && props.table ? { table: props.table } : {}),
-      name: name().trim(), properties: type() ? [property('Type', type())] : [] }]);
+      name: name().trim(), properties: [
+        ...(type() ? [property('Type', type())] : []),
+        ...nativeDefinitionProperties(topAttribute() && props.allowMain && main(), automaticList() ? mainTable() : ''),
+      ] }]);
   }
   return <form id="form-edit-draft" class="form-edit-form" onSubmit={submit}>
     <Show when={canColumn} fallback={<strong>{s[section === 'attribute' ? 'editAttribute' : section === 'command' ? 'editCommand' : 'editParameter']}</strong>}>
@@ -165,10 +173,19 @@ export function FormDefinitionEditor(props) {
         <option value="attribute">{s.editAttribute}</option><option value="column">{s.editColumn} · {props.table ?? props.node.name}</option>
       </select></label>
     </Show>
-    <label>{s.editName}<input type="text" required value={name()} onInput={event => { setName(event.currentTarget.value); if (isCopy) nameValidity(event.currentTarget); }}/></label>
+    <label>{s.editName}<input type="text" required maxLength={80} value={name()} onInput={event => updateName(event.currentTarget)}/></label>
     <Show when={section !== 'command'}><Show when={props.options} fallback={<label>{s.editType}<TypeChoice
       value={type()?.Record[0]?.value.QualifiedText?.key} change={key => setType(key ? addType(key).value : undefined)} strings={s}/></label>}>
       <FormTypeEditor strings={s} locale={props.locale} options={props.options} value={type()} change={setType}/>
     </Show></Show>
+    <Show when={topAttribute() && props.allowMain}>
+      <label class="form-edit-check"><input type="checkbox" data-form-main-attribute checked={main()} onChange={event => setMain(event.currentTarget.checked)}/>{s.primaryAttribute}</label>
+    </Show>
+    <Show when={automaticList() && tables().length}>
+      <label>{s.editDynamicMainTable}<select data-form-main-table value={mainTable()} onChange={event => setMainTable(event.currentTarget.value)}>
+        <option value="">{s.editDynamicTableUnset}</option>
+        <For each={tables()}>{table => <option value={table.value}>{table.caption[props.locale]}</option>}</For>
+      </select></label>
+    </Show>
   </form>;
 }

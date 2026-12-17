@@ -3,10 +3,13 @@ import type { PropertyKey } from "./properties.js";
 import type { Caption } from "./metadata-creation-protocol.js";
 
 export type ObjectOperation = "create" | "copy" | "delete";
+export type DocumentFormPreset = "list" | "card";
 export type ObjectRequest = { operation: "create"; kind: string; name: string; parent: string | null; template: string | null; propertyValues: Record<string, string>; propertyReferences: Record<string, string[]>; propertyTypes: Record<string, PropertyKey[]> }
   | { operation: "copy"; source: string; name: string; parent: string | null; propertyValues: Record<string, string>; propertyReferences: Record<string, string[]>; propertyTypes: Record<string, PropertyKey[]> }
   | { operation: "delete"; object: string; force: boolean }
-  | { operation: "create-module"; owner: string; role: string };
+  | { operation: "create-module"; owner: string; role: string }
+  | { operation: "create-document-form"; owner: string; name: string; preset: DocumentFormPreset;
+      fields: string[]; makeDefault: boolean; expectedDefault: string | null };
 export type InitialField = { property: string; kind: "types"; multiple: true; options: { key: PropertyKey; caption: Caption; metadataKind?: string }[] }
   | { property: string; kind: "references"; multiple: boolean; options: { value: string; caption: Caption; metadataKind?: string }[] }
   | { property: string; kind: "values"; multiple: false; options: { value: string; caption: Caption }[] };
@@ -105,6 +108,11 @@ function request(value: unknown): value is ObjectRequest {
   if (!isRecord(value)) return false;
   if (value.operation === "create-module") return text(value.owner) && text(value.role);
   if (value.operation === "delete") return text(value.object) && typeof value.force === "boolean";
+  if (value.operation === "create-document-form") return text(value.owner) && text(value.name)
+    && (value.preset === "list" || value.preset === "card") && Array.isArray(value.fields)
+    && value.fields.length > 0 && value.fields.length <= 512 && value.fields.every(text)
+    && new Set(value.fields).size === value.fields.length && typeof value.makeDefault === "boolean"
+    && optional(value.expectedDefault) && (value.makeDefault || value.expectedDefault === null);
   if (!text(value.name) || !optional(value.parent) || !values(value.propertyValues) || !lists(value.propertyReferences) || !types(value.propertyTypes)) return false;
   return value.operation === "copy" ? text(value.source)
     : value.operation === "create" && text(value.kind) && optional(value.template);
@@ -113,7 +121,7 @@ function request(value: unknown): value is ObjectRequest {
 /** Only typed requests and backend-issued identities are replayable; display summaries cannot write bytes. */
 export function objectPlan(value: unknown): ObjectPlan {
   if (!isRecord(value) || value.schemaVersion !== 1 || value.valid !== true || typeof value.changed !== "boolean"
-    || !["create", "copy", "delete", "create-module"].includes(String(value.operation)) || !optional(value.objectId)
+    || !["create", "copy", "delete", "create-module", "create-document-form"].includes(String(value.operation)) || !optional(value.objectId)
     || !isRecord(value.prepared) || !request(value.prepared.request) || value.prepared.request.operation !== value.operation
     || !hash(value.prepared.sourceSnapshot) || !hash(value.prepared.expectedOutputSnapshot) || !values(value.prepared.identities)
     || !Array.isArray(value.files) || value.files.length > 100_000 || !value.files.every(file => isRecord(file) && isWirePath(file.path)
