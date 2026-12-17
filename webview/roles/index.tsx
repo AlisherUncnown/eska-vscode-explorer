@@ -36,6 +36,7 @@ const label = (name: string) => {
   return ordinaryRoleRightLabel(name, state().language);
 };
 const caption = ({ id, name, kind }: Identity) => {
+  if (kind === "CommonCommand") return t("Общая команда.", "Common command.") + name;
   if (kind === "ExternalDataSource") return t("Внешний источник данных.", "External data source.") + name;
   if (kind === "Constant") return t("Константа.", "Constant.") + name;
   if (kind === "CommonForm") return t("Общая форма.", "Common form.") + name;
