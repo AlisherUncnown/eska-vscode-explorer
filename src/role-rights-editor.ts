@@ -2,6 +2,7 @@ import type * as vscode from "vscode";
 import { randomBytes } from "node:crypto";
 import { ExplorerError, isRecord, isWirePath, type WirePath } from "./protocol.js";
 import { hasDirtySource, nativePath, resolveSourcePath } from "./source.js";
+import { readRestrictions, type RestrictionsState } from "./role-restrictions-read.js";
 import { ordinaryRoleRightLabel } from "./role-right-labels.js";
 import type { MetadataTree, TreeEntry } from "./tree.js";
 
@@ -59,7 +60,8 @@ type Change = { name: string; enabled: boolean };
 type Plan = { row: Row; changes: Change[]; outputSnapshot: string; paths: WirePath[] };
 type View = {
   panel: vscode.WebviewPanel; tree: MetadataTree; project: TreeEntry["project"]; language: Language; current: () => boolean;
-  mode: Mode; anchor: string; focus: string; revision: number;
+  mode: Mode; anchor: string; anchorKind?: string | undefined; focus: string; revision: number;
+  canReadRestrictions: boolean; restrictions?: RestrictionsState;
   objects: Identity[]; roles: Identity[]; configuration?: Identity | undefined; configurationMode?: boolean | undefined; rows: Row[]; unavailable: string[]; busy: boolean;
   search: string; offset: number; total: number; draft: Map<string, boolean>; plan?: Plan;
   notice: string; needsRefresh: boolean; loaded: boolean;
@@ -79,7 +81,7 @@ export class RoleRightsEditor {
   stale(): void { for (const view of this.views.values()) view.panel.dispose(); this.views.clear(); }
   dispose(): void { this.disposed = true; this.stale(); }
 
-  async run(tree: MetadataTree, entry: TreeEntry, current: () => boolean, language: Language, extensions = false): Promise<void> {
+  async run(tree: MetadataTree, entry: TreeEntry, current: () => boolean, language: Language, extensions = false, restrictions = false): Promise<void> {
     const target = roleRightsTarget(entry, extensions);
     if (!target || this.disposed || !this.api.workspace.isTrusted) return;
     let view = this.views.get(entry.project);
@@ -96,7 +98,7 @@ export class RoleRightsEditor {
     const panel = this.api.window.createWebviewPanel("eska.roleRights", language === "ru-RU" ? "Роли и права 1С" : "1C Roles and Permissions",
       this.api.ViewColumn.Active, { enableScripts: true, localResourceRoots: [assets, shared] });
     const newView: View = { panel, tree, project: entry.project, current, language, mode: modeOf(target), anchor: idOf(target), focus: "", revision: 0,
-      objects: [], roles: [], rows: [], unavailable: [], busy: false, search: "", offset: 0, total: 0, draft: new Map(), notice: "", needsRefresh: false, loaded: false };
+      objects: [], roles: [], rows: [], unavailable: [], canReadRestrictions: restrictions && entry.project.info.type === "configuration", busy: false, search: "", offset: 0, total: 0, draft: new Map(), notice: "", needsRefresh: false, loaded: false };
     this.views.set(entry.project, newView);
     panel.onDidDispose(() => { if (this.views.get(entry.project) === newView) this.views.delete(entry.project); });
     panel.webview.onDidReceiveMessage(message => { void this.receive(newView, message).catch(() => undefined); });
@@ -119,6 +121,7 @@ export class RoleRightsEditor {
   }
 
   private async refresh(v: View): Promise<void> {
+    delete v.restrictions;
     const directory = await this.request(v, "metadata/roleRights");
     this.check(v);
     const objects = identities(directory.objects);
@@ -126,7 +129,9 @@ export class RoleRightsEditor {
     v.configurationMode = !!v.configuration && v.configurationMode;
     v.objects = objects.filter(item => !item.configuration);
     v.roles = identities(directory.roles);
-    if (!this.own(v).some(item => item.id === v.anchor)) {
+    const current = this.own(v).find(item => item.id === v.anchor);
+    v.anchorKind = current?.kind;
+    if (!current) {
       v.anchor = ""; v.rows = []; v.unavailable = []; v.total = 0; v.focus = ""; v.revision++;
       v.needsRefresh = false;
       v.notice = this.t(v,"Объект не поддерживается редактором прав.", "The permissions editor does not support this target.");
@@ -140,16 +145,18 @@ export class RoleRightsEditor {
 
   private async navigate(v: View, target: Target, focus = ""): Promise<void> {
     const mode = modeOf(target), id = idOf(target);
-    if (!(mode === "object" ? v.objects : v.roles).some(item => item.id === id)) {
+    const current = (mode === "object" ? v.objects : v.roles).find(item => item.id === id);
+    if (!current) {
       v.notice = this.t(v,"Объект не поддерживается редактором прав.", "The permissions editor does not support this target.");
       return;
     }
     if (mode !== v.mode) v.configurationMode = false;
-    v.mode = mode; v.anchor = id; v.focus = focus; v.offset = 0; v.search = "";
+    v.mode = mode; v.anchor = id; v.anchorKind = current.kind; v.focus = focus; v.offset = 0; v.search = "";
     await this.load(v);
   }
 
   private async load(v: View): Promise<void> {
+    delete v.restrictions;
     const query = v.search.toLocaleLowerCase(v.language);
     const configuration = v.configurationMode && v.mode === "role" ? v.configuration : undefined;
     const available = this.other(v);
@@ -184,6 +191,7 @@ export class RoleRightsEditor {
     await v.panel.webview.postMessage({ type: "roleState", language: v.language, mode: v.mode, anchor: v.anchor, focus: v.focus, revision: v.revision,
       ...(directory ? { objects: v.objects, roles: v.roles } : {}),
       configurationAvailable: !!v.configuration, configurationMode: !!v.configurationMode,
+      restrictionsAvailable: !!this.restrictionRow(v), restrictions: v.restrictions ?? null,
       rows: v.rows.map(row => ({ id: row.id, name: row.name, kind: row.kind, writable: row.writable,
         rights: row.rights.map(({ name, enabled, declared, editable, restricted, caption, category }) => ({ name, enabled, declared, editable, restricted, caption, category })) })),
       busy: v.busy, unavailable: v.unavailable.map(id => this.other(v).find(entry => entry.id === id)?.name ?? id),
@@ -191,6 +199,35 @@ export class RoleRightsEditor {
       draft: [...v.draft].map(([name, enabled]) => ({ name, enabled })),
       review: v.plan ? { paths: v.plan.paths.map(nativePath), changes: v.plan.changes } : null,
     });
+  }
+
+  private restrictionRow(v: View): Row | undefined {
+    if (!v.canReadRestrictions || v.configurationMode) return;
+    const row = v.rows.find(item => item.id === v.focus);
+    if (row && (v.mode === "object" ? v.anchorKind : row.kind) === "Document") return row;
+  }
+
+  private async inspectRestrictions(v: View): Promise<void> {
+    const row = this.restrictionRow(v);
+    if (v.restrictions || !row || v.needsRefresh) return;
+    const pending = { kind: "pending" } as const;
+    v.restrictions = pending;
+    await this.publish(v);
+    const current = () => this.valid(v) && v.restrictions === pending && this.restrictionRow(v) === row;
+    if (!current()) return;
+    let state: RestrictionsState;
+    try {
+      const result = await this.request(v, "metadata/roleRights", { ...row.pair, includeRestrictions: true });
+      state = result.snapshot === row.snapshot
+        ? { kind: "ready", details: readRestrictions(result.restrictions) }
+        : { kind: "stale" };
+    } catch (problem) {
+      state = { kind: problem instanceof ExplorerError && problem.details?.reason === "unsupported_role_restrictions_profile"
+        ? "unsupported" : "error" };
+    }
+    if (!current()) return;
+    v.restrictions = state;
+    await this.publish(v);
   }
 
   private async guard(v: View, row: Row, paths = row.paths): Promise<void> {
@@ -301,19 +338,22 @@ export class RoleRightsEditor {
         }
         break;
       case "focus":
-        if (v.focus !== value.id && typeof value.id === "string" && v.rows.some(row => row.id === value.id) && noDraft()) { v.focus = value.id; v.notice = ""; }
+        if (v.focus !== value.id && typeof value.id === "string" && v.rows.some(row => row.id === value.id) && noDraft()) { v.focus = value.id; delete v.restrictions; v.notice = ""; }
         break;
       case "toggle": {
         const row = v.rows.find(r => r.id === value.id);
         const right = row?.rights.find(r => r.name === value.name);
         if (!row?.writable || !right?.editable || right.restricted || v.plan || v.needsRefresh) break;
         if (v.focus !== row.id && !noDraft()) break;
+        if (v.focus !== row.id) delete v.restrictions;
         v.focus = row.id;
         if (v.draft.has(right.name)) v.draft.delete(right.name);
         else v.draft.set(right.name, !right.enabled);
         v.notice = "";
         break;
       }
+      case "showRestrictions": await this.inspectRestrictions(v); return;
+      case "hideRestrictions": delete v.restrictions; break;
       case "reset": v.draft.clear(); delete v.plan; v.notice = ""; break;
       case "preview": if (v.draft.size && !v.plan && !v.needsRefresh) await this.action(v, () => this.preview(v), false); return;
       case "cancelReview": delete v.plan; break;

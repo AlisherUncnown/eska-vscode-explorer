@@ -81,6 +81,7 @@ export type ConnectionState =
       externalSpreadsheetTemplateImport?: WsImportLimits | undefined;
       spreadsheetCells?: boolean;
       roleRightsEditor?: boolean;
+      roleRestrictionsRead?: boolean;
       extensionRoleRights?: boolean;
       sourceLabels?: boolean;
       standardAttributes?: boolean;
@@ -325,6 +326,7 @@ export class Connection {
             styleColorOverride: minor >= 115 && projectCapabilities?.styleColorOverride === true,
             queryEditing: queries,
             roleRightsEditor: projectCapabilities?.roleRightsEditor === true,
+            roleRestrictionsRead: minor >= 117 && projectCapabilities?.roleRestrictionsRead === true,
             extensionRoleRights: project && minor >= 113,
             externalSpreadsheetCellEditing: projectCapabilities?.externalSpreadsheetCellEditing === true,
             dataProcessorSpreadsheetCellEditing: projectCapabilities?.dataProcessorSpreadsheetCellEditing === true,

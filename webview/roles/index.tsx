@@ -2,6 +2,8 @@ import { createMemo, createSignal, createStore, reconcile, For, Show } from "sol
 import { render } from "@solidjs/web";
 import { permissions, additionalPermissions, ordinaryRoleRightLabel } from "../../src/role-right-labels.js";
 import { filterNavigation, indexNavigation } from "./navigator.js";
+import { RestrictionsDetail } from "./restrictions.jsx";
+import type { RestrictionsState } from "../../src/role-restrictions-read.js";
 import "./style.css";
 
 declare function acquireVsCodeApi(): { postMessage: (message: unknown) => void };
@@ -11,7 +13,7 @@ type Right = Change & { declared?: boolean; editable: boolean; restricted: boole
 type Row = Identity & { writable: boolean; rights: Right[] };
 type State = { language: "ru-RU" | "en-US"; revision: number; mode: "role" | "object"; anchor: string; focus: string;
   rows: Row[]; unavailable: string[]; busy: boolean; query: string; offset: number; total: number; pageSize: number; notice: string;
-  configurationAvailable?: boolean; configurationMode?: boolean; needsRefresh: boolean; draft: Change[]; review: null | { paths: string[]; changes: Change[] } };
+  restrictions?: RestrictionsState | null; restrictionsAvailable?: boolean; configurationAvailable?: boolean; configurationMode?: boolean; needsRefresh: boolean; draft: Change[]; review: null | { paths: string[]; changes: Change[] } };
 const interactive = new Set<string>(["View", "InteractiveInsert", "Edit", "InteractiveDelete", ...additionalPermissions.map(([name]) => name).filter(name => name.startsWith("Interactive"))]);
 const api = acquireVsCodeApi();
 const [model, setState] = createStore<State>({
@@ -226,6 +228,14 @@ function App() {
             }</Show>
           </>
         }</Show>
+        <Show when={state().restrictionsAvailable}>
+          <RestrictionsDetail state={state().restrictions ?? null} busy={waiting()} t={t} label={label}
+            declaration={name => {
+              const right = focused()?.rights.find(item => item.name === name);
+              return right ? declaration(right) : t("Состояние записи неизвестно", "Declaration state unknown");
+            }}
+            toggle={() => send(state().restrictions ? "hideRestrictions" : "showRestrictions")}/>
+        </Show>
         <div class="draft">
           <h2>{t("Черновик", "Draft")} <span class="count">{state().draft.length}</span></h2>
           <Show when={state().draft.length > 0} fallback={<p class="muted">{t("Нет подготовленных изменений.", "No pending changes.")}</p>}>

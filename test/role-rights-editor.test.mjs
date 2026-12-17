@@ -14,7 +14,7 @@ const roleFile = "Roles/Бухгалтер/Ext/Rights.xml";
 const uri = fsPath => ({ fsPath, scheme: "file" });
 const wire = value => ({ value, encoding: "utf-8" });
 
-function setup(mode, byRole, many = 1) {
+function setup(mode, byRole, many = 1, restrictions) {
   const calls = [], states = [];
   const project = { info: { type: "configuration", sourcePath: wire(root) } };
   const entry = { project, node: { id: { kind: "object", objectId: byRole ? roleId : objectId } } };
@@ -37,6 +37,7 @@ function setup(mode, byRole, many = 1) {
   const tree = { request: async (scope, method, args) => {
     assert.equal(scope, project);
     calls.push([method, args]);
+    if (method === "metadata/roleRights" && args.includeRestrictions === true && restrictions) return restrictions(args);
     const configuration = mode.startsWith("configuration");
     const scoped = args.objectId === configurationId;
     const named = name => ({objectId:args.objectId,roleId:args.roleId,name,enabled:false,editable:true,restricted:false});
@@ -57,7 +58,7 @@ function setup(mode, byRole, many = 1) {
       case "metadata/roleRights":
         return { snapshot: sha, writable: true, paths: [wire("Configuration.xml"), wire(roleFile)],
           scope: scoped ? "configuration" : "object",
-          objects: [{ id: mode === "missing-target" ? "catalog:НеПодменять" : objectId, name: "Заявка" }, ...(configuration ? [{id:configurationId,name:"Конфигурация",scope:"configuration"}] : [])], roles: [{ id: roleId, name: "Бухгалтер" }, ...Array.from({ length: many - 1 }, (_, i) => ({ id: "role:Роль" + i, name: "Роль " + i }))], rights };
+          objects: [{ id: mode === "missing-target" ? "catalog:НеПодменять" : objectId, name: "Заявка", kind: "Document" }, ...(configuration ? [{id:configurationId,name:"Конфигурация",scope:"configuration"}] : [])], roles: [{ id: roleId, name: "Бухгалтер" }, ...Array.from({ length: many - 1 }, (_, i) => ({ id: "role:Роль" + i, name: "Роль " + i }))], rights };
       case "metadata/roleRightsPreview":
         if (mode === "configuration-failure") throw new ExplorerError("requestFailed","object_invalid",{reason:"role_right_dependencies",right:"Administration",missing:["DataAdministration"]});
         if (mode === "object-failure") throw new ExplorerError("requestFailed","object_invalid",{reason:"role_right_dependencies",right:"Edit",missing:["Update"]});
@@ -71,7 +72,8 @@ function setup(mode, byRole, many = 1) {
     }
   } };
   return { calls, panel, listener: () => listener, last: () => states.at(-1), counts: () => [opened, revealed],
-    run: () => editor.run(tree, entry, () => true, "ru-RU"),
+    run: (capability = !!restrictions) => editor.run(tree, entry, () => true, "ru-RU", false, capability),
+    close: () => editor.stale(),
     action: (type, extra = {}) => editor.receive([...editor.views.values()][0], { type, revision: states.at(-1).revision, ...extra }) };
 }
 
@@ -243,4 +245,72 @@ test("the webview receives observed, absent and unknown legacy declaration state
   assert.equal(rights.find(r=>r.name==="Edit").declared,false);
   assert.equal(rights.find(r=>r.name==="Read").declared,undefined);
   assert.equal(rights.find(r=>r.name==="Update").restricted,true);
+});
+
+const provenance = ["localDefinition", "noLocalDefinition", "ambiguousLocalDefinition"];
+const restrictionModel = { writable: false, rights: [{ name: "Update", unmodeledXml: false,
+  blocks: provenance.map((kind, i) => ({ fields: i ? [] : ["Number", "Ref"], condition: i === 2 ? null : "#Probe",
+    unmodeledXml: i === 2, templateReference: { name: "Probe", provenance: kind } })) }],
+  templates: [{ name: null, condition: null, unmodeledXml: true }] };
+const constraintReads = f => f.calls.filter(([method, args]) => method === "metadata/roleRights" && args.includeRestrictions);
+
+test("restriction inspection is one explicit read for the selected pair in either perspective", async () => {
+  for (const byRole of [false, true]) {
+    const f = setup("apply", byRole, 11, async () => ({ snapshot: sha, restrictions: restrictionModel }));
+    await f.run(); await f.action("ready");
+    assert.equal(f.last().restrictionsAvailable,true);
+    assert.deepEqual(constraintReads(f),[]);
+    assert.equal(f.last().restrictions,null);
+    await f.action("showRestrictions");
+    assert.deepEqual(constraintReads(f),[["metadata/roleRights",{ roleId, objectId, includeRestrictions:true }]]);
+    assert.deepEqual(f.last().restrictions,{kind:"ready",details:restrictionModel});
+    await f.action("showRestrictions");
+    assert.equal(constraintReads(f).length,1);
+    await f.action("hideRestrictions");
+    assert.equal(f.last().restrictions,null);
+    assert.ok(f.calls.every(([method])=>method==="metadata/roleRights"));
+  }
+});
+
+test("old capabilities, invalid profile and stale content never render restriction text", async () => {
+  const cases = [
+    ["unsupported", async () => { throw new ExplorerError("requestFailed","object_invalid",{reason:"unsupported_role_restrictions_profile"}); }],
+    ["stale", async () => ({ snapshot:output, restrictions:restrictionModel })],
+    ["error", async () => ({ snapshot:sha, restrictions:{ ...restrictionModel, writable:true } })],
+  ];
+  for (const [kind, response] of cases) {
+    const f = setup("apply", false, 1, response); await f.run();
+    await f.action("showRestrictions");
+    assert.deepEqual(f.last().restrictions,{kind});
+  }
+  const old = setup("apply", false, 1, cases[0][1]); await old.run(false); await old.action("showRestrictions");
+  assert.equal(old.last().restrictionsAvailable,false);
+  assert.deepEqual(constraintReads(old),[]);
+});
+
+test("a delayed restriction reader cannot publish after a pivot, row selection or closing the project", async () => {
+  for (const operation of ["focus", "pivot", "close"]) {
+    let finish, started;
+    const requestStarted = new Promise(resolve => { started = resolve; });
+    const pending = new Promise(resolve => { finish = resolve; });
+    const f = setup("apply", false, 2, () => { started(); return pending; });
+    await f.run();
+    const reading = f.action("showRestrictions");
+    await requestStarted;
+    assert.deepEqual(f.last().restrictions,{kind:"pending"});
+    if (operation === "focus") {
+      await f.action("focus",{id:"role:Роль0"});
+      await f.action("focus",{id:roleId}); // Even switching back does not revive the initial request.
+    } else if (operation === "pivot") {
+      await f.action("mode",{mode:"role"});
+    } else {
+      f.close();
+    }
+    const last = f.last();
+    finish({snapshot:sha,restrictions:restrictionModel});
+    await reading;
+    assert.equal(f.last(),last);
+    if (operation !== "close") assert.equal(f.last().restrictions,null);
+    assert.equal(constraintReads(f).length,1);
+  }
 });

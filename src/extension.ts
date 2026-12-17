@@ -372,7 +372,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
       const tree = this.tree, state = this.connection.state, entry = selected ?? this.view.selection[0];
       if (!tree || state.kind !== "ready" || !state.roleRightsEditor || !entry || !("node" in entry)
         || !roleRightsTarget(entry, state.extensionRoleRights) || !tree.projects.includes(entry.project)) return;
-      return this.roleRightsEditor.run(tree, entry, () => this.tree === tree && !this.disposed, this.treeLanguage, state.extensionRoleRights);
+      return this.roleRightsEditor.run(tree, entry, () => this.tree === tree && !this.disposed, this.treeLanguage, state.extensionRoleRights, state.roleRestrictionsRead);
     }));
     this.disposables.push(vscode.commands.registerCommand("eska.explorer.editSpreadsheetCell", (selected?: Element) => {
       const tree = this.tree, state = this.connection.state, entry = selected ?? this.view.selection[0];

@@ -106,3 +106,13 @@ dd { margin: 0; }
 @media (min-width: 1100px) {
   .config-groups { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 0 16px; }
 }
+
+.restrictions { margin-top: 12px; }
+.restriction-toggle { width: 100%; text-align: start; }
+.restrictions article, .restrictions details { margin-top: 8px; border-top: 1px solid var(--line); padding-top: 6px; }
+.restriction-block { margin: 6px 0; }
+.restriction-block pre {
+  margin: 4px 0; padding: 5px 7px; background: var(--vscode-editor-background);
+  font-family: var(--vscode-editor-font-family, monospace); white-space: pre-wrap; overflow-wrap: anywhere;
+  max-height: 12em; overflow: auto;
+}
