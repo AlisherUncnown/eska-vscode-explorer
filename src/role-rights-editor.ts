@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { ExplorerError, isRecord, isWirePath, type WirePath } from "./protocol.js";
 import { hasDirtySource, nativePath, resolveSourcePath } from "./source.js";
 import { readRestrictions, type RestrictionsState } from "./role-restrictions-read.js";
+import { MIN_ROLE_PAGE, limitRolePage } from "./role-table-page.js";
 import { ordinaryRoleRightLabel } from "./role-right-labels.js";
 import type { MetadataTree, TreeEntry } from "./tree.js";
 
@@ -58,15 +59,17 @@ type Pair = { roleId: string; objectId: string };
 type Row = Identity & { pair: Pair; snapshot: string; paths: WirePath[]; writable: boolean; rights: Right[] };
 type Change = { name: string; enabled: boolean };
 type Plan = { row: Row; changes: Change[]; outputSnapshot: string; paths: WirePath[] };
+type Relation = { revision: string; ids: Set<string>; complete: boolean };
+type RelationStatus = "partial" | "stale" | "failed" | "";
 type View = {
   panel: vscode.WebviewPanel; tree: MetadataTree; project: TreeEntry["project"]; language: Language; current: () => boolean;
   mode: Mode; anchor: string; anchorKind?: string | undefined; focus: string; revision: number;
   canReadRestrictions: boolean; restrictions?: RestrictionsState;
+  relationsAvailable: boolean; related: boolean; relation?: Relation; relationStatus: RelationStatus;
   objects: Identity[]; roles: Identity[]; configuration?: Identity | undefined; configurationMode?: boolean | undefined; rows: Row[]; unavailable: string[]; busy: boolean;
-  search: string; offset: number; total: number; draft: Map<string, boolean>; plan?: Plan;
+  search: string; offset: number; total: number; pageSize: number; draft: Map<string, boolean>; plan?: Plan;
   notice: string; needsRefresh: boolean; loaded: boolean;
 };
-const PAGE = 8;
 const numberOf = (value: unknown) => typeof value === "number" && Number.isSafeInteger(value) ? value : -1;
 const modeOf = (target: Target): Mode => "roleId" in target ? "role" : "object";
 const idOf = (target: Target) => "roleId" in target ? target.roleId : target.objectId;
@@ -81,7 +84,19 @@ export class RoleRightsEditor {
   stale(): void { for (const view of this.views.values()) view.panel.dispose(); this.views.clear(); }
   dispose(): void { this.disposed = true; this.stale(); }
 
-  async run(tree: MetadataTree, entry: TreeEntry, current: () => boolean, language: Language, extensions = false, restrictions = false): Promise<void> {
+  /** Never present an old filtered list as current after metadata invalidation. */
+  changed(tree: MetadataTree): void {
+    for (const v of this.views.values()) {
+      if (v.tree !== tree || !v.relation || v.relation.revision === this.relationRevision(v)) continue;
+      delete v.relation;
+      if (v.related && !v.configurationMode) {
+        v.relationStatus = "stale";
+        void this.publish(v).catch(() => undefined);
+      }
+    }
+  }
+
+  async run(tree: MetadataTree, entry: TreeEntry, current: () => boolean, language: Language, extensions = false, restrictions = false, relations = false): Promise<void> {
     const target = roleRightsTarget(entry, extensions);
     if (!target || this.disposed || !this.api.workspace.isTrusted) return;
     let view = this.views.get(entry.project);
@@ -97,8 +112,10 @@ export class RoleRightsEditor {
     const shared = this.api.Uri.joinPath(this.extensionUri, "resources", "shared");
     const panel = this.api.window.createWebviewPanel("eska.roleRights", language === "ru-RU" ? "Роли и права 1С" : "1C Roles and Permissions",
       this.api.ViewColumn.Active, { enableScripts: true, localResourceRoots: [assets, shared] });
+    const relationsAvailable = relations && entry.project.info.type === "configuration";
     const newView: View = { panel, tree, project: entry.project, current, language, mode: modeOf(target), anchor: idOf(target), focus: "", revision: 0,
-      objects: [], roles: [], rows: [], unavailable: [], canReadRestrictions: restrictions && entry.project.info.type === "configuration", busy: false, search: "", offset: 0, total: 0, draft: new Map(), notice: "", needsRefresh: false, loaded: false };
+      objects: [], roles: [], rows: [], unavailable: [], canReadRestrictions: restrictions && entry.project.info.type === "configuration",
+      relationsAvailable, related: relationsAvailable, relationStatus: "", busy: false, search: "", offset: 0, total: 0, pageSize: MIN_ROLE_PAGE, draft: new Map(), notice: "", needsRefresh: false, loaded: false };
     this.views.set(entry.project, newView);
     panel.onDidDispose(() => { if (this.views.get(entry.project) === newView) this.views.delete(entry.project); });
     panel.webview.onDidReceiveMessage(message => { void this.receive(newView, message).catch(() => undefined); });
@@ -121,7 +138,7 @@ export class RoleRightsEditor {
   }
 
   private async refresh(v: View): Promise<void> {
-    delete v.restrictions;
+    delete v.restrictions; delete v.relation; v.relationStatus = "";
     const directory = await this.request(v, "metadata/roleRights");
     this.check(v);
     const objects = identities(directory.objects);
@@ -151,20 +168,48 @@ export class RoleRightsEditor {
       return;
     }
     if (mode !== v.mode) v.configurationMode = false;
+    delete v.relation; v.relationStatus = "";
     v.mode = mode; v.anchor = id; v.anchorKind = current.kind; v.focus = focus; v.offset = 0; v.search = "";
     await this.load(v);
   }
 
-  private async load(v: View): Promise<void> {
+  private relationRevision(v: View): string {
+    return `${v.project.info.generation}:${v.project.info.eventSequence}`;
+  }
+
+  private async relatedChoices(v: View, available: Identity[]): Promise<Identity[]> {
+    try {
+      if (!v.relation || v.relation.revision !== this.relationRevision(v)) {
+        const result = await this.request(v, "metadata/roleDirectRelations", expected(v.mode, v.anchor));
+        const matched = identities(result.matches), incomplete = identities(result.incomplete);
+        if (typeof result.complete !== "boolean") throw new ExplorerError("protocolInvalid");
+        v.relation = { revision: this.relationRevision(v), ids: new Set(matched.map(item => item.id)),
+          complete: result.complete && !incomplete.length };
+      }
+      v.relationStatus = v.relation.complete ? "" : "partial";
+      return available.filter(item => v.relation!.ids.has(item.id));
+    } catch {
+      v.relationStatus = "failed";
+      return [];
+    }
+  }
+
+  private async load(v: View, keepFocus = false): Promise<void> {
     delete v.restrictions;
     const query = v.search.toLocaleLowerCase(v.language);
     const configuration = v.configurationMode && v.mode === "role" ? v.configuration : undefined;
-    const available = this.other(v);
-    const relevant = configuration ? [configuration] : query ? available.filter(item =>
+    const available = configuration ? [configuration]
+      : v.related && v.anchor ? await this.relatedChoices(v, this.other(v)) : this.other(v);
+    this.check(v);
+    const relevant = !configuration && query ? available.filter(item =>
       item.name.toLocaleLowerCase(v.language).includes(query) || item.id.toLocaleLowerCase(v.language).includes(query)) : available;
+    if (configuration || !v.related) v.relationStatus = "";
     v.total = relevant.length;
-    v.offset = Math.max(0, Math.min(v.offset, Math.floor(Math.max(v.total - 1, 0) / PAGE) * PAGE));
-    const page = v.anchor ? relevant.slice(v.offset, v.offset + PAGE) : [];
+    const position = keepFocus ? relevant.findIndex(item => item.id === v.focus) : -1;
+    const first = position >= 0 ? position : Math.min(v.offset, Math.max(v.total - 1, 0));
+    v.offset = Math.max(0, Math.floor(first / v.pageSize) * v.pageSize);
+    const page = v.anchor ? relevant.slice(v.offset, v.offset + v.pageSize) : [];
+    const relation = v.relation;
     v.rows = []; v.unavailable = []; v.revision++;
     await this.publish(v);
     const fixed = v.anchor, mode = v.mode;
@@ -183,6 +228,7 @@ export class RoleRightsEditor {
       for (const row of slice) if (typeof row === "string") v.unavailable.push(row); else v.rows.push(row);
       await this.publish(v);
     }
+    if (relation && v.related && !configuration && relation.revision !== this.relationRevision(v)) v.relationStatus = "stale";
     if (!v.rows.some(row => row.id === v.focus)) v.focus = v.rows[0]?.id ?? "";
   }
 
@@ -191,11 +237,12 @@ export class RoleRightsEditor {
     await v.panel.webview.postMessage({ type: "roleState", language: v.language, mode: v.mode, anchor: v.anchor, focus: v.focus, revision: v.revision,
       ...(directory ? { objects: v.objects, roles: v.roles } : {}),
       configurationAvailable: !!v.configuration, configurationMode: !!v.configurationMode,
+      relationsAvailable: v.relationsAvailable, related: v.related, relationStatus: v.relationStatus,
       restrictionsAvailable: !!this.restrictionRow(v), restrictions: v.restrictions ?? null,
       rows: v.rows.map(row => ({ id: row.id, name: row.name, kind: row.kind, writable: row.writable,
         rights: row.rights.map(({ name, enabled, declared, editable, restricted, caption, category }) => ({ name, enabled, declared, editable, restricted, caption, category })) })),
       busy: v.busy, unavailable: v.unavailable.map(id => this.other(v).find(entry => entry.id === id)?.name ?? id),
-      query: v.search, offset: v.offset, total: v.total, pageSize: PAGE, notice: v.notice, needsRefresh: v.needsRefresh,
+      query: v.search, offset: v.offset, total: v.total, pageSize: v.pageSize, notice: v.notice, needsRefresh: v.needsRefresh,
       draft: [...v.draft].map(([name, enabled]) => ({ name, enabled })),
       review: v.plan ? { paths: v.plan.paths.map(nativePath), changes: v.plan.changes } : null,
     });
@@ -261,7 +308,7 @@ export class RoleRightsEditor {
     const applied = await this.request(v, "metadata/roleRightsApply", { ...plan.row.pair, snapshot: plan.row.snapshot,
       changes: plan.changes, outputSnapshot: plan.outputSnapshot });
     if (applied.changed !== true || applied.outputSnapshot !== plan.outputSnapshot) throw new ExplorerError("protocolInvalid");
-    v.draft.clear(); v.needsRefresh = false;
+    v.draft.clear(); v.needsRefresh = false; delete v.relation;
     await this.load(v);
     v.notice = this.t(v,"Права роли сохранены.", "Role permissions saved.");
   }
@@ -319,9 +366,24 @@ export class RoleRightsEditor {
           return;
         }
         break;
+      case "related":
+        if (v.relationsAvailable && !v.configurationMode && typeof value.enabled === "boolean" && v.related !== value.enabled && noDraft()) {
+          v.related = value.enabled; v.offset = 0;
+          await this.action(v, () => this.load(v), false); return;
+        }
+        break;
+      case "pageSize": {
+        const size = numberOf(value.size);
+        if (size > 0 && !v.configurationMode && !v.draft.size && !v.needsRefresh && limitRolePage(size) !== v.pageSize) {
+          const previous = v.pageSize; v.pageSize = limitRolePage(size);
+          if (v.offset || v.total > Math.min(previous, v.pageSize)) await this.action(v, () => this.load(v, true), false);
+          else await this.publish(v);
+        }
+        return;
+      }
       case "page":
-        if (!v.configurationMode && noDraft() && (value.delta === -1 || value.delta === 1)) {
-          v.offset += numberOf(value.delta) * PAGE;
+        if (!v.configurationMode && (value.delta === -1 ? v.offset > 0 : value.delta === 1 && v.offset + v.pageSize < v.total) && noDraft()) {
+          v.offset = Math.max(0, v.offset + numberOf(value.delta) * v.pageSize);
           await this.action(v, () => this.load(v), false); return;
         }
         break;

@@ -14,9 +14,9 @@ const roleFile = "Roles/Бухгалтер/Ext/Rights.xml";
 const uri = fsPath => ({ fsPath, scheme: "file" });
 const wire = value => ({ value, encoding: "utf-8" });
 
-function setup(mode, byRole, many = 1, restrictions) {
+function setup(mode, byRole, many = 1, restrictions, relations) {
   const calls = [], states = [];
-  const project = { info: { type: "configuration", sourcePath: wire(root) } };
+  const project = { info: { type: "configuration", sourcePath: wire(root), generation: "0", eventSequence: "0" } };
   const entry = { project, node: { id: { kind: "object", objectId: byRole ? roleId : objectId } } };
   let reviewed = false, listener, onDispose, opened = 0, revealed = 0;
   const panel = { webview: { cspSource: "vscode-webview:", asWebviewUri: value => value.fsPath,
@@ -38,6 +38,7 @@ function setup(mode, byRole, many = 1, restrictions) {
     assert.equal(scope, project);
     calls.push([method, args]);
     if (method === "metadata/roleRights" && args.includeRestrictions === true && restrictions) return restrictions(args);
+    if (method === "metadata/roleDirectRelations" && relations) return relations(args);
     const configuration = mode.startsWith("configuration");
     const scoped = args.objectId === configurationId;
     const named = name => ({objectId:args.objectId,roleId:args.roleId,name,enabled:false,editable:true,restricted:false});
@@ -72,7 +73,8 @@ function setup(mode, byRole, many = 1, restrictions) {
     }
   } };
   return { calls, panel, listener: () => listener, last: () => states.at(-1), counts: () => [opened, revealed],
-    run: (capability = !!restrictions) => editor.run(tree, entry, () => true, "ru-RU", false, capability),
+    run: (capability = !!restrictions) => editor.run(tree, entry, () => true, "ru-RU", false, capability, !!relations),
+    change: () => { project.info.generation = "1"; editor.changed(tree); },
     close: () => editor.stale(),
     action: (type, extra = {}) => editor.receive([...editor.views.values()][0], { type, revision: states.at(-1).revision, ...extra }) };
 }
@@ -313,4 +315,74 @@ test("a delayed restriction reader cannot publish after a pivot, row selection o
     if (operation !== "close") assert.equal(f.last().restrictions,null);
     assert.equal(constraintReads(f).length,1);
   }
+});
+
+test("linked filter defaults on in both perspectives, selects from the entire directory, and preserves registry order", async () => {
+  const match = id => ({ id, name: id });
+  for (const byRole of [false, true]) {
+    const expected = byRole ? [objectId] : ["role:Роль0", "role:Роль24"];
+    const f = setup("apply", byRole, 40, undefined, args => {
+      assert.deepEqual(args, byRole ? {roleId} : {objectId});
+      return { complete:true, matches:[...expected].reverse().map(match), incomplete:[] };
+    });
+    await f.run();
+    assert.equal(f.last().relationsAvailable,true);
+    assert.equal(f.last().related,true);
+    assert.deepEqual(f.last().rows.map(row=>row.id),expected);
+    assert.equal(f.calls.filter(([method])=>method==="metadata/roleDirectRelations").length,1);
+    await f.action("related",{enabled:false});
+    assert.equal(f.last().related,false);
+    assert.equal(f.last().total,byRole?1:40);
+    await f.action("related",{enabled:true});
+    assert.deepEqual(f.last().rows.map(row=>row.id),expected);
+    f.change();
+    assert.equal(f.last().relationStatus,"stale");
+    await f.action("refresh");
+    assert.equal(f.last().relationStatus,"");
+    assert.equal(f.calls.filter(([method])=>method==="metadata/roleDirectRelations").length,2);
+  }
+});
+
+test("incomplete or failed relation results do not silently become All; All and old backends remain available", async () => {
+  for (const [result, status] of [
+    [() => ({ complete:false, matches:[], incomplete:[{id:roleId,name:"Роль",reason:"rightsInvalid"}] }),"partial"],
+    [() => { throw new Error("backend failed"); },"failed"],
+  ]) {
+    const f = setup("apply", false, 40, undefined, result);
+    await f.run();
+    assert.equal(f.last().rows.length,0);
+    assert.equal(f.last().relationStatus,status);
+    await f.action("related",{enabled:false});
+    assert.equal(f.last().relationStatus,"");
+    assert.equal(f.last().rows.length,8);
+  }
+  const old=setup("apply",false,40);
+  await old.run();
+  assert.equal(old.last().relationsAvailable,false);
+  await old.action("related",{enabled:true});
+  assert.equal(old.last().related,false);
+  assert.equal(old.last().rows.length,8);
+});
+
+test("bounded viewport changes keep selection, cannot discard a draft, and honor the real final page", async () => {
+  const f = setup("apply",false,40);
+  await f.run();
+  await f.action("pageSize",{size:10_000});
+  assert.equal(f.last().pageSize,32);
+  assert.equal(f.last().rows.length,32);
+  await f.action("page",{delta:1});
+  assert.equal(f.last().offset,32);
+  assert.equal(f.last().rows.length,8);
+  const last=f.last().rows[7];
+  await f.action("focus",{id:last.id});
+  await f.action("toggle",{id:last.id,name:"Read"});
+  await f.action("pageSize",{size:16});
+  assert.equal(f.last().pageSize,32);
+  assert.equal(f.last().draft.length,1);
+  await f.action("reset");
+  await f.action("pageSize",{size:16});
+  assert.equal(f.last().pageSize,16);
+  assert.equal(f.last().focus,last.id);
+  await f.action("page",{delta:1});
+  assert.equal(f.last().offset,32);
 });

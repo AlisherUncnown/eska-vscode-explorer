@@ -35,7 +35,7 @@ function handle(request) {
   if (mode === "crash") process.exit(7);
   if (mode === "garbage") { process.stdout.write("ordinary command help\r\n\r\n"); return; }
   if (request.method === "initialize") {
-    const caps = /^capabilities-(112|113|114|115|116|117|legacy|malformed|false-flags)$/.exec(mode)?.[1];
+    const caps = /^capabilities-(112|113|114|115|116|117|118|119|legacy|malformed|false-flags)$/.exec(mode)?.[1];
     const maximum = /^api(?:1[2-7]|30)$/.test(mode) ? Number(mode.slice(3))
       : caps && /^\d+$/.test(caps) ? Number(caps) : undefined;
     const legacy = mode === "legacy" || caps === "legacy";
@@ -53,7 +53,7 @@ function handle(request) {
       // Advertise the same data at every version to verify the client's method gates.
       Object.assign(result.capabilities, {
         supportPolicy: true, sourceLabels: true, standardAttributes: true,
-        documentFormWizard: true, styleColorOverride: true, styleColorOverrides: true, roleRightsEditor: true, roleRestrictionsRead: true,
+        documentFormWizard: true, styleColorOverride: true, styleColorOverrides: true, roleRightsEditor: true, roleRestrictionsRead: true, roleDirectRelations: true,
         wsImport: { maxBytes: 123, chunkBytes: 100 },
         formAuthoring: { schemaVersion: 1, enabled: true, preparedPlans: true, renameAttribute: true, layout: true, layoutParents: { Group: ["Field"] } },
       });
