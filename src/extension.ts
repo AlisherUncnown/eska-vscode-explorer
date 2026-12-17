@@ -335,7 +335,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
       if (!tree || state.kind !== "ready" || !state.styleColorOverrides || !entry || !("node" in entry)
         || !styleColorOverrideTarget(entry) || !tree.projects.includes(entry.project)) return;
       this.opening++;
-      return this.styleColorEditor.run(tree, entry, () => this.tree === tree && !this.disposed, this.treeLanguage, state.styleColorOverride === true);
+      return this.styleColorEditor.run(tree, entry, () => this.tree === tree && !this.disposed, this.treeLanguage, state.styleColorOverride === true, state.styleFontHeightOverride === true);
     }));
     this.disposables.push(vscode.commands.registerCommand("eska.explorer.importWsdl", (selected?: Element) => {
       const tree = this.tree, state = this.connection.state, entry = selected ?? this.view.selection[0];

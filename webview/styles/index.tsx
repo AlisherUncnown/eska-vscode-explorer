@@ -1,6 +1,6 @@
 import { createSignal, createMemo, For, Show } from "solid-js";
 import { render } from "@solidjs/web";
-import { isRgb, sameRgb, styleRowLabels, type StyleNotice, type StyleRow, type StyleState } from "../../src/style-color-view";
+import { fontPoints, isRgb, sameRgb, styleRowLabels, styleTarget, type StyleNotice, type StyleRow, type StyleState } from "../../src/style-color-view";
 import { hsvToRgb, parseChannels, parseHex, rgbToHsv, toHex, type Hsv } from "../../src/style-color-model";
 import { ColorPalette } from "./color-palette";
 import "./style.css";
@@ -57,7 +57,7 @@ function LockIcon() {
 }
 function App() {
   const [selected, select] = createSignal<string | null>(null);
-  const active = createMemo(() => state().rows.find(row => row.itemId && row.itemId === draft()?.itemId));
+  const active = createMemo(() => state().rows.find(row => styleTarget(row).itemId === draft()?.itemId));
   const selection = createMemo(() => active() ?? state().rows.find(row => row.name === selected()));
   const value = () => draft()?.value ?? "";
   const notice = () => t(...notices[state().notice]);
@@ -67,8 +67,12 @@ function App() {
   const channels = (): [string, string, string] => draft()?.channels ?? hsvToRgb(hsv()).map(String) as [string, string, string];
   const invalidHex = () => !isRgb(value());
   const invalidChannels = () => !parseChannels(channels());
-  const invalid = () => invalidHex() || invalidChannels();
-  const changed = () => !!active() && (invalid() || !sameRgb(active()?.value ?? null, value()));
+  const invalid = () => active()?.fontHeight ? !fontPoints(value()) : invalidHex() || invalidChannels();
+  const changed = () => {
+    const row = active();
+    return !!row && (invalid() || (row.fontHeight ? fontPoints(row.fontHeight.value) !== fontPoints(value()) : !sameRgb(row.value, value())));
+  };
+  const points = (value: string) => t(value.replace(".", ",") + " пт", value + " pt");
   const labels = createMemo(() => styleRowLabels(state().rows, state().language));
   const rowName = (row: StyleRow) => labels().get(row.name) ?? row.name;
   const palette = createMemo(() => {
@@ -113,9 +117,14 @@ function App() {
     if (locked() || changed()) return;
     select(row.name);
     if (active()?.name === row.name) { edit(null); return; }
-    if (!row.writable || !row.itemId || !row.value) { edit(null); return; }
-    edit({ itemId: row.itemId, value: row.value, reset: state().reset, hsv: rgbToHsv(parseHex(row.value) ?? [0, 0, 0]) });
-    requestAnimationFrame(() => { const input = document.querySelector<HTMLInputElement>("#style-hex"); input?.focus(); input?.select(); });
+    const target = styleTarget(row);
+    if (!target.writable || !target.itemId || !target.value) { edit(null); return; }
+    edit({ itemId: target.itemId, value: row.fontHeight ? t(target.value.replace(".", ","), target.value) : target.value,
+      reset: state().reset, ...(row.fontHeight ? {} : { hsv: rgbToHsv(parseHex(row.value ?? "") ?? [0, 0, 0]) }) });
+    requestAnimationFrame(() => {
+      const input = document.querySelector<HTMLInputElement>(row.fontHeight ? "#style-font-size" : "#style-hex");
+      input?.focus(); input?.select();
+    });
   }
   return <article class="style-pane" aria-busy={state().busy ? "true" : "false"}>
     <header class="heading">
@@ -128,21 +137,21 @@ function App() {
         <h2 id="style-elements" class="section-title">{t("Переопределения", "Overrides")} <span>{state().rows.length}</span></h2>
         <ul class="row-list"><For each={state().rows}>{row =>
           <li class={active()?.name === row.name ? "expanded-row" : undefined}>
-            <button type="button" class={row.writable ? "row-button row-action" : "row-button"}
+            <button type="button" class={styleTarget(row).writable ? "row-button row-action" : "row-button"}
               data-row={row.name} title={row.name}
-              aria-pressed={!row.writable ? selection()?.name === row.name ? "true" : "false" : undefined}
-              aria-expanded={row.writable ? active()?.name === row.name ? "true" : "false" : undefined}
+              aria-pressed={!styleTarget(row).writable ? selection()?.name === row.name ? "true" : "false" : undefined}
+              aria-expanded={styleTarget(row).writable ? active()?.name === row.name ? "true" : "false" : undefined}
               aria-controls={active()?.name === row.name ? "style-picker" : undefined}
-              aria-describedby={active()?.name === row.name ? "style-color-change" : undefined}
+              aria-describedby={!row.fontHeight && active()?.name === row.name ? "style-color-change" : undefined}
               aria-disabled={locked() || changed() ? "true" : "false"}
-              aria-label={row.writable ? `${t("Изменить цвет", "Edit color")}: ${rowName(row)}` : `${rowName(row)}, ${kindLabel(row.kind)}, ${t("Только просмотр", "Read-only")}`}
+              aria-label={styleTarget(row).writable ? `${row.fontHeight ? t("Изменить размер шрифта", "Edit font size") : t("Изменить цвет", "Edit color")}: ${rowName(row)}` : `${rowName(row)}, ${kindLabel(row.kind)}, ${t("Только просмотр", "Read-only")}`}
               onClick={() => choose(row)}>
               <span class="row-kind">{kindLabel(row.kind)}</span>
               <span class="row-name">{rowName(row)}</span>
               <span class="row-swatch" aria-hidden="true"><Swatch value={row.value}/></span>
-              <code class="row-hex" aria-hidden={row.value ? undefined : "true"}>{row.value}</code>
-              <span class="row-lock" aria-hidden="true"><Show when={!row.writable}><LockIcon/></Show></span>
-              <Show when={active()?.name === row.name}>
+              <code class="row-hex" aria-hidden={row.value || row.fontHeight ? undefined : "true"}>{row.fontHeight ? points(row.fontHeight.value) : row.value}</code>
+              <span class="row-lock" aria-hidden="true"><Show when={!styleTarget(row).writable}><LockIcon/></Show></span>
+              <Show when={!row.fontHeight && active()?.name === row.name}>
                 <span class="row-draft" title={t("Новый цвет", "New color")} aria-hidden="true">
                   <span class="draft-arrow">→</span><Swatch value={invalid() ? null : value()}/><code>{invalid() ? "—" : value()}</code>
                 </span>
@@ -151,14 +160,33 @@ function App() {
                 </span>
               </Show>
             </button>
-            <Show when={selection()?.name === row.name && !row.writable}>
+            <Show when={selection()?.name === row.name && !styleTarget(row).writable}>
               <section class="inspector readonly-info">
                 <h2 title={row.name}>{rowName(row)}</h2>
                 <span class="entry-status"><LockIcon/>{t("Только просмотр", "Read-only")}</span>
-                <Show when={row.value}><code>{row.value}</code></Show>
+                <Show when={row.value || row.fontHeight}><code>{row.fontHeight ? points(row.fontHeight.value) : row.value}</code></Show>
               </section>
             </Show>
-            <Show when={active()?.name === row.name}>
+            <Show when={row.fontHeight && active()?.name === row.name}>
+              <form id="style-picker" class="font-draft" aria-label={t("Размер шрифта", "Font size")} onSubmit={event => {
+                event.preventDefault();
+                if (!locked() && !invalid() && changed() && row.fontHeight) send("commit", { itemId: row.fontHeight.itemId, value: value() });
+              }} onKeyDown={event => { if (event.key === "Escape" && !state().busy) { event.preventDefault(); cancel(); } }}>
+                <div class="font-field">
+                  <label for="style-font-size">{t("Новый размер", "New size")}</label>
+                  <input id="style-font-size" type="text" inputmode="decimal" maxlength={4} value={value()}
+                    aria-invalid={invalid() ? "true" : "false"} disabled={locked()}
+                    onInput={event => { const old = draft(); if (old) edit({ ...old, value: event.currentTarget.value }); }}/>
+                  <span>{t("пт", "pt")}</span>
+                </div>
+                <Show when={invalid()}><p class="validation" role="status">{t("От 1 до 72 пт, до одного десятичного знака.", "1–72 pt, up to one decimal place.")}</p></Show>
+                <div class="actions">
+                  <button class="primary" type="submit" disabled={locked() || invalid() || !changed()}>{t("Применить", "Apply")}</button>
+                  <button type="button" class="secondary" disabled={state().busy} onClick={cancel}>{t("Отменить", "Cancel")}</button>
+                </div>
+              </form>
+            </Show>
+            <Show when={!row.fontHeight && active()?.name === row.name}>
               <form id="style-picker" class="draft" aria-label={t("Палитра цвета", "Color picker")} onSubmit={event => {
                 event.preventDefault();
                 if (locked() || invalid() || !changed() || !row.itemId) return;

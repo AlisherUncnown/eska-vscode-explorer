@@ -4,7 +4,7 @@ import { ExplorerError, isRecord, isWirePath, projectEnabled, type WirePath } fr
 import { objectSynonym, propertyChoices } from "./properties.js";
 import { hasDirtySource, resolveSourcePath, sourceKey } from "./source.js";
 import type { MetadataTree, TreeEntry } from "./tree.js";
-import { isRgb, sameRgb, type Language, type StyleRow, type StyleState, type StyleNotice } from "./style-color-view.js";
+import { fontPoints, isRgb, sameRgb, styleTarget, type Language, type StyleRow, type StyleState, type StyleNotice } from "./style-color-view.js";
 
 const hash = (value: unknown): value is string => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 const wirePaths = (value: unknown): value is WirePath[] => Array.isArray(value) && value.length <= 8 && value.every(isWirePath);
@@ -50,10 +50,16 @@ export function readStyleColorRows(value: unknown): StyleRow[] {
       || (row.writable && row.itemId === null) || names.has(row.name) || (row.itemId !== null && ids.has(row.itemId))) {
       throw new ExplorerError("protocolInvalid");
     }
+    const font = row.fontHeight;
+    if (font !== undefined && (!isRecord(font) || row.kind !== "font" || typeof font.itemId !== "string"
+      || !font.itemId || typeof font.value !== "string" || font.value.includes(",") || !fontPoints(font.value)
+      || typeof font.writable !== "boolean" || ids.has(font.itemId))) throw new ExplorerError("protocolInvalid");
+    if (isRecord(font)) ids.add(font.itemId as string);
     names.add(row.name);
     if (row.itemId !== null) ids.add(row.itemId);
     const captions = readCaptions(row.name, row.kind, row.synonyms);
     return { name: row.name, itemId: row.itemId, value: row.value, kind: row.kind, writable: row.writable,
+      ...(isRecord(font) ? { fontHeight: { itemId: font.itemId as string, value: font.value as string, writable: font.writable === true } } : {}),
       ...(captions ? { captions } : {}) };
   });
 }
@@ -62,7 +68,7 @@ type Intent = { styleId: string; itemId: string; snapshot: string; value: string
 type ColorSource = { before: string; native: string[]; snapshot: string };
 type View = {
   panel: vscode.WebviewPanel; tree: MetadataTree; entry: TreeEntry; styleId: string; current: () => boolean;
-  canWrite: boolean; state: StyleState; ready: boolean;
+  canWrite: boolean; canWriteFont: boolean; state: StyleState; ready: boolean;
   displayNames?: Record<Language, string | undefined>; naming?: AbortController;
 };
 
@@ -115,7 +121,7 @@ export class StyleColorOverrideEditor {
     }
   }
 
-  async run(tree: MetadataTree, entry: TreeEntry, current: () => boolean, language: Language, canWrite: boolean): Promise<void> {
+  async run(tree: MetadataTree, entry: TreeEntry, current: () => boolean, language: Language, canWrite: boolean, canWriteFont = false): Promise<void> {
     if (this.disposed || !styleColorOverrideTarget(entry) || entry.node.id.kind !== "object") return;
     const existing = this.views.get(entry.key);
     if (existing && this.valid(existing)) { existing.panel.reveal(); return; }
@@ -125,7 +131,7 @@ export class StyleColorOverrideEditor {
     const assets = this.api.Uri.joinPath(this.extensionUri, "out");
     const panel = this.api.window.createWebviewPanel("eska.styleColor", styleTitle(name, language),
       this.api.ViewColumn.Active, { enableScripts: true, localResourceRoots: [assets] });
-    const view: View = { panel, tree, entry, current, styleId: entry.node.id.objectId, canWrite, ready: false,
+    const view: View = { panel, tree, entry, current, styleId: entry.node.id.objectId, canWrite, canWriteFont, ready: false,
       state: { language, name, revision: 0, reset: 0, rows: [], busy: true, stale: false, notice: "loading" } };
     this.views.set(entry.key, view);
     panel.onDidDispose(() => {
@@ -152,11 +158,12 @@ export class StyleColorOverrideEditor {
     return v.tree.request(v.entry.project, method, args);
   }
   private async load(v: View, saved = false): Promise<void> {
-    const rows = this.request(v, "metadata/styleColorOverrides", { styleId: v.styleId });
+    const rows = this.request(v, "metadata/styleColorOverrides", { styleId: v.styleId, ...(v.canWriteFont ? { includeFontHeights: true } : {}) });
     if (!saved) void this.loadIdentity(v);
     const { items } = await rows;
     this.check(v);
-    v.state.rows = readStyleColorRows(items).map(row => ({ ...row, writable: row.writable && v.canWrite && this.api.workspace.isTrusted }));
+    v.state.rows = readStyleColorRows(items).map(row => ({ ...row, writable: row.writable && v.canWrite && this.api.workspace.isTrusted,
+      ...(row.fontHeight ? { fontHeight: { ...row.fontHeight, writable: row.fontHeight.writable && v.canWriteFont && this.api.workspace.isTrusted } } : {}) }));
     v.state.stale = false; v.state.reset++;
     v.state.notice = saved ? "saved" : v.state.rows.length ? "ready" : "empty";
   }
@@ -179,9 +186,9 @@ export class StyleColorOverrideEditor {
     this.updateIdentity(v);
   }
 
-  private async guard(v: View, source: ColorSource): Promise<void> {
+  private async guard(v: View, source: ColorSource, font: boolean): Promise<void> {
     this.check(v);
-    if (!v.canWrite || !this.api.workspace.isTrusted) throw new ExplorerError("requestFailed", "property_read_only");
+    if (!(font ? v.canWriteFont : v.canWrite) || !this.api.workspace.isTrusted) throw new ExplorerError("requestFailed", "property_read_only");
     if (await hasDirtySource(source.native, this.api.workspace.textDocuments)) throw new ExplorerError("requestFailed", "dirty");
     this.check(v);
     if (!this.api.workspace.isTrusted || source.native.some(path => this.readOnly(this.api.Uri.file(path), "xml"))) {
@@ -189,27 +196,30 @@ export class StyleColorOverrideEditor {
     }
   }
   private async commit(v: View, row: StyleRow, value: string): Promise<void> {
-    if (!row.itemId || !row.writable || sameRgb(row.value, value)) return;
-    const ids = { styleId: v.styleId, itemId: row.itemId };
-    const read = await this.request(v, "metadata/styleColorOverride", ids);
-    if (typeof read.writable !== "boolean" || !hash(read.snapshot) || !isRgb(read.value) || !wirePaths(read.paths) || !read.paths.length) {
+    const target = styleTarget(row), font = !!row.fontHeight;
+    if (!target.itemId || !target.writable || (font ? fontPoints(target.value) === value : sameRgb(target.value, value))) return;
+    const method = font ? "metadata/styleFontHeightOverride" : "metadata/styleColorOverride";
+    const ids = { styleId: v.styleId, itemId: target.itemId };
+    const read = await this.request(v, method, ids);
+    if (typeof read.writable !== "boolean" || !hash(read.snapshot) || typeof read.value !== "string"
+      || !(font ? fontPoints(read.value) : isRgb(read.value)) || !wirePaths(read.paths) || !read.paths.length) {
       throw new ExplorerError("protocolInvalid");
     }
-    if (read.value !== row.value) throw new ExplorerError("sourceChanged");
+    if (read.value !== target.value) throw new ExplorerError("sourceChanged");
     if (!read.writable) throw new ExplorerError("requestFailed", "property_read_only");
     const root = v.entry.project.info.sourcePath;
     const source = { before: read.value, native: read.paths.map(path => resolveSourcePath(root, path)), snapshot: read.snapshot };
     if (new Set(source.native.map(sourceKey)).size !== source.native.length) throw new ExplorerError("protocolInvalid");
-    await this.guard(v, source);
+    await this.guard(v, source, font);
     const request = { ...ids, snapshot: source.snapshot, value };
-    const preview = await this.request(v, "metadata/styleColorOverridePreview", request);
+    const preview = await this.request(v, method + "Preview", request);
     this.check(v);
     const outputSnapshot = verifyEdit(preview, request, source, root);
-    await this.guard(v, source);
+    await this.guard(v, source, font);
     // Publish exactly the verified plan, once. Never replay an uncertain write.
     let applied: Record<string, unknown>;
     try {
-      applied = await this.request(v, "metadata/styleColorOverrideApply", { ...request, outputSnapshot });
+      applied = await this.request(v, method + "Apply", { ...request, outputSnapshot });
       verifyEdit(applied, request, source, root, outputSnapshot);
     } catch (error) {
       if (error instanceof ExplorerError && ["property_conflict", "property_read_only", "object_invalid"].includes(error.domain ?? "")) throw error;
@@ -244,11 +254,12 @@ export class StyleColorOverrideEditor {
       if (!v.state.stale) v.state.notice = v.state.rows.length ? "ready" : "empty";
       this.publish(v); return;
     }
-    if (v.state.stale || !v.canWrite || !this.api.workspace.isTrusted) return;
-    if (message.type === "commit" && isRgb(message.value) && typeof message.itemId === "string") {
-      const row = v.state.rows.find(row => row.itemId === message.itemId);
-      const value = message.value;
-      if (row?.writable) await this.perform(v, () => this.commit(v, row, value));
+    if (v.state.stale || !this.api.workspace.isTrusted) return;
+    if (message.type === "commit" && typeof message.itemId === "string") {
+      const row = v.state.rows.find(row => styleTarget(row).itemId === message.itemId);
+      if (!row || !styleTarget(row).writable) return;
+      const value = row.fontHeight ? fontPoints(message.value) : isRgb(message.value) ? message.value : undefined;
+      if (value !== undefined) await this.perform(v, () => this.commit(v, row, value));
     }
   }
 }

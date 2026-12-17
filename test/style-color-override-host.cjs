@@ -21,6 +21,7 @@ exports.run = async () => {
   await extension.activate();
   const ru = vscode.env.language.startsWith("ru");
   const t = (ruText, enText) => ru ? ruText : enText;
+  const fontEditing = process.env.ESKA_STYLE_FONT_EDIT === "1";
   const localized = process.env.ESKA_STYLE_LOCALIZED_DEMO === "1";
   const colorName = localized ? t("Цвет отчёта", "Report color") : "F_ProbeColor";
   const fontName = localized ? t("Шрифт отчёта", "Report font") : "F_ProbeFont";
@@ -92,8 +93,8 @@ exports.run = async () => {
     await until(async () => await readText(".style-pane h1") === styleName, "style heading in editor language");
     await until(() => vscode.window.tabGroups.activeTabGroup.activeTab?.label === styleName + " · " + t("Стиль", "Style"), "style tab in editor language");
     assert.equal(await ui.evaluate('document.querySelector(".style-pane h1").getAttribute("title")'), localized ? "F_ReportStyle" : null);
-    assert.equal(await ui.evaluate('document.querySelectorAll(".row-action").length'), 1, "only owned literal RGB can be edited");
-    assert.equal(await ui.evaluate(`!document.querySelector('.row-button[data-row="StyleItem.F_ProbeFont"]').classList.contains('row-action')`), true);
+    assert.equal(await ui.evaluate('document.querySelectorAll(".row-action").length'), fontEditing ? 2 : 1, "only evidenced owned literals can be edited");
+    assert.equal(await ui.evaluate(`!document.querySelector('.row-button[data-row="StyleItem.F_ProbeFont"]').classList.contains('row-action')`), !fontEditing);
     assert.equal(await readText('.row-button[data-row="ActivityColor"] .row-name'), activityName);
     assert.equal(await readText('.row-button[data-row="StyleItem.F_ProbeColor"] .row-name'), colorName);
     assert.equal(await readText('.row-button[data-row="StyleItem.F_ProbeFont"] .row-name'), fontName);
@@ -128,10 +129,42 @@ exports.run = async () => {
     }
     assert.ok(geometry.editable.kindX < geometry.editable.nameX, "type precedes the name");
     assert.ok(!vscode.window.visibleTextEditors.some(editor => editor.document.uri.fsPath === descriptor), "ordinary click must not reopen XML");
-    await clickUi('.row-button[data-row="StyleItem.F_ProbeFont"]');
-    await until(async () => await readText(".inspector h2") === fontName, "select and inspect a read-only item");
-    assert.equal(await readText(".entry-status"), t("Только просмотр", "Read-only"));
-    assert.equal(await ui.evaluate('!!document.querySelector(".draft")'), false);
+    if (fontEditing) {
+      const selectFont = () => clickUi('.row-button[data-row="StyleItem.F_ProbeFont"]');
+      const readFont = () => readText('.row-button[data-row="StyleItem.F_ProbeFont"] .row-hex');
+      const inputFont = async (value) => {
+        await selectFont();
+        await until(() => ui.evaluate('document.activeElement?.id === "style-font-size"'), "font size focused");
+        await workbench.typeText(value);
+        await until(() => ui.evaluate('document.querySelector("#style-font-size")?.value').then(text => text === value), "font keyboard input");
+      };
+      assert.equal(await readFont(), t("24 пт", "24 pt"));
+      await inputFont("72.1");
+      await until(() => ui.evaluate('document.querySelector(".font-draft button[type=submit]").disabled'), "font range checked");
+      assert.deepEqual(await snapshot(first), before);
+      await workbench.key("Escape", "Escape", 27);
+      await until(() => ui.evaluate('!document.querySelector(".font-draft") && document.activeElement?.classList.contains("row-action")'), "font Escape and focus");
+      assert.deepEqual(await snapshot(first), before);
+      await inputFont(t("22,5", "22.5"));
+      await capture("01-font-draft");
+      await clickUi(".font-draft .secondary");
+      await until(() => ui.evaluate('!document.querySelector(".font-draft")'), "font cancelled");
+      assert.deepEqual(await snapshot(first), before);
+      await inputFont(t("22,5", "22.5"));
+      await clickUi(".font-draft .primary");
+      const expectedFont = { ...before, [relative]: Buffer.from(source.replace('height="24"', 'height="22.5"')) };
+      await until(async () => await readFont() === t("22,5 пт", "22.5 pt"), "font reloaded");
+      assert.deepEqual(await snapshot(first), expectedFont);
+      await inputFont("24");
+      await clickUi(".font-draft .primary");
+      await until(async () => await readFont() === t("24 пт", "24 pt"), "font restored");
+      assert.deepEqual(await snapshot(first), before);
+    } else {
+      await clickUi('.row-button[data-row="StyleItem.F_ProbeFont"]');
+      await until(async () => await readText(".inspector h2") === fontName, "select and inspect a read-only item");
+      assert.equal(await readText(".entry-status"), t("Только просмотр", "Read-only"));
+      assert.equal(await ui.evaluate('!!document.querySelector(".draft")'), false);
+    }
     await capture("01-style-layout");
     await openDraft();
     await visualPointer(".hue-field", .5, .45, .5, .55);
@@ -245,5 +278,5 @@ exports.run = async () => {
     throw new Error(JSON.stringify({ problem: error.message, frame, visible }));
   } finally { ui?.close(); workbench.close(); }
   await fs.writeFile(path.join(root, "host-result.json"), JSON.stringify({ passed: true, suite: "style-color-override",
-    profile: "own extension style RGB, XML 2.20; click opens UI, explicit context opens XML, draft/cancel/preview do not write, apply updates one RGB literal", vscode: vscode.version }));
+    profile: "own extension style, XML 2.20; exact byte edits, explicit XML and no writes on cancel", fontEditing, vscode: vscode.version }));
 };

@@ -1,5 +1,5 @@
 /** The public IDE API is versioned independently from the eska executable. */
-export const API_VERSION = { major: 1, minor: 119 } as const;
+export const API_VERSION = { major: 1, minor: 120 } as const;
 export const SOURCE_API_VERSION = { major: 1, minor: 17 } as const;
 export const SESSION_API_VERSION = { major: 1, minor: 16 } as const;
 export const RECOVERY_API_VERSION = { major: 1, minor: 14 } as const;
@@ -51,14 +51,8 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-interface Handshake {
-  apiVersion: { major: number; minor: number };
-  server: { version: string };
-  capabilities: Record<string, unknown>;
-}
-
 /** Reject incompatible peers before sending workspace paths. */
-export function assertHandshake(value: unknown, backend: BackendKind = "project"): asserts value is Handshake {
+export function parseHandshake(value: unknown, backend: BackendKind = "project"): string {
   if (!isRecord(value) || !isRecord(value.apiVersion) || !isRecord(value.server)
     || !isRecord(value.capabilities) || !isRecord(value.limits)) {
     throw new ExplorerError("protocolInvalid");
@@ -78,11 +72,7 @@ export function assertHandshake(value: unknown, backend: BackendKind = "project"
     || limits.maxResponseBytes !== MAX_RESPONSE) {
     throw new ExplorerError("protocolInvalid");
   }
-}
-
-export function parseHandshake(value: unknown, backend: BackendKind = "project"): string {
-  assertHandshake(value, backend);
-  return value.server.version;
+  return server.version;
 }
 
 /** Keep u64 tokens as strings; JavaScript numbers would round large generations. */

@@ -2,7 +2,7 @@ import { test } from "bun:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { readStyleColorRows } from "../src/style-color-override";
-import { isRgb, styleRowLabels } from "../src/style-color-view";
+import { fontPoints, isRgb, styleRowLabels } from "../src/style-color-view";
 import { changesSourceAuthorization, isStructuralMetadataRequest, isUnrepeatableMetadataRequest } from "../src/metadata-request-policy";
 
 test("style listing preserves declared names and limits editing to an existing owned RGB row", () => {
@@ -23,6 +23,18 @@ test("style write remains structural, trust-scoped and non-replayable", () => {
   assert.ok(!isUnrepeatableMetadataRequest("metadata/styleColorOverridePreview"));
 });
 
+test("font rows are additive, validated and sent through the same non-replayable write policy", () => {
+  const row = { name: "StyleItem.Font", itemId: null, kind: "font", value: null, writable: false,
+    fontHeight: { itemId: "font-id", value: "24.0", writable: true } };
+  assert.deepEqual(readStyleColorRows([row]), [row]);
+  for (const value of ["22,5", "22.5"]) assert.equal(fontPoints(value), "22.5");
+  for (const value of ["0", "72.1", "22.50", " NaN", "18e1", "24\n"]) assert.equal(fontPoints(value), undefined);
+  for (const malformed of [{ ...row, kind: "color" }, { ...row, fontHeight: { ...row.fontHeight, value: "24,0" } }])
+    assert.throws(() => readStyleColorRows([malformed]));
+  const method = "metadata/styleFontHeightOverrideApply";
+  assert.ok(isUnrepeatableMetadataRequest(method) && isStructuralMetadataRequest(method) && changesSourceAuthorization(method));
+});
+
 test("style menu preserves separate properties and explicit XML", () => {
   const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
   const objectMenu = (id: string) => new RegExp(pkg.contributes.menus["view/item/context"]
@@ -36,7 +48,9 @@ test("style menu preserves separate properties and explicit XML", () => {
 test("host consumes one exact preview, blocks unsafe/stale inputs and does not retry failed apply", async () => {
   const { StyleColorOverrideEditor } = await import("../src/style-color-override");
   const { ExplorerError } = await import("../src/protocol");
-  for (const mode of ["saved", "cancel", "same", "invalid", "forged", "dirty", "stale", "blocked", "unknown"] as const) {
+  for (const font of [false, true]) for (const mode of ["saved", "cancel", "same", "invalid", "forged", "dirty", "stale", "blocked", "unknown"] as const) {
+    const methodBase = font ? "metadata/styleFontHeightOverride" : "metadata/styleColorOverride";
+    const before = font ? "24.0" : "#FF00FF", after = font ? "22.5" : "#112233";
     const calls: { method: string; args: Record<string, unknown> }[] = [];
     let state: import("../src/style-color-view").StyleState;
     let receive: (message: unknown) => void = () => {};
@@ -62,34 +76,37 @@ test("host consumes one exact preview, blocks unsafe/stale inputs and does not r
     };
     const tree = { request: async (_project: unknown, method: string, args: Record<string, unknown>) => {
       calls.push({ method, args });
-      if (method === "metadata/styleColorOverrides") return { items: [
-        { name: "Tint", itemId: "opaque-item", kind: "color", value: committed ? "#112233" : "#FF00FF", writable },
-      ] };
-      if (method === "metadata/styleColorOverride") return { snapshot, writable, value: mode === "stale" ? "#000000" : "#FF00FF",
+      if (method === "metadata/styleColorOverrides") {
+        assert.equal(args.includeFontHeights, font ? true : undefined);
+        return { items: [font ? { name: "Font", itemId: null, kind: "font", value: null, writable: false,
+          fontHeight: { itemId: "opaque-item", value: committed ? after : before, writable } }
+          : { name: "Tint", itemId: "opaque-item", kind: "color", value: committed ? after : before, writable }] };
+      }
+      if (method === methodBase) return { snapshot, writable, value: mode === "stale" ? (font ? "23" : "#000000") : before,
         paths: [path("Configuration.xml"), payload] };
-      if (method === "metadata/styleColorOverridePreview" && mode === "dirty") dirty = true;
-      if (method === "metadata/styleColorOverrideApply") {
+      if (method === methodBase + "Preview" && mode === "dirty") dirty = true;
+      if (method === methodBase + "Apply") {
         assert.equal(args.outputSnapshot, outputSnapshot);
         if (mode === "unknown") throw new ExplorerError("requestFailed");
         committed = true;
       }
-      return { snapshot, outputSnapshot, before: "#FF00FF", after: "#112233", changed: true,
+      return { snapshot, outputSnapshot, before, after, changed: true,
         paths: [mode === "forged" ? path("../other.xml") : payload] };
     } };
     const editor = new StyleColorOverrideEditor(api as never, () => false, {} as never);
-    await editor.run(tree as never, entry as never, () => true, "ru-RU", true);
+    await editor.run(tree as never, entry as never, () => true, "ru-RU", true, font);
     receive({ type: "ready" });
     const request = { type: mode === "cancel" ? "cancel" : "commit", revision: state!.revision, itemId: "opaque-item",
-      value: mode === "same" ? "#ff00ff" : mode === "invalid" ? "red" : "#112233" };
+      value: mode === "same" ? (font ? "24,0" : "#ff00ff") : mode === "invalid" ? (font ? "72.1" : "red") : (font ? "22,5" : after) };
     receive(request);
     receive(request); // repeat clicks cannot replay a write
     for (let i = 0; i < 50 && state!.busy; i++) await new Promise(resolve => setTimeout(resolve, 5));
     assert.equal(state!.busy, false, mode);
-    const apply = calls.filter(value => value.method === "metadata/styleColorOverrideApply");
+    const apply = calls.filter(value => value.method === methodBase + "Apply");
     assert.equal(apply.length, mode === "saved" || mode === "unknown" ? 1 : 0, mode);
     if (mode === "saved") {
-      assert.deepEqual(apply[0]!.args, { styleId: "opaque-style", itemId: "opaque-item", snapshot, value: "#112233", outputSnapshot });
-      assert.equal(state!.rows[0]!.value, "#112233");
+      assert.deepEqual(apply[0]!.args, { styleId: "opaque-style", itemId: "opaque-item", snapshot, value: after, outputSnapshot });
+      assert.equal(font ? state!.rows[0]!.fontHeight?.value : state!.rows[0]!.value, after);
       assert.equal(state!.notice, "saved");
     }
     if (mode === "stale") assert.equal(state!.notice, "stale");
