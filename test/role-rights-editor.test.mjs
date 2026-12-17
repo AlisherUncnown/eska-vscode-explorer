@@ -193,10 +193,10 @@ test("register route accepts the typed opaque registry identity; it is not an ex
   const entry = {project:{info:{type:"configuration"}},node:{metadataKind:"information-register",id:{kind:"object",objectId:"opaque-id"}}};
   assert.deepEqual(roleRightsTarget(entry),{objectId:"opaque-id"});
   assert.deepEqual(roleRightsTarget({...entry,node:{...entry.node,metadataKind:"accumulation-register"}}),{objectId:"opaque-id"});
-  for (const metadataKind of ["accounting-register","calculation-register","chart-of-accounts","chart-of-calculation-types","document-journal","exchange-plan","chart-of-characteristic-types"]) {
+  for (const metadataKind of ["accounting-register","calculation-register","chart-of-accounts","chart-of-calculation-types","document-journal","exchange-plan","chart-of-characteristic-types","business-process","task"]) {
     assert.deepEqual(roleRightsTarget({...entry,node:{...entry.node,metadataKind}}),{objectId:"opaque-id"});
   }
-  assert.equal(roleRightsTarget({...entry,node:{...entry.node,metadataKind:"task"}}),undefined);
+  assert.equal(roleRightsTarget({...entry,node:{...entry.node,metadataKind:"exchange-rules"}}),undefined);
   for (const metadataKind of ["report","data-processor"]) {
     assert.deepEqual(roleRightsTarget({...entry,node:{...entry.node,metadataKind}}),{objectId:"opaque-id"});
     assert.equal(roleRightsTarget({...entry,project:{info:{type:metadataKind === "report" ? "report" : "processing"}},node:{...entry.node,metadataKind}}),undefined);

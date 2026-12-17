@@ -4,6 +4,8 @@ export const permissions = [
   ["Edit", "Редактирование", "Edit"], ["InteractiveDelete", "Интер. удаление", "Interactive delete"],
 ] as const;
 export const additionalPermissions = [
+  ["Start", "Старт", "Start"], ["InteractiveStart", "Интер. старт", "Interactive start"],
+  ["Execute", "Выполнение", "Execute"], ["InteractiveExecute", "Интер. выполнение", "Interactive execute"],
   ["Use", "Использование", "Use"],
   ["InteractiveSetDeletionMark", "Интер. пометка удаления", "Interactive set deletion mark"],
   ["InteractiveClearDeletionMark", "Интер. снятие пометки удаления", "Interactive clear deletion mark"],

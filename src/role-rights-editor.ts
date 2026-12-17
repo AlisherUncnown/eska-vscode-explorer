@@ -7,7 +7,7 @@ import type { MetadataTree, TreeEntry } from "./tree.js";
 
 type Language = "ru-RU" | "en-US";
 type Identity = { id: string; name: string; kind?: string | undefined; configuration?: true | undefined };
-const additionalObjectKinds = ["information-register", "accumulation-register", "report", "data-processor", "subsystem", "accounting-register", "calculation-register", "chart-of-accounts", "chart-of-calculation-types", "document-journal", "exchange-plan", "chart-of-characteristic-types"];
+const additionalObjectKinds = ["information-register", "accumulation-register", "report", "data-processor", "subsystem", "accounting-register", "calculation-register", "chart-of-accounts", "chart-of-calculation-types", "document-journal", "exchange-plan", "chart-of-characteristic-types", "business-process", "task"];
 type Right = { objectId: string; roleId: string; name: string; enabled: boolean; editable: boolean; restricted: boolean; category?: string | undefined; caption?: Record<Language, string> | undefined };
 const hash = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
 export function roleRightsTarget(entry: TreeEntry, extensions = false): { roleId: string } | { objectId: string } | undefined {
