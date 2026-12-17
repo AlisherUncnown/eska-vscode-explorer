@@ -35,17 +35,33 @@ function handle(request) {
   if (mode === "crash") process.exit(7);
   if (mode === "garbage") { process.stdout.write("ordinary command help\r\n\r\n"); return; }
   if (request.method === "initialize") {
-    const maximum = /^api(?:1[2-7]|30)$/.test(mode) ? Number(mode.slice(3)) : undefined;
+    const caps = /^capabilities-(112|113|114|115|116|legacy|malformed|false-flags)$/.exec(mode)?.[1];
+    const maximum = /^api(?:1[2-7]|30)$/.test(mode) ? Number(mode.slice(3))
+      : caps && /^\d+$/.test(caps) ? Number(caps) : undefined;
+    const legacy = mode === "legacy" || caps === "legacy";
     if (maximum && request.params.apiVersion.minor > maximum) {
       send({ jsonrpc: "2.0", id: request.id, error: { code: -32000, message: "Request failed",
         data: { kind: "unsupported_version", details: { requested: request.params.apiVersion, supported: { major: 1, minor: maximum } } } } });
       return;
     }
     initialized = true;
-    const result = { apiVersion: mode === "incompatible" ? { major: 2, minor: 0 } : maximum ? request.params.apiVersion : mode === "legacy" ? LEGACY_API_VERSION : API_VERSION,
-      server: { name: mode === "legacy" ? "eska" : "eska-project", version: "test" },
-      capabilities: { analyzerConfiguration: mode !== "legacy", search: true, clientFileEvents: true, designerXml: true, readOnly: false, propertyEditing: true, metadataRename: true, linkedPropertyEdits: true, unsignedIntegerProperties: true, multiContext: false },
+    const result = { apiVersion: mode === "incompatible" ? { major: 2, minor: 0 } : maximum ? request.params.apiVersion : legacy ? LEGACY_API_VERSION : API_VERSION,
+      server: { name: legacy ? "eska" : "eska-project", version: "test" },
+      capabilities: { analyzerConfiguration: !legacy, search: true, clientFileEvents: true, designerXml: true, readOnly: false, propertyEditing: true, metadataRename: true, linkedPropertyEdits: true, unsignedIntegerProperties: true, multiContext: false },
       limits: { maxHeaderBytes: MAX_HEADER, maxRequestBytes: MAX_REQUEST, maxResponseBytes: MAX_RESPONSE } };
+    if (caps) {
+      // Advertise the same data at every version to verify the client's method gates.
+      Object.assign(result.capabilities, {
+        supportPolicy: true, sourceLabels: true, standardAttributes: true,
+        documentFormWizard: true, styleColorOverride: true, styleColorOverrides: true, roleRightsEditor: true,
+        wsImport: { maxBytes: 123, chunkBytes: 100 },
+        formAuthoring: { schemaVersion: 1, enabled: true, preparedPlans: true, renameAttribute: true, layout: true, layoutParents: { Group: ["Field"] } },
+      });
+      if (caps === "false-flags") Object.assign(result.capabilities, {
+        styleColorOverrides: "true", documentFormWizard: 1, wsImport: { maxBytes: 123, chunkBytes: 200 },
+      });
+      if (caps === "malformed") result.apiVersion = { major: 1, minor: "116" };
+    }
     if (mode === "slow") setTimeout(() => ok(result), 200);
     else ok(result);
   } else if (request.method === "workspace/open") {

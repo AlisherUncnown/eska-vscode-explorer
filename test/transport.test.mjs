@@ -185,6 +185,58 @@ test("API 1.17 fallback stays on the same process", async t => {
   assert.equal(children.length, 1);
 });
 
+test("advertised capabilities respect their negotiated version and backend gates", async t => {
+  for (const minor of [112, 113, 114, 115, 116]) {
+    const { value, versions } = connection(t, `capabilities-${minor}`);
+    await value.connect(target);
+    const state = value.state;
+    assert.equal(state.kind, "ready", JSON.stringify(state));
+    assert.deepEqual(versions, minor === API_VERSION.minor ? [minor] : [API_VERSION.minor, minor]);
+    assert.equal(state.supportPolicy, true);
+    assert.equal(state.sourceLabels, true);
+    assert.equal(state.standardAttributes, true);
+    assert.equal(state.roleRightsEditor, true);
+    assert.equal(state.extensionRoleRights, minor >= 113);
+    assert.equal(state.documentFormWizard, minor >= 114);
+    assert.equal(state.styleColorOverride, minor >= 115);
+    assert.equal(state.styleColorOverrides, minor >= 116);
+    assert.equal(state.formAttributeRename, true);
+    assert.equal(state.formLayoutEdit, true);
+    assert.deepEqual(state.formLayout, { Group: ["Field"] });
+    assert.deepEqual(state.wsImport, { maxBytes: 123, chunkBytes: 100 });
+    await value.disconnect();
+  }
+  const { value } = connection(t, "capabilities-legacy");
+  await value.connect({ ...target, backend: "legacy" });
+  const state = value.state;
+  assert.equal(state.kind, "ready", JSON.stringify(state));
+  assert.equal(state.supportPolicy, true);
+  assert.equal(state.sourceLabels, false);
+  assert.equal(state.roleRightsEditor, false);
+  assert.equal(state.extensionRoleRights, false);
+  assert.equal(state.documentFormWizard, false);
+  assert.equal(state.styleColorOverride, false);
+  assert.equal(state.styleColorOverrides, false);
+  assert.equal(state.formAttributeRename, false);
+  assert.equal(state.formLayoutEdit, false);
+  assert.equal(state.wsImport, undefined);
+});
+
+test("handshake never coerces version, capability flags or import limits", async t => {
+  const malformed = connection(t, "capabilities-malformed");
+  await malformed.value.connect(target);
+  assert.equal(malformed.value.state.kind, "error");
+  assert.equal(malformed.value.state.error.code, "incompatible");
+  exited(malformed.children[0].pid);
+
+  const { value } = connection(t, "capabilities-false-flags");
+  await value.connect(target);
+  assert.equal(value.state.kind, "ready", JSON.stringify(value.state));
+  assert.equal(value.state.styleColorOverrides, false);
+  assert.equal(value.state.documentFormWizard, false);
+  assert.equal(value.state.wsImport, undefined);
+});
+
 test("structured manifest error reaches UI category without server text", async (t) => {
   const { value } = connection(t, "missing-manifest");
   await value.connect(target);
