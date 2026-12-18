@@ -8,8 +8,8 @@ import type { ConnectionState } from "../connection.js";
 import type { DiagnosticLog } from "../diagnostics.js";
 import { TOOL_NAMES, ToolFailure, assertCurrent, type ToolKind } from "./contracts.js";
 import { findTool, inspectAnalyzer, inspectDebugger, inspectFormatter, type ToolInfo } from "./inspect.js";
-import { installAnalyzer, installComponent, managedPath, managedVersion, recoverInstallation } from "./install.js";
-import { downloadAsset, latestToolRelease, type ToolRelease } from "./releases.js";
+import { analyzerReleaseAction, installAnalyzer, installComponent, managedAnalyzer, managedPath, managedVersion, recoverInstallation, type ManagedAnalyzer } from "./install.js";
+import { downloadAsset, latestToolRelease, type AnalyzerChannel, type ToolRelease } from "./releases.js";
 import { cancellableChoice } from "./choice.js";
 import { bootstrapBundle, inspectBundle, installBundle, type BundleUpdate } from "./bundle.js";
 import { runUpdateTask } from "./update-task.js";
@@ -157,16 +157,35 @@ export class ToolingSetup implements vscode.Disposable {
     if (project) { await this.ensureFormatter(signal); await this.ensureDebugger(signal); await this.ensureAnalyzer(signal); }
   }
 
+  /** Channel selection belongs to the user on this host, not to the opened repository. */
+  private analyzerChannel(): AnalyzerChannel {
+    return vscode.workspace.getConfiguration("eska.explorer").inspect<string>("analyzerReleaseChannel")?.globalValue === "nightly"
+      ? "nightly" : "stable";
+  }
+
+  private assertAnalyzerChannel(release: ToolRelease): void {
+    if (release.kind === "analyzer" && (release.analyzerChannel ?? "stable") !== this.analyzerChannel()) throw new ToolFailure("cancelled");
+  }
+
+  private confirmAnalyzerSwitch(current: ManagedAnalyzer, next: ToolRelease, signal: AbortSignal): Promise<string | undefined> {
+    return cancellableChoice(vscode.window.showWarningMessage(this.text("toolAnalyzerChannelSwitch",
+      current.tag, next.analyzerChannel ? next.version : `v${next.version}`), this.text("toolInstall")), signal);
+  }
+
   /** Background timestamps and in-flight flags belong to each component on this workspace host. */
   async background(kind: ToolKind): Promise<void> {
     const setting = kind === "project" || kind === "debugger" ? "checkForUpdates" : kind === "analyzer" ? "checkForAnalyzerUpdates" : "checkForFormatterUpdates";
     if (this.disposed || this.updating || this.checking.has(kind) || this.installing.has(kind)
       || !vscode.workspace.getConfiguration("eska.explorer").get<boolean>(setting, true)) return;
-    const key = `toolUpdateChecked.${kind}.${vscode.env.remoteName ?? "local"}.${process.platform}.${process.arch}`;
+    const channel = kind === "analyzer" ? this.analyzerChannel() : "stable";
+    const key = `toolUpdateChecked.${kind}.${vscode.env.remoteName ?? "local"}.${process.platform}.${process.arch}${channel === "nightly" ? ".nightly" : ""}`;
     if (Date.now() - this.context.globalState.get<number>(key, 0) < DAY) return;
     // Claim the daily slot synchronously before awaiting persistent storage or the network.
     this.checking.add(kind);
-    try { await this.context.globalState.update(key, Date.now()); await this.check(kind, false, true); }
+    try {
+      await this.context.globalState.update(key, Date.now());
+      if (kind !== "analyzer" || channel === this.analyzerChannel()) await this.check(kind, false, true);
+    }
     finally { this.checking.delete(kind); }
   }
 
@@ -185,13 +204,16 @@ export class ToolingSetup implements vscode.Disposable {
     const revision = this.updateRevision;
     state.activity = "checking"; this.render();
     try {
-      const load = async (): Promise<{ bootstrap: true } | { bundle: BundleUpdate } | { release: ToolRelease; installed: string | undefined }> => {
-        const installed = await managedVersion(this.root, kind);
+      const channel = kind === "analyzer" ? this.analyzerChannel() : "stable";
+      const load = async (): Promise<{ bootstrap: true } | { bundle: BundleUpdate }
+        | { release: ToolRelease; installed: string | undefined; analyzer: ManagedAnalyzer | undefined }> => {
+        const analyzer = kind === "analyzer" ? await managedAnalyzer(this.root) : undefined;
+        const installed = kind === "analyzer" ? analyzer?.version : await managedVersion(this.root, kind);
         assertCurrent(signal);
         const bundle = kind !== "analyzer" && !installed ? await inspectBundle(this.root, signal) : undefined;
         if (bundle) return { bundle };
         if (kind === "project" && !installed && !state.info) return { bootstrap: true };
-        return { release: await latestToolRelease(kind, undefined, signal), installed };
+        return { release: await latestToolRelease(kind, undefined, signal, channel), installed, analyzer };
       };
       const result = await this.track(manual
         ? vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, cancellable: true, title: this.text("toolChecking", TOOL_NAMES[kind]) }, async (_progress, token) => {
@@ -217,20 +239,27 @@ export class ToolingSetup implements vscode.Disposable {
         if (choice && !this.disposed && !signal.aborted && revision === this.updateRevision) await this.performBundle(update);
         return;
       }
-      const { release, installed } = result;
+      const { release, installed, analyzer } = result;
+      this.assertAnalyzerChannel(release);
       state.available = release.version;
-      if (installed && compareVersions(release.version, installed) <= 0 && !(await this.needsVcsUpdate(kind, release.version))) {
-        if (manual) void vscode.window.showInformationMessage(this.text("toolCurrent", TOOL_NAMES[kind], installed));
+      const restricted = release.restriction || !release.asset;
+      const action = kind === "analyzer" ? analyzerReleaseAction(analyzer, release) : undefined;
+      if (!(release.analyzerChannel && restricted) && (action === "current" || action === undefined
+        && installed && compareVersions(release.version, installed) <= 0 && !(await this.needsVcsUpdate(kind, release.version)))) {
+        if (manual) void vscode.window.showInformationMessage(this.text(release.analyzerChannel ? "toolNightlyCurrent" : "toolCurrent", TOOL_NAMES[kind], release.analyzerChannel ? release.version : installed!));
         return;
       }
-      if (release.restriction || !release.asset) {
-        if (manual || installed) void vscode.window.showWarningMessage(this.text("toolReleaseRestricted", TOOL_NAMES[kind], release.version, this.restriction(release)));
+      if (restricted) {
+        if (manual || installed) void vscode.window.showWarningMessage(this.text(release.analyzerChannel ? "toolNightlyRestricted" : "toolReleaseRestricted",
+          TOOL_NAMES[kind], release.version, this.restriction(release)));
         return;
       }
-      const choice = await vscode.window.showInformationMessage(this.text("toolUpdateOffer", TOOL_NAMES[kind], installed ?? this.text("toolMissing"), release.version,
-        state.info ? `${state.info.version} · ${state.info.path}` : this.text("toolMissing")), this.text("toolInstall"));
+      const choice = action === "switch" ? await this.confirmAnalyzerSwitch(analyzer!, release, signal)
+        : await cancellableChoice(vscode.window.showInformationMessage(this.text(release.analyzerChannel ? "toolNightlyOffer" : "toolUpdateOffer",
+          TOOL_NAMES[kind], (release.analyzerChannel ? analyzer?.tag : installed) ?? this.text("toolMissing"), release.version,
+          state.info ? `${state.info.version} · ${state.info.path}` : this.text("toolMissing")), this.text("toolInstall")), signal);
       if (!choice || this.disposed || revision !== this.updateRevision) return;
-      await this.perform(release, this.lifetime.signal);
+      await this.perform(release, this.lifetime.signal, true, action === "switch" ? analyzer : undefined);
     } catch (error) { if (manual && !this.disposed && !signal.aborted) this.report(error); }
     finally {
       delete this.states[kind].activity;
@@ -288,23 +317,32 @@ export class ToolingSetup implements vscode.Disposable {
           await attempt(() => this.ensureFormatter(signal, false));
           await attempt(() => this.ensureDebugger(signal, false));
         }
-        await attempt(() => this.updateLatest("analyzer", signal));
-        if (!failed && !signal.aborted && !this.disposed) void vscode.window.showInformationMessage(this.text("toolUpdatesComplete"));
+        let analyzerUpdated = false;
+        await attempt(async () => { analyzerUpdated = await this.updateLatest("analyzer", signal); });
+        if (analyzerUpdated && !failed && !signal.aborted && !this.disposed) void vscode.window.showInformationMessage(this.text("toolUpdatesComplete"));
       } finally { subscription.dispose(); }
     });
   }
 
-  /** Fetch the current stable release afresh, independently of daily background-check preferences. */
-  private async updateLatest(kind: ToolKind, signal: AbortSignal): Promise<void> {
+  /** Manual updates resolve the selected channel afresh, independently of daily background checks. */
+  private async updateLatest(kind: ToolKind, signal: AbortSignal): Promise<boolean> {
     this.states[kind].activity = "checking"; this.render();
     try {
-      const installed = await managedVersion(this.root, kind);
-      const release = await latestToolRelease(kind, undefined, signal);
+      const channel = kind === "analyzer" ? this.analyzerChannel() : "stable";
+      const analyzer = kind === "analyzer" ? await managedAnalyzer(this.root) : undefined;
+      const installed = kind === "analyzer" ? analyzer?.version : await managedVersion(this.root, kind);
+      const release = await latestToolRelease(kind, undefined, signal, channel);
       assertCurrent(signal);
+      this.assertAnalyzerChannel(release);
       this.states[kind].available = release.version;
-      if (installed && compareVersions(release.version, installed) <= 0 && !(await this.needsVcsUpdate(kind, release.version))) return;
-      if (release.restriction || !release.asset) throw new ToolFailure("releaseUnavailable", this.restriction(release));
-      await this.perform(release, signal);
+      const restricted = release.restriction || !release.asset;
+      const action = kind === "analyzer" ? analyzerReleaseAction(analyzer, release) : undefined;
+      if (!(release.analyzerChannel && restricted) && (action === "current" || action === undefined
+        && installed && compareVersions(release.version, installed) <= 0 && !(await this.needsVcsUpdate(kind, release.version)))) return true;
+      if (restricted) throw new ToolFailure("releaseUnavailable", this.restriction(release));
+      if (action === "switch" && !await this.confirmAnalyzerSwitch(analyzer!, release, signal)) return false;
+      await this.perform(release, signal, true, action === "switch" ? analyzer : undefined);
+      return true;
     } finally { delete this.states[kind].activity; this.render(); }
   }
 
@@ -342,14 +380,16 @@ export class ToolingSetup implements vscode.Disposable {
       await this.check("project");
       return kind === "debugger" ? this.ensureDebugger(signal, false) : this.ensureFormatter(signal, false);
     }
-    const release = await this.track(latestToolRelease(kind, undefined, signal));
+    const release = await this.track(latestToolRelease(kind, undefined, signal, kind === "analyzer" ? this.analyzerChannel() : "stable"));
     assertCurrent(signal);
+    this.assertAnalyzerChannel(release);
     if (release.restriction || !release.asset) {
-      void vscode.window.showWarningMessage(this.text("toolReleaseRestricted", TOOL_NAMES[kind], release.version, this.restriction(release)));
+      void vscode.window.showWarningMessage(this.text(release.analyzerChannel ? "toolNightlyRestricted" : "toolReleaseRestricted",
+        TOOL_NAMES[kind], release.version, this.restriction(release)));
       return undefined;
     }
     const other = this.states.project.info;
-    const choice = await cancellableChoice(vscode.window.showWarningMessage(this.text("toolInstallOffer", TOOL_NAMES[kind], release.version,
+    const choice = await cancellableChoice(vscode.window.showWarningMessage(this.text(release.analyzerChannel ? "toolNightlyInstall" : "toolInstallOffer", TOOL_NAMES[kind], release.version,
       other ? `${TOOL_NAMES[other.kind]} v${other.version}` : this.text("toolMissing")), this.text("toolInstall")), signal);
     if (!choice || signal.aborted || this.disposed) return undefined;
     return this.perform(release, signal, false);
@@ -386,7 +426,8 @@ export class ToolingSetup implements vscode.Disposable {
   }
 
   /** Download before stopping the selected service, then verify the staged and installed executable. */
-  private async perform(release: ToolRelease, signal: AbortSignal, reconnect = true): Promise<ToolInfo> {
+  private async perform(release: ToolRelease, signal: AbortSignal, reconnect = true, confirmedSwitch?: ManagedAnalyzer): Promise<ToolInfo> {
+    this.assertAnalyzerChannel(release);
     const kind = release.kind;
     if (this.installing.has(kind) || !release.asset) throw new ToolFailure("busy", kind);
     this.installing.add(kind);
@@ -396,7 +437,7 @@ export class ToolingSetup implements vscode.Disposable {
     const used = !selected || (process.platform === "win32" ? resolve(selected).toLowerCase() === resolve(path).toLowerCase() : selected === path);
     let stopped = false;
     try {
-      return await this.track(vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, cancellable: true, title: this.text("toolInstalling", TOOL_NAMES[kind], release.version) }, async (_progress, token) => {
+      return await this.track(vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, cancellable: true, title: this.text(release.analyzerChannel ? "toolNightlyInstalling" : "toolInstalling", TOOL_NAMES[kind], release.version) }, async (_progress, token) => {
         const cancelled = new AbortController(), subscription = token.onCancellationRequested(() => cancelled.abort());
         const combined = AbortSignal.any([signal, this.lifetime.signal, cancelled.signal]);
         try {
@@ -409,8 +450,9 @@ export class ToolingSetup implements vscode.Disposable {
           const install = async () => {
             if (kind === "debugger" || used && selected) { await this.stop(kind); stopped = true; }
             assertCurrent(combined);
+            this.assertAnalyzerChannel(release);
             return kind !== "analyzer" ? installComponent(this.root, data, release, this.log, combined, kind === "project" ? vcsData : undefined)
-              : installAnalyzer(this.root, data, release, join(this.context.extensionPath, "resources", "analyzer-notices"), combined);
+              : installAnalyzer(this.root, data, release, join(this.context.extensionPath, "resources", "analyzer-notices"), combined, confirmedSwitch);
           };
           const info = paired ? await this.withPausedVcs(managedPath(this.root, "vcs", release.target), install) : await install();
           assertCurrent(combined);

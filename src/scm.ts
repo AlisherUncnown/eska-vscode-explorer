@@ -816,7 +816,7 @@ export class MetadataChanges implements vscode.WebviewViewProvider, vscode.Dispo
         const settings = this.options(row.parent.parent);
         if (fileAction === "diff" || action === "openChange" || fileMenu(row.parent.group, settings.worktree, settings.local, true).includes(fileAction)) rows.push(row);
       }
-      await this.files(fileAction, rows);
+      await this.files(fileAction, rows, undefined, false, action === "openChange");
     });
   }
 
@@ -831,7 +831,7 @@ export class MetadataChanges implements vscode.WebviewViewProvider, vscode.Dispo
     return root.groups.flatMap(group => group.entries.filter(row => this.targetsGroup(action, selected, group.group, row.change.status)));
   }
 
-  private async files(action: FileAction, rows: ChangeEntry[], validateGroup?: () => void, statusFresh = false): Promise<void> {
+  private async files(action: FileAction, rows: ChangeEntry[], validateGroup?: () => void, statusFresh = false, ordinaryOpen = false): Promise<void> {
     const api = this.git.api;
     const repositories = new Map<GitRepository, ChangeEntry[]>();
     this.validateRows(rows, statusFresh);
@@ -858,7 +858,7 @@ export class MetadataChanges implements vscode.WebviewViewProvider, vscode.Dispo
       const project = this.projects.find(candidate => this.owns(repository, candidate.root));
       await executeFileAction(action, {
         formDiff: project && { executable:project.projectExecutable, extension:this.context.extensionUri },
-        api, repository, statusFresh: mutation || statusFresh, entries: entries.map(row => ({ group: row.parent.group, change: row.change, label: row.label })),
+        api, repository, ordinaryOpen, statusFresh: mutation || statusFresh, entries: entries.map(row => ({ group: row.parent.group, change: row.change, label: row.label })),
         text: (key, ...args) => this.text(key, ...args),
         validate: () => { validateGroup?.(); this.validateRows(entries, mutation); },
       });

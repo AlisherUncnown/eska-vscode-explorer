@@ -99,6 +99,7 @@ try {
       await writeFile(configuration, compact);
     }
   }
+  if (["role-restrictions-host.cjs", "role-table-viewport-host.cjs"].includes(basename(suite))) await (await import(pathToFileURL(suite).href)).prepare(fixture);
   if (basename(suite) === "role-rights-host.cjs") {
     fixture.roleRights = await (await import("./role-rights-fixture.cjs")).prepare(fixture);
   }

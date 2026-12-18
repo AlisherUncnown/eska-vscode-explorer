@@ -5,7 +5,13 @@ import { checksum, strictJson } from "./files.js";
 import { MAX_ARCHIVE } from "./archive.js";
 
 export interface Asset { name: string; url: string; sha256: string; size: number }
-export interface ToolRelease<K extends InstallKind = ToolKind> { kind: K; vcsAsset?: Asset; version: string; target: NativeTarget; asset?: Asset; restriction?: string }
+export type AnalyzerChannel = "stable" | "nightly";
+export interface ToolRelease<K extends InstallKind = ToolKind> {
+  kind: K; vcsAsset?: Asset; version: string; target: NativeTarget; asset?: Asset; restriction?: string;
+  // Nightly has a release identity, not a version claim about the executable.
+  analyzerChannel?: "nightly";
+}
+export const NIGHTLY_TAG = /^nightly-[0-9a-f]{40}$/;
 const REPOSITORIES = { vcs: "odineska/eska", project: "odineska/eska", analyzer: "itrous/bsl-analyzer", formatter: "odineska/eska", debugger: "odineska/eska" } as const;
 let target: NativeTarget | undefined;
 
@@ -50,25 +56,61 @@ export function parseRelease<K extends InstallKind>(kind: K, target: NativeTarge
   const version = stableVersion(value.tag_name.slice(1));
   const result: ToolRelease<K> = { kind, version, target };
   const name = kind === "analyzer" ? analyzerAsset(target) : `${TOOL_NAMES[kind]}-${version}-${target}.zip`;
-  const candidates = value.assets.filter(asset => isRecord(asset) && asset.name === name);
-  if (candidates.length !== 1) return { ...result, restriction: `missing-asset:${name}` };
+  const selected = releaseAsset(result, `v${version}`, name, value.assets);
+  if (kind === "project" && selected.asset) {
+    const vcs = parseRelease("vcs", target, value);
+    if (vcs.asset) selected.vcsAsset = vcs.asset;
+  }
+  return selected;
+}
+
+function releaseAsset<K extends InstallKind>(release: ToolRelease<K>, tag: string, name: string, assets: unknown[]): ToolRelease<K> {
+  const candidates = assets.filter(asset => isRecord(asset) && asset.name === name);
+  if (candidates.length !== 1) return { ...release, restriction: `missing-asset:${name}` };
   const asset = candidates[0];
   if (!isRecord(asset) || !Number.isSafeInteger(asset.size) || (asset.size as number) <= 0 || (asset.size as number) > MAX_ARCHIVE
     || asset.state !== "uploaded" || typeof asset.digest !== "string" || !asset.digest.startsWith("sha256:")
-    || asset.browser_download_url !== `https://github.com/${REPOSITORIES[kind]}/releases/download/v${version}/${name}`) {
-    return { ...result, restriction: "asset-integrity" };
+    || asset.browser_download_url !== `https://github.com/${REPOSITORIES[release.kind]}/releases/download/${tag}/${name}`) {
+    return { ...release, restriction: "asset-integrity" };
   }
-  if (kind === "project") {
-    const vcs = parseRelease("vcs", target, value);
-    if (vcs.asset) result.vcsAsset = vcs.asset;
-  }
-  return { ...result, asset: { name, url: asset.browser_download_url as string, sha256: checksum(asset.digest.slice(7)), size: asset.size as number } };
+  return { ...release, asset: { name, url: asset.browser_download_url as string, sha256: checksum(asset.digest.slice(7)), size: asset.size as number } };
 }
 
-/** Missing upstream project packages remain explicit; the full ESKA installer is never substituted. */
-export async function latestToolRelease(kind: ToolKind, target = hostTarget(), signal?: AbortSignal): Promise<ToolRelease> {
-  const data = await fetchBytes(`https://api.github.com/repos/${REPOSITORIES[kind]}/releases/latest`, 4 * 1024 * 1024, signal);
-  return parseRelease(kind, target, strictJson(data));
+/** Pick the newest published, commit-bound prerelease, never an older usable asset or a Stable fallback. */
+export function parseAnalyzerNightly(target: NativeTarget, releases: unknown[]): ToolRelease<"analyzer"> {
+  const name = analyzerAsset(target);
+  let latest: { tag: string; published: number; assets: unknown[] } | undefined;
+  for (const release of releases) {
+    if (!isRecord(release) || release.draft !== false || release.prerelease !== true || typeof release.tag_name !== "string"
+      || !NIGHTLY_TAG.test(release.tag_name) || release.target_commitish !== release.tag_name.slice(8)
+      || typeof release.published_at !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(release.published_at)) continue;
+    const published = Date.parse(release.published_at);
+    if (!Number.isFinite(published) || new Date(published).toISOString().replace(".000Z", "Z") !== release.published_at) continue;
+    const tag = release.tag_name;
+    if (!latest || published > latest.published || (published === latest.published && tag > latest.tag)) {
+      latest = { tag, published, assets: Array.isArray(release.assets) ? release.assets : [] };
+    }
+  }
+  if (!latest) throw new ToolFailure("releaseUnavailable", "analyzer-nightly");
+  return releaseAsset({ kind: "analyzer", version: latest.tag, target, analyzerChannel: "nightly" }, latest.tag, name, latest.assets);
+}
+
+/** Missing upstream packages remain explicit; neither another channel nor a full ESKA installer is substituted. */
+export async function latestToolRelease(kind: ToolKind, target = hostTarget(), signal?: AbortSignal, channel: AnalyzerChannel = "stable"): Promise<ToolRelease> {
+  const releases = `https://api.github.com/repos/${REPOSITORIES[kind]}/releases`;
+  if (kind === "analyzer" && channel === "nightly") {
+    analyzerAsset(target); // Unsupported hosts do not query or select another architecture.
+    const candidates: unknown[] = [];
+    for (let page = 1; page <= 3; page++) {
+      const current = strictJson(await fetchBytes(`${releases}?per_page=100&page=${page}`, 4 * 1024 * 1024, signal));
+      if (!Array.isArray(current) || current.length > 100) throw new ToolFailure("releaseUnavailable", "analyzer-nightly");
+      candidates.push(...current);
+      if (current.length < 100) return parseAnalyzerNightly(target, candidates);
+    }
+    // GitHub paginates by creation, not publication time; never claim an incomplete scan found the newest release.
+    throw new ToolFailure("releaseUnavailable", "analyzer-nightly-page-limit");
+  }
+  return parseRelease(kind, target, strictJson(await fetchBytes(`${releases}/latest`, 4 * 1024 * 1024, signal)));
 }
 
 /** Verify the release-provided digest and exact size before opening or executing an asset. */

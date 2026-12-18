@@ -15,7 +15,7 @@ export type InitialField = { property: string; kind: "types"; multiple: true; op
   | { property: string; kind: "values"; multiple: false; options: { value: string; caption: Caption }[] };
 interface CreationVariant {
   property: string; caption: Caption;
-  options: { value: string; caption: Caption; binding: string }[];
+  options: { value: string; caption: Caption; binding: string; after?: InitialField }[];
 }
 export interface ObjectSchema {
   schemaVersion: 1; parent: string | null; kinds: string[];
@@ -90,6 +90,12 @@ function creationVariant(value: unknown, captions: Record<string, unknown>): boo
     if (!isRecord(option) || !text(option.value) || seen.has(option.value) || !caption(option.caption)
       || !text(option.binding) || option.binding === value.property
       || !Object.hasOwn(captions, option.binding)) return false;
+    const after = option.after;
+    if (after !== undefined && (!isRecord(after) || after.kind !== "values" || !initialField(after)
+      || !text(after.property) || !Object.hasOwn(captions, after.property)
+      || after.property === value.property || after.property === option.binding
+      || !Array.isArray(after.options) || after.options.length < 2
+      || new Set(after.options.map(item => item.value)).size !== after.options.length)) return false;
     seen.add(option.value);
   }
   return true;

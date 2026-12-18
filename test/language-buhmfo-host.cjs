@@ -162,7 +162,9 @@ async function run() {
   await explorer.language.restart(true, "base-only", true);
   await until(() => explorer.tooling.states.analyzer.phase === "ready" && explorer.language.session?.context.name === "base-only", "base-only application ready");
   assert.equal(explorer.language.session.context.sources.length, 1); assert.equal(exited(fullPid), true);
-  assert.equal(vscode.languages.match(explorer.language.session.client.clientOptions.documentSelector, extensionDocument), 0);
+  const baseClient = explorer.language.session.client;
+  const baseSelector = baseClient.protocol2CodeConverter.asDocumentSelector(baseClient.clientOptions.documentSelector);
+  assert.equal(vscode.languages.match(baseSelector, extensionDocument), 0);
   await until(() => extensionDiagnostics().length === 0, "excluded extension has no stale diagnostics");
   await until(async () => pointsTo(await definitions(document, "ESKABaseline"), common), "base definition survives context switch");
   const basePid = explorer.language.session.owner.child.pid; pids.push(basePid);

@@ -1872,6 +1872,13 @@
           "scope": "machine-overridable",
           "description": "%analyzerExecutable%"
         },
+        "eska.explorer.analyzerReleaseChannel": {
+          "type": "string",
+          "enum": ["stable", "nightly"],
+          "default": "stable",
+          "scope": "machine",
+          "description": "%analyzerReleaseChannel%"
+        },
         "eska.explorer.checkForAnalyzerUpdates": {
           "type": "boolean",
           "default": true,

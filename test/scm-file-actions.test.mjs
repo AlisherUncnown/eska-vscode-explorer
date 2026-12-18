@@ -8,7 +8,7 @@ import { runInNewContext } from "node:vm";
 const compiled = new URL("../out/scm-file-actions.js", import.meta.url);
 const require = createRequire(compiled);
 const root = resolve("fake SCM root");
-const uri = fsPath => ({ scheme: "file", fsPath });
+const uri = fsPath => ({ scheme: "file", fsPath, path: fsPath.replaceAll("\\", "/") });
 function entry(group, status, path, original = path) {
   return { group, label: path, change: { uri: uri(join(root, path)), originalUri: uri(join(root, original)), status } };
 }
@@ -29,7 +29,8 @@ function fixture(entries) {
     clean: async paths => calls.push(["clean", ...paths]),
   };
   const vscode = {
-    window: { showWarningMessage: (...args) => warning(...args) },
+    window: { showWarningMessage: (...args) => warning(...args), showInformationMessage: (...args) => calls.push(["info", ...args]) },
+    ViewColumn: { Active: 1 },
     workspace: {
       textDocuments: documents,
       fs: { delete: async ({ fsPath }, options) => calls.push(["delete", fsPath, options.useTrash]) },
@@ -90,6 +91,33 @@ test("the staged and working rows independently select HEAD, index, and working 
   setup.calls.length = 0;
   await setup.execute("unstage");
   assert.deepEqual(setup.calls, [["revert", staged.change.originalUri.fsPath, staged.change.uri.fsPath]]);
+});
+
+test("ordinary XML actions never silently open raw revisions; explicit commands preserve the selected sides", async () => {
+  for (const action of ["open", "diff"]) {
+    const staged = entry("index", 3, "new.XML", "old.XML");
+    const working = entry("working", 5, "new.XML");
+    const deleted = entry("working", 6, "deleted.XML");
+    const conflict = entry("merge", 18, "conflict.XML");
+    const setup = fixture([staged, working, deleted, conflict]);
+    setup.context.ordinaryOpen = true;
+    setup.context.text = (key, ...args) => [key, ...args].join(" ");
+    await setup.execute(action);
+    assert.deepEqual(setup.calls, [staged, working, deleted, conflict].map(row =>
+      ["info", "scmXmlSubjectUnavailable " + (row === conflict ? "scmOpen" : "scmDiff")]));
+  }
+  const staged = entry("index", 3, "new.XML", "old.XML");
+  const working = entry("working", 5, "new.XML");
+  const xml = fixture([staged, working]);
+  await xml.execute("diff");
+  assert.deepEqual(xml.calls.map(([command, from, to]) => [command, from.ref, to.ref, from.fsPath]), [
+    ["vscode.diff", "HEAD", "", staged.change.originalUri.fsPath],
+    ["vscode.diff", "~", undefined, working.change.uri.fsPath],
+  ]);
+  const bsl = fixture([entry("working", 5, "code.bsl")]);
+  bsl.context.ordinaryOpen = true;
+  await bsl.execute("open");
+  assert.equal(bsl.calls[0][0], "vscode.open");
 });
 
 test("HEAD ignores staged content and resolves deleted and renamed paths", async () => {

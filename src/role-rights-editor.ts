@@ -2,6 +2,8 @@ import type * as vscode from "vscode";
 import { randomBytes } from "node:crypto";
 import { ExplorerError, isRecord, isWirePath, type WirePath } from "./protocol.js";
 import { hasDirtySource, nativePath, resolveSourcePath } from "./source.js";
+import { readRestrictions, type RestrictionsState } from "./role-restrictions-read.js";
+import { MIN_ROLE_PAGE, limitRolePage } from "./role-table-page.js";
 import { ordinaryRoleRightLabel } from "./role-right-labels.js";
 import type { MetadataTree, TreeEntry } from "./tree.js";
 
@@ -57,14 +59,17 @@ type Pair = { roleId: string; objectId: string };
 type Row = Identity & { pair: Pair; snapshot: string; paths: WirePath[]; writable: boolean; rights: Right[] };
 type Change = { name: string; enabled: boolean };
 type Plan = { row: Row; changes: Change[]; outputSnapshot: string; paths: WirePath[] };
+type Relation = { revision: string; ids: Set<string>; complete: boolean };
+type RelationStatus = "loading" | "partial" | "stale" | "failed" | "";
 type View = {
   panel: vscode.WebviewPanel; tree: MetadataTree; project: TreeEntry["project"]; language: Language; current: () => boolean;
-  mode: Mode; anchor: string; focus: string; revision: number;
+  mode: Mode; anchor: string; anchorKind?: string | undefined; focus: string; revision: number;
+  canReadRestrictions: boolean; restrictions?: RestrictionsState;
+  relationsAvailable: boolean; related: boolean; relation?: Relation; relationStatus: RelationStatus;
   objects: Identity[]; roles: Identity[]; configuration?: Identity | undefined; configurationMode?: boolean | undefined; rows: Row[]; unavailable: string[]; busy: boolean;
-  search: string; offset: number; total: number; draft: Map<string, boolean>; plan?: Plan;
+  search: string; offset: number; total: number; pageSize: number; draft: Map<string, boolean>; plan?: Plan;
   notice: string; needsRefresh: boolean; loaded: boolean;
 };
-const PAGE = 8;
 const numberOf = (value: unknown) => typeof value === "number" && Number.isSafeInteger(value) ? value : -1;
 const modeOf = (target: Target): Mode => "roleId" in target ? "role" : "object";
 const idOf = (target: Target) => "roleId" in target ? target.roleId : target.objectId;
@@ -79,7 +84,19 @@ export class RoleRightsEditor {
   stale(): void { for (const view of this.views.values()) view.panel.dispose(); this.views.clear(); }
   dispose(): void { this.disposed = true; this.stale(); }
 
-  async run(tree: MetadataTree, entry: TreeEntry, current: () => boolean, language: Language, extensions = false): Promise<void> {
+  /** Never present an old filtered list as current after metadata invalidation. */
+  changed(tree: MetadataTree): void {
+    for (const v of this.views.values()) {
+      if (v.tree !== tree || !v.relation || v.relation.revision === this.relationRevision(v)) continue;
+      delete v.relation;
+      if (v.related && !v.configurationMode) {
+        v.relationStatus = "stale";
+        void this.publish(v).catch(() => undefined);
+      }
+    }
+  }
+
+  async run(tree: MetadataTree, entry: TreeEntry, current: () => boolean, language: Language, extensions = false, restrictions = false, relations = false): Promise<void> {
     const target = roleRightsTarget(entry, extensions);
     if (!target || this.disposed || !this.api.workspace.isTrusted) return;
     let view = this.views.get(entry.project);
@@ -95,14 +112,16 @@ export class RoleRightsEditor {
     const shared = this.api.Uri.joinPath(this.extensionUri, "resources", "shared");
     const panel = this.api.window.createWebviewPanel("eska.roleRights", language === "ru-RU" ? "Роли и права 1С" : "1C Roles and Permissions",
       this.api.ViewColumn.Active, { enableScripts: true, localResourceRoots: [assets, shared] });
+    const relationsAvailable = relations && entry.project.info.type === "configuration";
     const newView: View = { panel, tree, project: entry.project, current, language, mode: modeOf(target), anchor: idOf(target), focus: "", revision: 0,
-      objects: [], roles: [], rows: [], unavailable: [], busy: false, search: "", offset: 0, total: 0, draft: new Map(), notice: "", needsRefresh: false, loaded: false };
+      objects: [], roles: [], rows: [], unavailable: [], canReadRestrictions: restrictions && entry.project.info.type === "configuration",
+      relationsAvailable, related: relationsAvailable, relationStatus: "", busy: false, search: "", offset: 0, total: 0, pageSize: MIN_ROLE_PAGE, draft: new Map(), notice: "", needsRefresh: false, loaded: false };
     this.views.set(entry.project, newView);
     panel.onDidDispose(() => { if (this.views.get(entry.project) === newView) this.views.delete(entry.project); });
     panel.webview.onDidReceiveMessage(message => { void this.receive(newView, message).catch(() => undefined); });
     const nonce = randomBytes(18).toString("base64");
     const uri = (name: string) => panel.webview.asWebviewUri(this.api.Uri.joinPath(assets, name));
-    panel.webview.html = `<!DOCTYPE html><html lang="${language}"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}'; style-src ${panel.webview.cspSource}"><link rel="stylesheet" href="${uri("role-rights.css")}"><link rel="stylesheet" href="${panel.webview.asWebviewUri(this.api.Uri.joinPath(shared, "toolbar-icons.css"))}"></head><body><main id="root"></main><script nonce="${nonce}" src="${uri("role-rights.js")}"></script></body></html>`;
+    panel.webview.html = `<!DOCTYPE html><html lang="${language}"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}'; style-src ${panel.webview.cspSource}"><link rel="stylesheet" href="${uri("role-rights.css")}"><link rel="stylesheet" href="${uri("progress.css")}"><link rel="stylesheet" href="${panel.webview.asWebviewUri(this.api.Uri.joinPath(shared, "toolbar-icons.css"))}"></head><body><main id="root"></main><script nonce="${nonce}" src="${uri("role-rights.js")}"></script></body></html>`;
     await this.action(newView, () => this.refresh(newView), false);
   }
 
@@ -119,6 +138,7 @@ export class RoleRightsEditor {
   }
 
   private async refresh(v: View): Promise<void> {
+    delete v.restrictions; delete v.relation; v.relationStatus = "";
     const directory = await this.request(v, "metadata/roleRights");
     this.check(v);
     const objects = identities(directory.objects);
@@ -126,7 +146,9 @@ export class RoleRightsEditor {
     v.configurationMode = !!v.configuration && v.configurationMode;
     v.objects = objects.filter(item => !item.configuration);
     v.roles = identities(directory.roles);
-    if (!this.own(v).some(item => item.id === v.anchor)) {
+    const current = this.own(v).find(item => item.id === v.anchor);
+    v.anchorKind = current?.kind;
+    if (!current) {
       v.anchor = ""; v.rows = []; v.unavailable = []; v.total = 0; v.focus = ""; v.revision++;
       v.needsRefresh = false;
       v.notice = this.t(v,"Объект не поддерживается редактором прав.", "The permissions editor does not support this target.");
@@ -140,26 +162,62 @@ export class RoleRightsEditor {
 
   private async navigate(v: View, target: Target, focus = ""): Promise<void> {
     const mode = modeOf(target), id = idOf(target);
-    if (!(mode === "object" ? v.objects : v.roles).some(item => item.id === id)) {
+    const current = (mode === "object" ? v.objects : v.roles).find(item => item.id === id);
+    if (!current) {
       v.notice = this.t(v,"Объект не поддерживается редактором прав.", "The permissions editor does not support this target.");
       return;
     }
     if (mode !== v.mode) v.configurationMode = false;
-    v.mode = mode; v.anchor = id; v.focus = focus; v.offset = 0; v.search = "";
+    delete v.relation; v.relationStatus = "";
+    v.mode = mode; v.anchor = id; v.anchorKind = current.kind; v.focus = focus; v.offset = 0; v.search = "";
     await this.load(v);
   }
 
-  private async load(v: View): Promise<void> {
+  private relationRevision(v: View): string {
+    return `${v.project.info.generation}:${v.project.info.eventSequence}`;
+  }
+
+  private async relatedChoices(v: View, available: Identity[]): Promise<Identity[]> {
+    try {
+      if (!v.relation || v.relation.revision !== this.relationRevision(v)) {
+        const revision = this.relationRevision(v);
+        v.relationStatus = "loading";
+        await this.publish(v);
+        const result = await this.request(v, "metadata/roleDirectRelations", expected(v.mode, v.anchor));
+        if (revision !== this.relationRevision(v)) {
+          v.relationStatus = "stale";
+          return [];
+        }
+        const matched = identities(result.matches), incomplete = identities(result.incomplete);
+        if (typeof result.complete !== "boolean") throw new ExplorerError("protocolInvalid");
+        v.relation = { revision, ids: new Set(matched.map(item => item.id)),
+          complete: result.complete && !incomplete.length };
+      }
+      v.relationStatus = v.relation.complete ? "" : "partial";
+      return available.filter(item => v.relation!.ids.has(item.id));
+    } catch {
+      v.relationStatus = "failed";
+      return [];
+    }
+  }
+
+  private async load(v: View, keepFocus = false): Promise<void> {
+    delete v.restrictions;
     const query = v.search.toLocaleLowerCase(v.language);
     const configuration = v.configurationMode && v.mode === "role" ? v.configuration : undefined;
-    const available = this.other(v);
-    const relevant = configuration ? [configuration] : query ? available.filter(item =>
+    const available = configuration ? [configuration]
+      : v.related && v.anchor ? await this.relatedChoices(v, this.other(v)) : this.other(v);
+    this.check(v);
+    const relevant = !configuration && query ? available.filter(item =>
       item.name.toLocaleLowerCase(v.language).includes(query) || item.id.toLocaleLowerCase(v.language).includes(query)) : available;
+    if (configuration || !v.related) v.relationStatus = "";
     v.total = relevant.length;
-    v.offset = Math.max(0, Math.min(v.offset, Math.floor(Math.max(v.total - 1, 0) / PAGE) * PAGE));
-    const page = v.anchor ? relevant.slice(v.offset, v.offset + PAGE) : [];
-    v.rows = []; v.unavailable = []; v.revision++;
-    await this.publish(v);
+    const position = keepFocus ? relevant.findIndex(item => item.id === v.focus) : -1;
+    const first = position >= 0 ? position : Math.min(v.offset, Math.max(v.total - 1, 0));
+    v.offset = Math.max(0, Math.floor(first / v.pageSize) * v.pageSize);
+    const page = v.anchor ? relevant.slice(v.offset, v.offset + v.pageSize) : [];
+    const relation = v.relation;
+    const rows: View["rows"] = [], unavailable: string[] = [];
     const fixed = v.anchor, mode = v.mode;
     for (let offset = 0; offset < page.length; offset += 2) {
       this.check(v);
@@ -173,9 +231,11 @@ export class RoleRightsEditor {
         } catch { return item.id; }
       }));
       this.check(v);
-      for (const row of slice) if (typeof row === "string") v.unavailable.push(row); else v.rows.push(row);
-      await this.publish(v);
+      for (const row of slice) if (typeof row === "string") unavailable.push(row); else rows.push(row);
     }
+    // Commit one complete page. Publishing each batch makes the matrix redraw while scrolling or selecting.
+    v.rows = rows; v.unavailable = unavailable; v.revision++;
+    if (relation && v.related && !configuration && relation.revision !== this.relationRevision(v)) v.relationStatus = "stale";
     if (!v.rows.some(row => row.id === v.focus)) v.focus = v.rows[0]?.id ?? "";
   }
 
@@ -184,13 +244,44 @@ export class RoleRightsEditor {
     await v.panel.webview.postMessage({ type: "roleState", language: v.language, mode: v.mode, anchor: v.anchor, focus: v.focus, revision: v.revision,
       ...(directory ? { objects: v.objects, roles: v.roles } : {}),
       configurationAvailable: !!v.configuration, configurationMode: !!v.configurationMode,
+      relationsAvailable: v.relationsAvailable, related: v.related, relationStatus: v.relationStatus,
+      restrictionsAvailable: !!this.restrictionRow(v), restrictions: v.restrictions ?? null,
       rows: v.rows.map(row => ({ id: row.id, name: row.name, kind: row.kind, writable: row.writable,
         rights: row.rights.map(({ name, enabled, declared, editable, restricted, caption, category }) => ({ name, enabled, declared, editable, restricted, caption, category })) })),
       busy: v.busy, unavailable: v.unavailable.map(id => this.other(v).find(entry => entry.id === id)?.name ?? id),
-      query: v.search, offset: v.offset, total: v.total, pageSize: PAGE, notice: v.notice, needsRefresh: v.needsRefresh,
+      query: v.search, offset: v.offset, total: v.total, pageSize: v.pageSize, notice: v.notice, needsRefresh: v.needsRefresh,
       draft: [...v.draft].map(([name, enabled]) => ({ name, enabled })),
       review: v.plan ? { paths: v.plan.paths.map(nativePath), changes: v.plan.changes } : null,
     });
+  }
+
+  private restrictionRow(v: View): Row | undefined {
+    if (!v.canReadRestrictions || v.configurationMode) return;
+    const row = v.rows.find(item => item.id === v.focus);
+    if (row && (v.mode === "object" ? v.anchorKind : row.kind) === "Document") return row;
+  }
+
+  private async inspectRestrictions(v: View): Promise<void> {
+    const row = this.restrictionRow(v);
+    if (v.restrictions || !row || v.needsRefresh) return;
+    const pending = { kind: "pending" } as const;
+    v.restrictions = pending;
+    await this.publish(v);
+    const current = () => this.valid(v) && v.restrictions === pending && this.restrictionRow(v) === row;
+    if (!current()) return;
+    let state: RestrictionsState;
+    try {
+      const result = await this.request(v, "metadata/roleRights", { ...row.pair, includeRestrictions: true });
+      state = result.snapshot === row.snapshot
+        ? { kind: "ready", details: readRestrictions(result.restrictions) }
+        : { kind: "stale" };
+    } catch (problem) {
+      state = { kind: problem instanceof ExplorerError && problem.details?.reason === "unsupported_role_restrictions_profile"
+        ? "unsupported" : "error" };
+    }
+    if (!current()) return;
+    v.restrictions = state;
+    await this.publish(v);
   }
 
   private async guard(v: View, row: Row, paths = row.paths): Promise<void> {
@@ -224,7 +315,7 @@ export class RoleRightsEditor {
     const applied = await this.request(v, "metadata/roleRightsApply", { ...plan.row.pair, snapshot: plan.row.snapshot,
       changes: plan.changes, outputSnapshot: plan.outputSnapshot });
     if (applied.changed !== true || applied.outputSnapshot !== plan.outputSnapshot) throw new ExplorerError("protocolInvalid");
-    v.draft.clear(); v.needsRefresh = false;
+    v.draft.clear(); v.needsRefresh = false; delete v.relation;
     await this.load(v);
     v.notice = this.t(v,"Права роли сохранены.", "Role permissions saved.");
   }
@@ -282,9 +373,24 @@ export class RoleRightsEditor {
           return;
         }
         break;
+      case "related":
+        if (v.relationsAvailable && !v.configurationMode && typeof value.enabled === "boolean" && v.related !== value.enabled && noDraft()) {
+          v.related = value.enabled; v.offset = 0;
+          await this.action(v, () => this.load(v), false); return;
+        }
+        break;
+      case "pageSize": {
+        const size = numberOf(value.size);
+        if (size > 0 && !v.configurationMode && !v.draft.size && !v.needsRefresh && limitRolePage(size) !== v.pageSize) {
+          const previous = v.pageSize; v.pageSize = limitRolePage(size);
+          if (v.offset || v.total > Math.min(previous, v.pageSize)) await this.action(v, () => this.load(v, true), false);
+          else await this.publish(v);
+        }
+        return;
+      }
       case "page":
-        if (!v.configurationMode && noDraft() && (value.delta === -1 || value.delta === 1)) {
-          v.offset += numberOf(value.delta) * PAGE;
+        if (!v.configurationMode && (value.delta === -1 ? v.offset > 0 : value.delta === 1 && v.offset + v.pageSize < v.total) && noDraft()) {
+          v.offset = Math.max(0, v.offset + numberOf(value.delta) * v.pageSize);
           await this.action(v, () => this.load(v), false); return;
         }
         break;
@@ -301,19 +407,22 @@ export class RoleRightsEditor {
         }
         break;
       case "focus":
-        if (v.focus !== value.id && typeof value.id === "string" && v.rows.some(row => row.id === value.id) && noDraft()) { v.focus = value.id; v.notice = ""; }
+        if (v.focus !== value.id && typeof value.id === "string" && v.rows.some(row => row.id === value.id) && noDraft()) { v.focus = value.id; delete v.restrictions; v.notice = ""; }
         break;
       case "toggle": {
         const row = v.rows.find(r => r.id === value.id);
         const right = row?.rights.find(r => r.name === value.name);
         if (!row?.writable || !right?.editable || right.restricted || v.plan || v.needsRefresh) break;
         if (v.focus !== row.id && !noDraft()) break;
+        if (v.focus !== row.id) delete v.restrictions;
         v.focus = row.id;
         if (v.draft.has(right.name)) v.draft.delete(right.name);
         else v.draft.set(right.name, !right.enabled);
         v.notice = "";
         break;
       }
+      case "showRestrictions": await this.inspectRestrictions(v); return;
+      case "hideRestrictions": delete v.restrictions; break;
       case "reset": v.draft.clear(); delete v.plan; v.notice = ""; break;
       case "preview": if (v.draft.size && !v.plan && !v.needsRefresh) await this.action(v, () => this.preview(v), false); return;
       case "cancelReview": delete v.plan; break;

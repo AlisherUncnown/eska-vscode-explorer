@@ -13,7 +13,6 @@ import { analysisContext, analyzerConfiguration, analyzerFailure, libraryFailure
 import { LanguageProcess } from "./process.js";
 import { LanguageProgress } from "./progress.js";
 import { InFlightReads } from "./inflight.js";
-import { readonlyPattern } from "../support-settings.js";
 import { cancellableChoice } from "../tooling/choice.js";
 import type { SupportController } from "../support.js";
 import { LanguageEdits } from "./edits.js";
@@ -560,9 +559,10 @@ export class LanguageService implements vscode.Disposable {
         }, signal);
         return { reader: session.owner.child.stdout, writer: session.owner.child.stdin };
       }, {
-        // Match VS Code's normalized drive letter rather than the backend's native path spelling.
-        documentSelector: [...new Set([...context.sources.map(source => source.source), ...state.session.projects.map(project => nativePath(project.sourcePath))])].map(source => ({ scheme: "file", language: "bsl",
-          pattern: readonlyPattern(vscode.Uri.file(source).fsPath).replace(/\/$/, "") + "/**/*.[bB][sS][lL]" })),
+        // The client converts the protocol pattern into a native RelativePattern, keeping Windows roots literal.
+        documentSelector: [...new Set([...context.sources.map(source => source.source), ...state.session.projects.map(project => nativePath(project.sourcePath))])].map(source => ({
+          scheme: "file", language: "bsl", pattern: { baseUri: vscode.Uri.file(source).toString(), pattern: "**/*.[bB][sS][lL]" },
+        })),
         workspaceFolder: { uri: vscode.Uri.file(context.root), name: context.name ?? basename(context.root), index: 0 },
         uriConverters: { code2Protocol: uri => languageUri(uri.toString()), protocol2Code: value => vscode.Uri.parse(value) },
         diagnosticCollectionName: "eska-bsl", outputChannel: this.output,

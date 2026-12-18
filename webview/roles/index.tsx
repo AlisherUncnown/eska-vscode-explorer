@@ -1,7 +1,10 @@
-import { createMemo, createSignal, createStore, reconcile, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, createStore, reconcile, For, Show } from "solid-js";
 import { render } from "@solidjs/web";
 import { permissions, additionalPermissions, ordinaryRoleRightLabel } from "../../src/role-right-labels.js";
 import { filterNavigation, indexNavigation } from "./navigator.js";
+import { limitRolePage } from "../../src/role-table-page.js";
+import { RestrictionsDetail } from "./restrictions.jsx";
+import type { RestrictionsState } from "../../src/role-restrictions-read.js";
 import "./style.css";
 
 declare function acquireVsCodeApi(): { postMessage: (message: unknown) => void };
@@ -11,7 +14,8 @@ type Right = Change & { declared?: boolean; editable: boolean; restricted: boole
 type Row = Identity & { writable: boolean; rights: Right[] };
 type State = { language: "ru-RU" | "en-US"; revision: number; mode: "role" | "object"; anchor: string; focus: string;
   rows: Row[]; unavailable: string[]; busy: boolean; query: string; offset: number; total: number; pageSize: number; notice: string;
-  configurationAvailable?: boolean; configurationMode?: boolean; needsRefresh: boolean; draft: Change[]; review: null | { paths: string[]; changes: Change[] } };
+  related?: boolean; relationsAvailable?: boolean; relationStatus?: "loading" | "partial" | "stale" | "failed" | "";
+  restrictions?: RestrictionsState | null; restrictionsAvailable?: boolean; configurationAvailable?: boolean; configurationMode?: boolean; needsRefresh: boolean; draft: Change[]; review: null | { paths: string[]; changes: Change[] } };
 const interactive = new Set<string>(["View", "InteractiveInsert", "Edit", "InteractiveDelete", ...additionalPermissions.map(([name]) => name).filter(name => name.startsWith("Interactive"))]);
 const api = acquireVsCodeApi();
 const [model, setState] = createStore<State>({
@@ -102,6 +106,28 @@ function App() {
   });
   const draft = createMemo(() => new Map(state().draft.map(change => [change.name, change.enabled])));
   const waiting = () => state().busy || state().needsRefresh;
+  const [table, setTable] = createSignal<HTMLDivElement>();
+  // Measure the scroll viewport, not rendered row count. The footer reservation is stable
+  // whether the current result spans one page or many.
+  createEffect(() => ({ element: table(), blocked: waiting() || state().draft.length > 0 || state().configurationMode }), ({ element, blocked }) => {
+    if (!element || blocked) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const sync = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (waiting() || state().draft.length || state().configurationMode || !element.isConnected) return;
+        const header = element.querySelector("thead")?.getBoundingClientRect().height ?? 82;
+        const footer = element.closest(".matrix")?.querySelector(".pagination")?.getBoundingClientRect().height ?? 0;
+        const row = element.querySelector("tbody tr")?.getBoundingClientRect().height ?? 35;
+        const desired = limitRolePage((element.clientHeight + (footer ? footer + 8 : 0) - 36 - header) / Math.max(35, row));
+        if (desired !== state().pageSize) send("pageSize", { size: desired });
+      }, 110);
+    };
+    const observer = new ResizeObserver(sync);
+    observer.observe(element);
+    sync();
+    return () => { clearTimeout(timer); observer.disconnect(); };
+  });
   const unlocked = (row: Row, right: Right) => row.writable && right.editable && !right.restricted;
   const refreshLabel = () => t("Обновить", "Refresh");
   const heading = () => t("Роли и права", "Roles and Permissions");
@@ -120,8 +146,8 @@ function App() {
           type="search" value={nav()} onInput={e => { setNav(e.currentTarget.value); setNavLimit(80); }} />
         <div class="nav-list">
           <For each={candidates().slice(0, navLimit())}>{entry =>
-            <button type="button" aria-current={state().anchor === entry.id ? "true" : undefined} disabled={waiting()}
-              title={caption(entry)} class={state().anchor === entry.id ? "current" : ""} onClick={() => send("select", { id: entry.id })}>{caption(entry)}</button>
+            <button type="button" aria-current={state().anchor === entry.id ? "true" : undefined} aria-disabled={waiting() ? "true" : undefined}
+              title={caption(entry)} class={state().anchor === entry.id ? "current" : ""} onClick={() => { if (!waiting()) send("select", { id: entry.id }); }}>{caption(entry)}</button>
           }</For>
           <Show when={candidates().length > navLimit()}><button type="button" onClick={() => setNavLimit(n => n + 80)}>{t("Показать ещё", "Show more")}</button></Show>
         </div>
@@ -144,17 +170,32 @@ function App() {
               value={query()} onInput={e => setQuery(e.currentTarget.value)} />
             <button disabled={waiting()} type="submit">{t("Найти", "Find")}</button>
           </form>
+          <label class="related-filter" title={state().relationsAvailable
+            ? t("Прямые записи в выгрузке роли, включая выключенные и записи с RLS. Не показывает итоговый доступ.", "Direct role declarations, including explicit false and RLS. Does not calculate effective access.")
+            : t("Требуется более новый ESKA. Показаны все пары.", "Requires a newer ESKA. All pairs are shown.")}>
+            <input type="checkbox" checked={!!state().related} disabled={waiting() || state().draft.length > 0 || !state().relationsAvailable}
+              onChange={event => send("related", { enabled: event.currentTarget.checked })}/>
+            {t("Только связанные", "Related only")}
+          </label>
           <select aria-label={t("Группа прав", "Permission group")} value={group()} onChange={e => setGroup(e.currentTarget.value)}>
             <option value="all">{t("Все права", "All permissions")}</option>
             <option value="basic">{t("Основные", "Basic")}</option>
             <option value="interactive">{t("Интерактивные", "Interactive")}</option>
           </select>
         </div>
-        <div class="table-scroll" tabindex="0" aria-label={t("Матрица прав", "Permission matrix")}>
+        <Show when={state().relationStatus === "loading"}><p class="relation-status relation-loading" role="status">
+          <span class="eska-progress-surface" aria-busy="true" aria-hidden="true"/>
+          {mode() === "object" ? t("Ищу связанные роли…", "Finding related roles…") : t("Ищу связанные объекты…", "Finding related objects…")}
+        </p></Show>
+        <Show when={state().relationStatus && state().relationStatus !== "loading"}><p class="relation-status" role="status">{state().relationStatus === "partial"
+          ? t("Часть связей не прочитана. Сними фильтр, чтобы увидеть все пары.", "Some links could not be read. Clear the filter to see all pairs.")
+          : state().relationStatus === "stale" ? t("Данные связей могли измениться. Обнови список.", "Link data may have changed. Refresh the list.")
+          : t("Не удалось прочитать связи. Сними фильтр, чтобы увидеть все пары.", "Could not read links. Clear the filter to see all pairs.")}</p></Show>
+        <div ref={setTable} class="table-scroll" tabindex="0" aria-busy={aria(state().busy)} aria-label={t("Матрица прав", "Permission matrix")}>
           <table>
             <thead><tr><th scope="col">{mode() === "object" ? t("Роль", "Role") : t("Объект", "Object")}</th>
               <For each={columns()}>{name => <th scope="col">{label(name)}</th>}</For></tr></thead>
-            <tbody><For each={state().rows}>{row =>
+            <tbody hidden={state().relationStatus === "loading"}><For each={state().rows}>{row =>
               <tr data-permission-row={row.id} class={row.id === state().focus ? "focused" : ""}>
                 <th scope="row"><button title={caption(row)} disabled={waiting()} onClick={() => { setSelected(""); send("focus", { id: row.id }); }}>{caption(row)}</button></th>
                 <For each={columns()}>{name => {
@@ -200,8 +241,8 @@ function App() {
             }</For></div>
           }</Show>
         </Show>
-        <Show when={state().busy}><p class="muted" role="status">{t("Загружаю права…", "Loading permissions…")}</p></Show>
-        <Show when={!state().busy && !state().rows.length}><p class="muted">{t("Нет записей для текущего выбора.", "No entries for the current selection.")}</p></Show>
+        <Show when={state().busy && state().relationStatus !== "loading"}><p class="muted" role="status">{t("Загружаю права…", "Loading permissions…")}</p></Show>
+        <Show when={!state().busy && !state().rows.length && !state().relationStatus}><p class="muted">{t("Нет записей для текущего выбора.", "No entries for the current selection.")}</p></Show>
         <Show when={state().unavailable.length}><p class="muted">{t("Не прочитаны: ", "Not read: ")}{state().unavailable.join(", ")}</p></Show>
         <Show when={state().total > state().pageSize}>
           <nav class="pagination" aria-label={t("Страницы таблицы", "Table pages")}>
@@ -226,6 +267,14 @@ function App() {
             }</Show>
           </>
         }</Show>
+        <Show when={state().restrictionsAvailable}>
+          <RestrictionsDetail state={state().restrictions ?? null} busy={waiting()} t={t} label={label}
+            declaration={name => {
+              const right = focused()?.rights.find(item => item.name === name);
+              return right ? declaration(right) : t("Состояние записи неизвестно", "Declaration state unknown");
+            }}
+            toggle={() => send(state().restrictions ? "hideRestrictions" : "showRestrictions")}/>
+        </Show>
         <div class="draft">
           <h2>{t("Черновик", "Draft")} <span class="count">{state().draft.length}</span></h2>
           <Show when={state().draft.length > 0} fallback={<p class="muted">{t("Нет подготовленных изменений.", "No pending changes.")}</p>}>

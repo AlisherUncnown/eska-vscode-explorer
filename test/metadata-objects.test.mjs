@@ -758,8 +758,8 @@ test('Explorer gets scoped OLAP type choices; Rust rejects foreign tables and in
   const cfg='http://v8.1c.ru/8.1/data/enterprise/current-config';
   const xs='http://www.w3.org/2001/XMLSchema';
   const ref = name => ({namespace:cfg,name:'ExternalDataSourceCubeDimensionTableRef.Remote.'+name+'.Markets'});
-  const create = async (kind,name,parent,types=[]) => {
-    const request = {operation:'create',kind,name,parent,template:null,propertyValues:{},propertyReferences:{},propertyTypes:types.length?{Type:types}:{}};
+  const create = async (kind,name,parent,types=[],propertyValues={}) => {
+    const request = {operation:'create',kind,name,parent,template:null,propertyValues,propertyReferences:{},propertyTypes:types.length?{Type:types}:{}};
     const plan = objectPlan(await tree.request(project,'metadata/previewObject',{request}));
     return tree.request(project,'metadata/applyObject',{prepared:plan.prepared});
   };
@@ -775,7 +775,8 @@ test('Explorer gets scoped OLAP type choices; Rust rejects foreign tables and in
   await assert.rejects(create('Dimension','Foreign',cube,[ref('Returns')]));
   await create('Dimension','Market',cube,[ref('Sales')]);
   await assert.rejects(create('Resource','Invalid',cube,[{namespace:xs,name:'boolean'}]));
-  await create('Resource','Amount',cube,[{namespace:xs,name:'decimal'}]);
+  await assert.rejects(create('Resource','MissingName',cube,[{namespace:xs,name:'decimal'}]));
+  await create('Resource','Amount',cube,[{namespace:xs,name:'decimal'}],{NameInDataSource:'actual_amount'});
   await create('ExternalDataField','Active',cube+'/external-dimension-table:Markets',[{namespace:xs,name:'boolean'}]);
   const objectId=cube+'/dimension:Market';
   const editing=editingSchema(await tree.request(project,'metadata/propertyEditing',{objectId}));
@@ -784,6 +785,7 @@ test('Explorer gets scoped OLAP type choices; Rust rejects foreign tables and in
   await assert.rejects(tree.request(project,'metadata/updateProperty',{objectId,snapshot:editing.snapshot,path:field.path,change:{kind:'types',keys:[ref('Returns')]}}));
   const xml=await readFile(join(source.source,'ExternalDataSources','Remote','Cubes','Sales.xml'),'utf8');
   assert.match(xml,/ExternalDataSourceCubeDimensionTableRef\.Remote\.Sales\.Markets/);
+  assert.match(xml,/<NameInDataSource>actual_amount<\/NameInDataSource>/);
   const measure=editingSchema(await tree.request(project,'metadata/propertyEditing',{objectId:cube+'/resource:Amount'}));
   assert.deepEqual(measure.fields.find(item=>item.path[0].key.name==='Type').schema.keys,[{namespace:xs,name:'decimal'}]);
 });
@@ -861,14 +863,19 @@ test('Explorer chooses the external table binding from the ESKA creation variant
   const objectId=parent+'/external-data-table:ByParent';
   assert.equal((await desk.run())?.objectId,objectId);
   assert.deepEqual(desk.requests[0].propertyValues,{TableType:'Expression',ExpressionInDataSource:expression});
-  const physical=harness(root,{tree,entry,operation:'create',inputs:['Orders','public.orders'],pick:select('Table')});
+  const physical=harness(root,{tree,entry,operation:'create',inputs:['Orders','public.orders'],pick:items=>select('NonobjectData')(items)});
   deferCleanup(t,()=>physical.ui.dispose());
   assert.equal((await physical.run())?.objectId,parent+'/external-data-table:Orders');
-  assert.deepEqual(physical.requests[0].propertyValues,{TableType:'Table',NameInDataSource:'public.orders'});
+  assert.deepEqual(physical.requests[0].propertyValues,{TableType:'Table',TableDataType:'NonobjectData',NameInDataSource:'public.orders'});
+  assert.match(await readFile(join(source.source,'ExternalDataSources','Remote','Tables','Orders.xml'),'utf8'),/<TableDataType>NonobjectData<\/TableDataType>/);
   const aborted=harness(root,{tree,entry,operation:'create',inputs:['Aborted'],pick:items=>items.some(item=>item.value==='Expression')?undefined:items[0]});
   deferCleanup(t,()=>aborted.ui.dispose());
   assert.equal(await aborted.run(),undefined);
   assert.deepEqual(aborted.requests,[]);
+  const abortedMode=harness(root,{tree,entry,operation:'create',inputs:['AbortedMode'],pick:items=>items.some(item=>item.value==='NonobjectData')?undefined:items[0]});
+  deferCleanup(t,()=>abortedMode.ui.dispose());
+  assert.equal(await abortedMode.run(),undefined);
+  assert.deepEqual(abortedMode.requests,[]);
 
   const file=join(source.source,'ExternalDataSources','Remote','Tables','ByParent.xml');
   await create({...blank,kind:'ExternalDataField',parent:objectId,name:'Result',propertyValues:{NameInDataSource:'result_id'},

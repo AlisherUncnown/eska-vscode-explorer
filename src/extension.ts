@@ -335,7 +335,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
       if (!tree || state.kind !== "ready" || !state.styleColorOverrides || !entry || !("node" in entry)
         || !styleColorOverrideTarget(entry) || !tree.projects.includes(entry.project)) return;
       this.opening++;
-      return this.styleColorEditor.run(tree, entry, () => this.tree === tree && !this.disposed, this.treeLanguage, state.styleColorOverride === true);
+      return this.styleColorEditor.run(tree, entry, () => this.tree === tree && !this.disposed, this.treeLanguage, state.styleColorOverride === true, state.styleFontHeightOverride === true);
     }));
     this.disposables.push(vscode.commands.registerCommand("eska.explorer.importWsdl", (selected?: Element) => {
       const tree = this.tree, state = this.connection.state, entry = selected ?? this.view.selection[0];
@@ -372,7 +372,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
       const tree = this.tree, state = this.connection.state, entry = selected ?? this.view.selection[0];
       if (!tree || state.kind !== "ready" || !state.roleRightsEditor || !entry || !("node" in entry)
         || !roleRightsTarget(entry, state.extensionRoleRights) || !tree.projects.includes(entry.project)) return;
-      return this.roleRightsEditor.run(tree, entry, () => this.tree === tree && !this.disposed, this.treeLanguage, state.extensionRoleRights);
+      return this.roleRightsEditor.run(tree, entry, () => this.tree === tree && !this.disposed, this.treeLanguage, state.extensionRoleRights, state.roleRestrictionsRead, state.roleDirectRelations);
     }));
     this.disposables.push(vscode.commands.registerCommand("eska.explorer.editSpreadsheetCell", (selected?: Element) => {
       const tree = this.tree, state = this.connection.state, entry = selected ?? this.view.selection[0];
@@ -1893,7 +1893,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
       this.syncScmProjects();
       const tree = new MetadataTree(this.connection, state.session,
         (entries, declarations) => { this.support.invalidate(); this.decorations.invalidate(); this.scm.invalidate(); this.propertiesTabs.changed(tree, entries);
-          this.protectedSources.refresh(); this.formPreview.changed(tree, declarations);
+          this.protectedSources.refresh(); this.formPreview.changed(tree, declarations); this.roleRightsEditor.changed(tree);
           void this.repaint(entries); }, (project, reopen) => this.recover(project, reopen), async () => {
           if (this.tree !== tree) return;
           for (const watcher of this.projectWatchers.values()) await watcher.flush();

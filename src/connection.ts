@@ -38,6 +38,7 @@ export type ConnectionState =
       xdtoEditing?: boolean;
       styleColorOverride?: boolean;
       styleColorOverrides?: boolean;
+      styleFontHeightOverride?: boolean;
       wsImport?: WsImportLimits | undefined;
       pictureImport?: PictureImportLimits | undefined;
       textTemplateImport?: WsImportLimits | undefined;
@@ -81,6 +82,8 @@ export type ConnectionState =
       externalSpreadsheetTemplateImport?: WsImportLimits | undefined;
       spreadsheetCells?: boolean;
       roleRightsEditor?: boolean;
+      roleRestrictionsRead?: boolean;
+      roleDirectRelations?: boolean;
       extensionRoleRights?: boolean;
       sourceLabels?: boolean;
       standardAttributes?: boolean;
@@ -322,9 +325,12 @@ export class Connection {
             sourceLabels: minor >= 54 && capabilities.sourceLabels === true,
             standardAttributes: minor >= 54 && capabilities.standardAttributes === true,
             styleColorOverrides: minor >= 116 && projectCapabilities?.styleColorOverrides === true,
+            styleFontHeightOverride: minor >= 120 && projectCapabilities?.styleFontHeightOverride === true,
             styleColorOverride: minor >= 115 && projectCapabilities?.styleColorOverride === true,
             queryEditing: queries,
             roleRightsEditor: projectCapabilities?.roleRightsEditor === true,
+            roleRestrictionsRead: minor >= 117 && projectCapabilities?.roleRestrictionsRead === true,
+            roleDirectRelations: minor >= 119 && projectCapabilities?.roleDirectRelations === true,
             extensionRoleRights: project && minor >= 113,
             externalSpreadsheetCellEditing: projectCapabilities?.externalSpreadsheetCellEditing === true,
             dataProcessorSpreadsheetCellEditing: projectCapabilities?.dataProcessorSpreadsheetCellEditing === true,

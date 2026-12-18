@@ -186,7 +186,7 @@ test("API 1.17 fallback stays on the same process", async t => {
 });
 
 test("advertised capabilities respect their negotiated version and backend gates", async t => {
-  for (const minor of [112, 113, 114, 115, 116]) {
+  for (const minor of [112, 113, 114, 115, 116, 117, 118, 119]) {
     const { value, versions } = connection(t, `capabilities-${minor}`);
     await value.connect(target);
     const state = value.state;
@@ -196,6 +196,8 @@ test("advertised capabilities respect their negotiated version and backend gates
     assert.equal(state.sourceLabels, true);
     assert.equal(state.standardAttributes, true);
     assert.equal(state.roleRightsEditor, true);
+    assert.equal(state.roleRestrictionsRead, minor >= 117);
+    assert.equal(state.roleDirectRelations, minor >= 119);
     assert.equal(state.extensionRoleRights, minor >= 113);
     assert.equal(state.documentFormWizard, minor >= 114);
     assert.equal(state.styleColorOverride, minor >= 115);

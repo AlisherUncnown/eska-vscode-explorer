@@ -169,6 +169,7 @@
   "backendProject": "Самостоятельный eska-project, Metadata API 1.12",
   "backendLegacy": "Прежний eska ide, Metadata API 1.11; подключение сопровождается предупреждением",
   "analyzerExecutable": "Путь или имя команды опубликованного bsl-analyzer-app. Явно выбранный бинарник не перезаписывается.",
+  "analyzerReleaseChannel": "Канал выпусков управляемого BSL Analyzer на этом компьютере. По умолчанию Stable; Nightly устанавливает официальный предварительный выпуск после подтверждения смены канала.",
   "checkForAnalyzerUpdates": "Проверять релизы анализатора не чаще раза в сутки на текущем workspace host. Независимо от проверок ESKA.",
   "checkAnalyzerUpdates": "Проверить обновления BSL Analyzer",
   "prepareTools": "Подготовить project, форматтер и языковой компонент",

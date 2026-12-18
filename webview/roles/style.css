@@ -16,7 +16,7 @@ h2 { font-size: 14px; font-weight: 650; }
 h3 { font-size: 13px; }
 button,input,select { font: inherit; color: inherit; min-height: 28px; }
 button { border: 1px solid var(--line); background: transparent; padding: 3px 8px; border-radius: 2px; cursor: pointer; }
-button:hover:not(:disabled) { background: var(--vscode-toolbar-hoverBackground); border-color: var(--accent); }
+button:hover:not(:disabled):not([aria-disabled="true"]) { background: var(--vscode-toolbar-hoverBackground); border-color: var(--accent); }
 button:disabled { opacity: .58; cursor: default; }
 :focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
 input,select { background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid var(--vscode-input-border, var(--line)); padding: 3px 6px; min-width: 0; }
@@ -34,6 +34,7 @@ input::placeholder,.muted,.titlebar p { color: var(--muted); }
 .navigator input { width: 100%; }
 .nav-list { display: grid; gap: 2px; margin-top: 6px; max-height: 64vh; overflow: auto; }
 .nav-list button { border-color: transparent; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.nav-list button[aria-disabled="true"] { cursor: default; }
 .nav-list button.current { background: var(--vscode-list-inactiveSelectionBackground); color: var(--vscode-list-inactiveSelectionForeground, inherit); }
 .matrix { min-width: 0; padding: 12px; }
 .section-tab { padding: 8px 0 3px; margin-bottom: 10px; border-bottom: 1px solid var(--line); }
@@ -47,8 +48,12 @@ thead { background: var(--side); }
 th { font-weight: 500; text-align: center; }
 th,td { border-bottom: 1px solid var(--line); padding: 5px 6px; }
 th:first-child { text-align: left; }
-tbody th { padding-block: 3px; min-width: 150px; max-width: 185px; }
-tbody th button { text-align: left; max-width: 176px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+tbody th { padding: 3px 0; min-width: 150px; max-width: 185px; }
+tbody th button {
+  display: block; width: 100%; max-width: 185px; border: 0;
+  text-align: start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+tbody th button:focus-visible { outline-offset: -2px; }
 td { padding-block: 3px; text-align: center; }
 tr.focused { background: var(--vscode-list-inactiveSelectionBackground); }
 .permission {
@@ -105,4 +110,45 @@ dd { margin: 0; }
 
 @media (min-width: 1100px) {
   .config-groups { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 0 16px; }
+}
+
+.restrictions { margin-top: 12px; }
+.restriction-toggle { width: 100%; text-align: start; }
+.restrictions article, .restrictions details { margin-top: 8px; border-top: 1px solid var(--line); padding-top: 6px; }
+.restriction-block { margin: 6px 0; }
+.restriction-block pre {
+  margin: 4px 0; padding: 5px 7px; background: var(--vscode-editor-background);
+  font-family: var(--vscode-editor-font-family, monospace); white-space: pre-wrap; overflow-wrap: anywhere;
+  max-height: 12em; overflow: auto;
+}
+
+body { height: 100dvh; }
+#root { height: 100%; display: flex; flex-direction: column; }
+.titlebar { flex: 0 0 auto; }
+.workspace { flex: 1; min-height: 0; grid-template-rows: minmax(0,1fr); }
+.navigator, .inspector { overflow: auto; }
+.navigator { display: flex; flex-direction: column; }
+.navigator > :not(.nav-list) { flex-shrink: 0; }
+.nav-list { flex: 1; align-content: start; max-height: none; }
+.matrix { min-height: 0; display: flex; flex-direction: column; }
+.matrix > :not(.table-scroll,.config-groups) { flex-shrink: 0; }
+.table-scroll { flex: 1 1 0; min-height: 0; }
+.table-scroll thead { position: sticky; top: 0; z-index: 1; }
+.filters .related-filter { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+.related-filter input { width: 14px; height: 14px; min-height: 0; margin: 0; accent-color: var(--accent); }
+.matrix .relation-status { margin: 0 0 6px; color: var(--muted); }
+.config-groups { min-height: 0; overflow: auto; }
+.configuration-rights { grid-template-rows: minmax(0,1fr) minmax(0,auto); }
+.configuration-rights .inspector { max-height: 33dvh; }
+
+@media (max-width: 850px) {
+  .workspace { grid-template-rows: minmax(0,1fr) minmax(0,auto); }
+  .inspector { max-height: 33dvh; }
+}
+@media (max-width: 485px) {
+  body, #root { height: auto; }
+  .workspace { min-height: calc(100dvh - 105px); }
+  .nav-list { max-height: 130px; }
+  .table-scroll { flex: none; height: clamp(240px, 52dvh, 550px); }
+  .inspector { max-height: none; }
 }

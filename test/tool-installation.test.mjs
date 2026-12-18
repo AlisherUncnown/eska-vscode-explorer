@@ -9,8 +9,8 @@ import { chmod, copyFile, mkdtemp, mkdir, readFile, readdir, rm, writeFile } fro
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { strictJson, relativePath, installationLock, fileHash, recoverAbandonedClaim } from "../out/tooling/files.js";
-import { installComponent, installAnalyzer, managedPath, managedVersion } from "../out/tooling/install.js";
-import { hostTarget, parseRelease } from "../out/tooling/releases.js";
+import { installComponent, installAnalyzer, managedAnalyzer, managedPath, managedVersion } from "../out/tooling/install.js";
+import { hostTarget, latestToolRelease, parseAnalyzerNightly, parseRelease } from "../out/tooling/releases.js";
 import { analyzerAsset } from "../out/tooling/contracts.js";
 import { runProbe } from "../out/installation.js";
 import { componentPackage, unpackComponent } from "../out/tooling/archive.js";
@@ -99,10 +99,16 @@ test("shared claim excludes Python and Node writers and cannot evict a live owne
   const program = "import sys\nsys.path.insert(0,sys.argv[1])\nfrom pathlib import Path\nfrom component_package import installation_lock\nwith installation_lock(Path(sys.argv[2])):\n print('locked',flush=True)\n input()";
   const child = spawn(python, ["-B", "-c", program, pythonTools, prefix], { stdio: ["pipe", "pipe", "pipe"] });
   deferCleanup(t, () => child.kill());
-  await once(child.stdout, "data");
+  const closed = once(child, "close");
+  const ready = await Promise.race([
+    once(child.stdout, "data").then(([chunk]) => chunk.toString().trim()),
+    closed.then(([code, signal]) => `Python lock helper exited before acquiring the claim: ${signal ?? code}`),
+  ]);
+  assert.equal(ready, "locked");
   await assert.rejects(installationLock(prefix, undefined, async () => {}), { code: "busy" });
   await assert.rejects(recoverAbandonedClaim(prefix), { code: "busy" });
-  child.stdin.end("release\n"); await once(child, "close");
+  child.stdin.end("release\n");
+  assert.deepEqual(await closed, [0, null]);
   await installationLock(prefix, undefined, async () => {
     const value = await run(python, ["-B", "-c", "import sys\nsys.path.insert(0,sys.argv[1])\nfrom pathlib import Path\nfrom component_package import installation_lock,Failure\ntry:\n with installation_lock(Path(sys.argv[2])): print('unsafe')\nexcept Failure as e: print(e.code)", pythonTools, prefix]);
     assert.equal(value.stdout.trim(), "busy");
@@ -286,4 +292,116 @@ test("failed verification of a paired update restores both executables and their
     throw new Error("VCS verification failed");
   }), /VCS verification failed/);
   for (const name of previous.keys()) assert.equal(await readFile(join(prefix, name), "utf8"), "old " + name);
+});
+
+
+const nightlyTag = marker => "nightly-" + marker.repeat(40);
+const nightlyTarget = "x86_64-unknown-linux-gnu";
+function nightlyRelease(tag, date = "2026-12-17T02:01:00Z", asset = {}) {
+  const name = "bsl-analyzer-app-linux-amd64";
+  return { draft: false, prerelease: true, tag_name: tag, target_commitish: tag.slice(8), published_at: date,
+    assets: [{ name, state: "uploaded", size: 10, digest: "sha256:" + "a".repeat(64),
+      browser_download_url: `https://github.com/itrous/bsl-analyzer/releases/download/${tag}/${name}`, ...asset }] };
+}
+
+test("Nightly selects the newest valid commit-bound release by publication, never an older usable asset", () => {
+  const old = nightlyRelease(nightlyTag("a"), "2026-12-16T23:59:59Z");
+  const winner = nightlyRelease(nightlyTag("b"));
+  const valid = [winner, old, { ...nightlyRelease(nightlyTag("d")), prerelease: false },
+    { ...nightlyRelease(nightlyTag("e")), target_commitish: "main" },
+    { ...nightlyRelease(nightlyTag("f")), draft: true },
+    nightlyRelease(nightlyTag("c"), "2027-02-30T00:00:00Z")];
+  const resolved = parseAnalyzerNightly(nightlyTarget, valid);
+  assert.equal(resolved.version, winner.tag_name);
+  assert.equal(resolved.analyzerChannel, "nightly");
+  assert.equal(resolved.asset.sha256, "a".repeat(64));
+  assert.equal(resolved.asset.size, 10);
+  assert.equal(parseAnalyzerNightly(nightlyTarget, [winner,
+    nightlyRelease(nightlyTag("c"))]).version, nightlyTag("c"), "same publication instant ties by ASCII tag");
+  for (const asset of [{ digest: null }, { size: 0 }, { browser_download_url: "https://example.invalid/binary" }]) {
+    const restricted = parseAnalyzerNightly(nightlyTarget, [old, nightlyRelease(winner.tag_name, winner.published_at, asset)]);
+    assert.equal(restricted.version, winner.tag_name);
+    assert.equal(restricted.restriction, "asset-integrity");
+    assert.equal(restricted.asset, undefined);
+  }
+  assert.throws(() => parseAnalyzerNightly(nightlyTarget, [nightlyRelease("nightly")]), { code: "releaseUnavailable" });
+  assert.throws(() => parseAnalyzerNightly("aarch64-unknown-linux-gnu", [winner]), { code: "unsupportedTarget" });
+});
+
+test("the shared official release lookup paginates Nightly and retains the stable source", async t => {
+  const calls = [];
+  const original = globalThis.fetch;
+  deferCleanup(t, () => { globalThis.fetch = original; });
+  const latest = nightlyRelease(nightlyTag("e"));
+  const name = latest.assets[0].name;
+  globalThis.fetch = async (url) => {
+    calls.push(url);
+    const payload = url.endsWith("/latest")
+      ? { ...latest, prerelease: false, tag_name: "v0.4.10", assets: [{ ...latest.assets[0],
+        browser_download_url: `https://github.com/itrous/bsl-analyzer/releases/download/v0.4.10/${name}` }] }
+      : url.endsWith("page=1") ? Array.from({ length: 100 }, () => null) : [latest];
+    const response = new Response(JSON.stringify(payload));
+    Object.defineProperty(response, "url", { value: url });
+    return response;
+  };
+  assert.equal((await latestToolRelease("analyzer", nightlyTarget, undefined, "nightly")).version, latest.tag_name);
+  assert.equal((await latestToolRelease("analyzer", nightlyTarget)).version, "0.4.10");
+  assert.deepEqual(calls.map(url => url.split("/releases")[1]), ["?per_page=100&page=1", "?per_page=100&page=2", "/latest"]);
+  await assert.rejects(latestToolRelease("analyzer", "aarch64-unknown-linux-gnu", undefined, "nightly"), { code: "unsupportedTarget" });
+  await assert.rejects(latestToolRelease("analyzer", nightlyTarget, AbortSignal.abort(), "nightly"), { code: "cancelled" });
+  assert.equal(calls.length, 3);
+});
+
+test("Analyzer receipts preserve verified versions and distinguish same-byte Nightlies, consent and Stable downgrades", {
+  skip: process.platform === "win32",
+}, async t => {
+  const root = await fixture(t), prefix = join(root, "channels"), target = hostTarget();
+  const notices = join(repository, "resources/analyzer-notices");
+  const executable = (version) => Buffer.from(`#!${process.execPath}
+`
+    + `if(process.argv[2]==="--version") console.log("bsl-analyzer ${version}");
+`
+    + `else if(process.argv[2]==="contract") console.log(JSON.stringify(${JSON.stringify({ build_version: "VERSION", cli: { commands: [
+      { name: "check-config", args: [{ name: "config", required: true, takes_value: true }] },
+      { name: "analyze", args: [{ name: "format", takes_value: true, values: ["jsonl"] }] },
+      { name: "lsp", args: [{ name: "mode", takes_value: true, values: ["stdio"] }] },
+    ] } }).replace('"VERSION"', JSON.stringify(version))}));
+else process.exit(2);
+`);
+  const proposal = (version, bytes, analyzerChannel) => ({ kind: "analyzer", version, target, ...(analyzerChannel ? { analyzerChannel } : {}),
+    asset: { name: "verified", url: "https://example.invalid/fixture", size: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") } });
+  const stable = executable("0.4.10"), older = executable("0.4.9");
+  const stableCandidate = proposal("0.4.10", stable), olderCandidate = proposal("0.4.9", older);
+  await installAnalyzer(prefix, stable, stableCandidate, notices);
+  const receiptPath = join(prefix, "analyzer/components/bsl-analyzer-app.json"), bin = managedPath(prefix, "analyzer");
+  const { channel, tag, ...stored } = JSON.parse(await readFile(receiptPath, "utf8"));
+  assert.equal(channel, "stable"); assert.equal(tag, "v0.4.10");
+  // Existing official schema-1 receipts have no channel and are always Stable.
+  await writeFile(receiptPath, JSON.stringify({ ...stored, schema_version: 1 }));
+  const previous = await managedAnalyzer(prefix);
+  assert.equal(previous.channel, "stable"); assert.equal(previous.tag, "v0.4.10");
+  const unchanged = await readFile(receiptPath);
+  await assert.rejects(installAnalyzer(prefix, older, olderCandidate, notices), { code: "incompatible" });
+  assert.deepEqual(await readFile(receiptPath), unchanged);
+
+  const first = proposal(nightlyTag("a"), stable, "nightly"), second = proposal(nightlyTag("b"), stable, "nightly");
+  await assert.rejects(installAnalyzer(prefix, stable, first, notices), { code: "incompatible" });
+  assert.deepEqual(await readFile(receiptPath), unchanged);
+  const firstInfo = await installAnalyzer(prefix, stable, first, notices, undefined, previous);
+  assert.equal(firstInfo.version, "0.4.10");
+  assert.equal((await managedAnalyzer(prefix)).tag, first.version);
+  await installAnalyzer(prefix, stable, second, notices);
+  const current = await managedAnalyzer(prefix);
+  assert.equal(current.tag, second.version);
+  assert.equal(current.version, "0.4.10"); assert.equal(current.channel, "nightly");
+  assert.deepEqual(await readFile(bin), stable);
+  const replacedDigest = proposal(second.version, older, "nightly");
+  await assert.rejects(installAnalyzer(prefix, older, replacedDigest, notices), { code: "incompatible" });
+  await assert.rejects(installAnalyzer(prefix, older, olderCandidate, notices, undefined, previous), { code: "incompatible" });
+  await assert.rejects(installAnalyzer(prefix, older, olderCandidate, notices, AbortSignal.abort(), current), { code: "cancelled" });
+  assert.deepEqual(await managedAnalyzer(prefix), current);
+  await installAnalyzer(prefix, older, olderCandidate, notices, undefined, current);
+  assert.equal((await managedAnalyzer(prefix)).channel, "stable");
+  assert.equal(await managedVersion(prefix, "analyzer"), "0.4.9");
+  assert.deepEqual(await readFile(bin), older);
 });
