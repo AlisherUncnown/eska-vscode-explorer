@@ -861,14 +861,19 @@ test('Explorer chooses the external table binding from the ESKA creation variant
   const objectId=parent+'/external-data-table:ByParent';
   assert.equal((await desk.run())?.objectId,objectId);
   assert.deepEqual(desk.requests[0].propertyValues,{TableType:'Expression',ExpressionInDataSource:expression});
-  const physical=harness(root,{tree,entry,operation:'create',inputs:['Orders','public.orders'],pick:select('Table')});
+  const physical=harness(root,{tree,entry,operation:'create',inputs:['Orders','public.orders'],pick:items=>select('NonobjectData')(items)});
   deferCleanup(t,()=>physical.ui.dispose());
   assert.equal((await physical.run())?.objectId,parent+'/external-data-table:Orders');
-  assert.deepEqual(physical.requests[0].propertyValues,{TableType:'Table',NameInDataSource:'public.orders'});
+  assert.deepEqual(physical.requests[0].propertyValues,{TableType:'Table',TableDataType:'NonobjectData',NameInDataSource:'public.orders'});
+  assert.match(await readFile(join(source.source,'ExternalDataSources','Remote','Tables','Orders.xml'),'utf8'),/<TableDataType>NonobjectData<\/TableDataType>/);
   const aborted=harness(root,{tree,entry,operation:'create',inputs:['Aborted'],pick:items=>items.some(item=>item.value==='Expression')?undefined:items[0]});
   deferCleanup(t,()=>aborted.ui.dispose());
   assert.equal(await aborted.run(),undefined);
   assert.deepEqual(aborted.requests,[]);
+  const abortedMode=harness(root,{tree,entry,operation:'create',inputs:['AbortedMode'],pick:items=>items.some(item=>item.value==='NonobjectData')?undefined:items[0]});
+  deferCleanup(t,()=>abortedMode.ui.dispose());
+  assert.equal(await abortedMode.run(),undefined);
+  assert.deepEqual(abortedMode.requests,[]);
 
   const file=join(source.source,'ExternalDataSources','Remote','Tables','ByParent.xml');
   await create({...blank,kind:'ExternalDataField',parent:objectId,name:'Result',propertyValues:{NameInDataSource:'result_id'},

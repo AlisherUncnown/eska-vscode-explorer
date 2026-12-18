@@ -219,11 +219,20 @@ export class MetadataObjects implements vscode.Disposable {
     const variant = schema.creationVariant;
     if (variant) {
       const selection = await this.api.window.showQuickPick(variant.options.map(option => ({
-        label: option.caption[prompt.language], value: option.value, binding: option.binding,
+        label: option.caption[prompt.language], value: option.value, binding: option.binding, after: option.after,
       })), { title: variant.caption[prompt.language], ignoreFocusOut: true }, prompt.token);
       prompt.check();
       if (!selection) return false;
       request.propertyValues = { ...request.propertyValues, [variant.property]: selection.value };
+      for (const { binding, after } of variant.options) {
+        if (binding !== selection.binding) delete request.propertyValues[binding];
+        if (after && after.property !== selection.after?.property) delete request.propertyValues[after.property];
+      }
+      if (selection.after) {
+        const title = schema.propertyCaptions[selection.after.property]?.[prompt.language];
+        if (!title) throw new ExplorerError("protocolInvalid");
+        if (!await this.initialProperty(request, selection.after, title, prompt)) return false;
+      }
       const bindings = new Set(variant.options.map(option => option.binding));
       required = [...required.filter(property => !bindings.has(property)), selection.binding];
     }
