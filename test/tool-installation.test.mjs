@@ -99,10 +99,16 @@ test("shared claim excludes Python and Node writers and cannot evict a live owne
   const program = "import sys\nsys.path.insert(0,sys.argv[1])\nfrom pathlib import Path\nfrom component_package import installation_lock\nwith installation_lock(Path(sys.argv[2])):\n print('locked',flush=True)\n input()";
   const child = spawn(python, ["-B", "-c", program, pythonTools, prefix], { stdio: ["pipe", "pipe", "pipe"] });
   deferCleanup(t, () => child.kill());
-  await once(child.stdout, "data");
+  const closed = once(child, "close");
+  const ready = await Promise.race([
+    once(child.stdout, "data").then(([chunk]) => chunk.toString().trim()),
+    closed.then(([code, signal]) => `Python lock helper exited before acquiring the claim: ${signal ?? code}`),
+  ]);
+  assert.equal(ready, "locked");
   await assert.rejects(installationLock(prefix, undefined, async () => {}), { code: "busy" });
   await assert.rejects(recoverAbandonedClaim(prefix), { code: "busy" });
-  child.stdin.end("release\n"); await once(child, "close");
+  child.stdin.end("release\n");
+  assert.deepEqual(await closed, [0, null]);
   await installationLock(prefix, undefined, async () => {
     const value = await run(python, ["-B", "-c", "import sys\nsys.path.insert(0,sys.argv[1])\nfrom pathlib import Path\nfrom component_package import installation_lock,Failure\ntry:\n with installation_lock(Path(sys.argv[2])): print('unsafe')\nexcept Failure as e: print(e.code)", pythonTools, prefix]);
     assert.equal(value.stdout.trim(), "busy");
