@@ -2,7 +2,7 @@
   "name": "eska-explorer",
   "displayName": "ESKA: 1C Explorer",
   "description": "%description%",
-  "version": "0.1.55",
+  "version": "0.1.56",
   "private": true,
   "license": "Apache-2.0",
   "engines": {
@@ -1874,7 +1874,10 @@
         },
         "eska.explorer.analyzerReleaseChannel": {
           "type": "string",
-          "enum": ["stable", "nightly"],
+          "enum": [
+            "stable",
+            "nightly"
+          ],
           "default": "stable",
           "scope": "machine",
           "description": "%analyzerReleaseChannel%"
