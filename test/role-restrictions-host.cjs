@@ -62,6 +62,11 @@ exports.run = async () => {
   const reads=()=>requests.filter(([,a])=>a?.includeRestrictions===true);
   const expression = selector => JSON.stringify(selector);
   const click=async selector=>until(()=>ui.evaluate(`(() => {const e=document.querySelector(${expression(selector)});if(!e||e.disabled)return false;e.click();return true;})()`),selector);
+  // Include absent and inherited-only cases that the default direct-relations filter hides.
+  if (await ui.evaluate("document.querySelector('.related-filter input:checked') !== null")) {
+    await click(".related-filter input");
+    await until(() => !view.related && !view.busy, "full permissions matrix");
+  }
   const roleRow = name => `[data-permission-row="role:${name}"]`;
   const focus = async name=>{
     await click(roleRow(name)+" th button");
