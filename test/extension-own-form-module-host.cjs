@@ -26,6 +26,11 @@ exports.run = async () => {
     assert.deepEqual(reply.moduleOptions, []);
   }
   assert.deepEqual((await schema(entry)).operations, ["create"]);
+  const modules = async owner => {
+    const group = (await explorer.getChildren(owner)).find(item => item.node?.id.collection?.kind === "modules");
+    assert.ok(group, "Modules collection");
+    return group;
+  };
   const service = explorer.metadataObjects;
   const { api } = service;
   const errors = [];
@@ -42,7 +47,7 @@ exports.run = async () => {
     },
   };
   try {
-    await vscode.commands.executeCommand("eska.explorer.createObject", entry);
+    await vscode.commands.executeCommand("eska.explorer.createObject", await modules(entry));
     assert.deepEqual(errors, []);
     const code = "Catalogs/F_OwnCatalog/Forms/F_OwnObject/Ext/Form/Module.bsl";
     assert.deepEqual(await snapshot(source), { ...original, [code]: Buffer.alloc(0) });

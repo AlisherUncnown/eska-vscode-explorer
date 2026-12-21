@@ -22,6 +22,11 @@ exports.run = async () => {
     { parent: node.node.id.objectId })).moduleOptions.map(option => option.role).sort();
   assert.deepEqual(await moduleRoles(await locate("catalog:ProbeOwner")), []);
   assert.deepEqual(await moduleRoles(entry), ["manager", "object"]);
+  const modules = async owner => {
+    const group = (await explorer.getChildren(owner)).find(item => item.node?.id.collection?.kind === "modules");
+    assert.ok(group, "Modules collection");
+    return group;
+  };
   const service = explorer.metadataObjects;
   const { api } = service;
   const errors = [];
@@ -48,7 +53,7 @@ exports.run = async () => {
       ["manager", "ManagerModule.bsl", []],
     ]) {
       role = wanted;
-      await vscode.commands.executeCommand("eska.explorer.createObject", await locate(id));
+      await vscode.commands.executeCommand("eska.explorer.createObject", await modules(await locate(id)));
       assert.deepEqual(errors, []);
       expected["Catalogs/F_OwnCatalog/Ext/" + file] = Buffer.alloc(0);
       assert.deepEqual(await snapshot(source), expected);

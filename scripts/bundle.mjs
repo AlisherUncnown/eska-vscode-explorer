@@ -67,7 +67,7 @@ const [query, queryStyles, renameStyles, form, settings, settingsStyles, scm, hi
     plugins: [{ name: "shared-source-menu", setup(builder) {
       builder.onResolve({ filter: /^\.\.\/properties\/context-menu$/ }, () => ({ path: "./properties-context-menu.js", external: true }));
     } }],
-    entryPoints: { "properties-context-menu": "webview/properties/context-menu.ts", "properties-editing": "resources/properties/editing.mjs", "rename-review": "webview/rename/review.ts" } }),
+    entryPoints: { "properties-context-menu": "webview/properties/context-menu.ts", "properties-editing": "webview/properties/editing.ts", "rename-review": "webview/rename/review.ts" } }),
 ]);
 const browser = {
   inputs: { ...query.metafile.inputs, ...queryStyles.metafile.inputs, ...renameStyles.metafile.inputs, ...form.metafile.inputs, ...settings.metafile.inputs, ...settingsStyles.metafile.inputs, ...scm.metafile.inputs, ...history.metafile.inputs, ...roles.metafile.inputs, ...styles.metafile.inputs, ...propertyStyles.metafile.inputs, ...properties.metafile.inputs },

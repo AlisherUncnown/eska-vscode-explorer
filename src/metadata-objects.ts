@@ -7,6 +7,34 @@ import type { MetadataTree, TreeEntry, NodeId } from "./tree.js";
 import { objectPlan, objectSchema, type ObjectOperation, type ObjectPlan, type ObjectFile, type ObjectRequest, type ObjectSchema, type InitialField } from "./metadata-object-protocol.js";
 import { objectReview, verifyObjectSources } from "./metadata-object-review.js";
 import { chooseDocumentForm } from "./document-form-wizard.js";
+import { isModuleLeaf } from "./source.js";
+
+type CreationLocation =
+  | { kind: "root" | "module" | "direct"; owner: string }
+  | { kind: "collection"; owner: string; metadataKind: string };
+
+// These nodes present their single child family directly, without a collection row.
+// The server still supplies the available kind, not this presentation route.
+const directChildOwners = new Set(["tabular-section", "subsystem", "http-service", "url-template",
+  "web-service", "operation", "integration-service", "sequence", "recalculation", "predefined-item"]);
+const siblingFields = new Set(["attribute", "dimension", "resource", "external-data-field"]);
+
+export function objectCreationLocation(entry: TreeEntry): CreationLocation | undefined {
+  const { id, parent, metadataKind } = entry.node;
+  if (id.kind === "collection") {
+    if (id.collection.kind === "metadata") return { kind: "collection", owner: id.owner, metadataKind: id.collection.metadataKind };
+    if (id.collection.kind === "modules") return { kind: "module", owner: id.owner };
+  }
+  if (id.kind !== "object") return;
+  if (!parent) return { kind: ["configuration", "extension"].includes(entry.project.info.type) ? "root" : "module", owner: id.objectId };
+  if (metadataKind && directChildOwners.has(metadataKind)) return { kind: "direct", owner: id.objectId };
+  if (isModuleLeaf(entry)) return { kind: "module", owner: id.objectId };
+  if (!metadataKind || !siblingFields.has(metadataKind)) return;
+  if (parent.kind === "collection" && parent.collection.kind === "metadata" && parent.collection.metadataKind === metadataKind) {
+    return { kind: "collection", owner: parent.owner, metadataKind };
+  }
+  if (parent.kind === "object") return { kind: "collection", owner: parent.objectId, metadataKind };
+}
 
 export interface CommittedObject { node: NodeId; files: ObjectFile[] }
 
@@ -153,23 +181,24 @@ export class MetadataObjects implements vscode.Disposable {
 
   private async createRequest(tree: MetadataTree, entry: TreeEntry, prompt: Prompt,
     wizardAvailable: boolean): Promise<ObjectRequest | undefined> {
-    const id = entry.node.id;
-    if (id.kind === "module" || id.kind === "standardAttribute" || id.kind === "collection" && !["metadata", "modules"].includes(id.collection.kind)) return;
-    const owner = id.kind === "object" ? id.objectId : id.owner;
+    const location = objectCreationLocation(entry);
+    if (!location) return;
+    const { owner } = location;
     const parent = this.metadataParent(entry, owner);
     const schema = await this.schema(tree, entry, parent, prompt);
     if (!schema.operations.includes("create")) throw new ExplorerError("requestFailed", "property_read_only");
-    const indicated = id.kind === "collection" && id.collection.kind === "metadata" ? id.collection.metadataKind : undefined;
-    const kinds = id.kind === "collection" && id.collection.kind === "modules" ? []
-      : indicated ? schema.kindOptions.filter(option => option.key === indicated) : schema.kindOptions;
-    const modules = indicated ? [] : schema.moduleOptions ?? [];
+    const kinds = location.kind === "module" ? [] : location.kind === "collection"
+      ? schema.kindOptions.filter(option => option.key === location.metadataKind) : schema.kindOptions;
+    const modules = location.kind === "module" ? schema.moduleOptions ?? [] : [];
     const options = [
       ...kinds.map(kind => ({ label: kind.caption[prompt.language], description: kind.key, metadata: kind, role: undefined })),
-      ...modules.map(module => ({ label: module.caption[prompt.language], description: module.role, metadata: undefined, role: module.role })),
+      ...modules.map(module => ({ label: module.caption[prompt.language], metadata: undefined, role: module.role })),
     ];
     if (!options.length) { void this.api.window.showInformationMessage(message(prompt.language, "objectNothingToAdd")); return; }
+    if (options.length > 1 && (location.kind === "direct" || location.kind === "collection")) throw new ExplorerError("protocolInvalid");
     const picked = options.length === 1 ? options[0] : await this.api.window.showQuickPick(options,
-      { title: message(prompt.language, "objectKind"), matchOnDescription: true, ignoreFocusOut: true }, prompt.token);
+      { title: message(prompt.language, location.kind === "module" ? "objectModuleKind" : "objectKind"),
+        matchOnDescription: true, ignoreFocusOut: true }, prompt.token);
     prompt.check();
     if (!picked) return;
     if (picked.role) return { operation: "create-module", owner, role: picked.role };

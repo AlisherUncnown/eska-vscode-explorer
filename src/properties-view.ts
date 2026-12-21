@@ -1,6 +1,7 @@
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { nativePath } from "./source.js";
-import { editingSchema, fieldId, propertyChange, isPropertyKey, type EditingView, type PropertyChange } from "./property-editing.js";
+import { choiceLinkNames, editingSchema, fieldId, propertyChange, isPropertyKey, type EditingView, type PropertyChange, type EditingField } from "./property-editing.js";
+import { typeChoiceGroup, type TypeChoiceGroup } from "./property-type-group.js";
 import { renamePlan } from "./metadata-rename.js";
 import { reviewRename } from "./property-rename-review.js";
 import { pickPropertyValue } from "./property-value-picker.js";
@@ -30,6 +31,22 @@ function scopedReferenceReview(domain: string | undefined) {
 
 type Language = "ru-RU" | "en-US";
 
+interface TypePickerSession {
+  request: number;
+  field: number;
+  projectVersion: string;
+  revision: number;
+  schemaSnapshot: string;
+  contextSnapshot: string | null | undefined;
+  controller: AbortController;
+  multiple: boolean;
+  options?: { key: PropertyKey; label: string; detail: string; picked: boolean; group?: TypeChoiceGroup }[];
+}
+
+function sameType(left: PropertyKey, right: PropertyKey): boolean {
+  return left.name === right.name && left.namespace === right.namespace;
+}
+
 interface ViewState {
   type: "state";
   revision: number;
@@ -44,6 +61,7 @@ interface ViewState {
   icons: Record<string, Record<string, string>>;
   picture: PicturePreview | { status: "loading" } | undefined;
   editing: EditingView;
+  choiceLinkRemovable: boolean;
   properties: VisibleProperty[];
 }
 
@@ -68,6 +86,8 @@ class PropertyTab implements vscode.Disposable {
   private checkingExternal = false;
   private renameController: AbortController | undefined;
   private renameDraft: string | undefined;
+  private choiceLinkPicking = false;
+  private typePicker: TypePickerSession | undefined;
 
   constructor(private readonly context: vscode.ExtensionContext, private tree: MetadataTree, private entry: TreeEntry,
     private readonly language: () => Language, private readonly currentTree: () => MetadataTree | undefined,
@@ -220,11 +240,14 @@ class PropertyTab implements vscode.Disposable {
   private async receive(input: unknown): Promise<void> {
     if (!isRecord(input) || this.disposed) return;
     if (input.type === "ready") {
+      this.closeTypePicker();
       this.ready = true;
       this.publish();
+    } else if (input.type === "closeTypePicker") {
+      if (this.typePicker?.request === input.request) this.closeTypePicker();
     } else if (input.type === "refresh") {
       await this.refresh();
-    } else if (["toggleLock", "draft", "commit", "applyDraft", "cancelDraft", "pickType", "pickReference", "pickValue", "rename", "predefinedMove", "undo", "redo"].includes(String(input.type))) {
+    } else if (["toggleLock", "draft", "commit", "applyDraft", "cancelDraft", "pickType", "applyTypes", "pickReference", "pickValue", "addChoiceLink", "removeChoiceLink", "rename", "predefinedMove", "undo", "redo"].includes(String(input.type))) {
       await this.edit(input);
     } else if (input.type === "openReference" && typeof input.target === "string"
       && input.revision === this.state.revision && this.state.status === "ready" && !this.editor.blocked
@@ -241,6 +264,7 @@ class PropertyTab implements vscode.Disposable {
   /** Explicit reread bypasses a stale descriptor cache even before its watcher event arrives. */
   private async refresh(): Promise<void> {
     if (this.editor.busy || this.refreshing) return;
+    this.closeTypePicker();
     this.refreshing = true;
     this.editorNotice("propertyLoading");
     try {
@@ -262,6 +286,7 @@ class PropertyTab implements vscode.Disposable {
     const expected = this.editor.schema?.snapshot;
     const context = this.editor.schema?.contextSnapshot;
     if (!expected || this.entry.node.id.kind !== "object") return;
+    this.closeTypePicker();
     const check = ++this.externalCheck;
     const objectId = this.entry.node.id.objectId;
     this.checkingExternal = true;
@@ -282,6 +307,95 @@ class PropertyTab implements vscode.Disposable {
         }
       }
     }
+  }
+
+  private closeTypePicker(): void {
+    this.typePicker?.controller.abort();
+    this.typePicker = undefined;
+  }
+
+  private isTypePickerCurrent(session: TypePickerSession): boolean {
+    const schema = this.editor.schema;
+    return !this.disposed && !this.refreshing && !this.checkingExternal && this.tree === this.currentTree()
+      && vscode.workspace.isTrusted && this.editor.unlocked && !this.editor.busy && !this.editor.blocked
+      && schema?.writable === true && schema.snapshot === session.schemaSnapshot && schema.contextSnapshot === session.contextSnapshot
+      && session.revision === this.revision && session.projectVersion === this.projectVersion();
+  }
+
+  private async openTypePicker(field: EditingField, index: number, request: number): Promise<void> {
+    const schema = this.editor.schema;
+    if (!schema || this.entry.node.id.kind !== "object") return;
+    this.closeTypePicker();
+    const session: TypePickerSession = {
+      request, field: index, revision: this.revision, projectVersion: this.projectVersion(), schemaSnapshot: schema.snapshot,
+      contextSnapshot: schema.contextSnapshot, controller: new AbortController(),
+      multiple: field.schema.kind === "types" && field.schema.singleType !== true
+        && !["cubeDimension", "cubeMeasure"].includes(field.schema.domain ?? ""),
+    };
+    this.typePicker = session;
+    const reply = (options?: TypePickerSession["options"]) => {
+      if (this.typePicker !== session || this.disposed) return;
+      void this.panel.webview.postMessage({ type: "typeChoices", request, revision: session.revision, field: index,
+        multiple: session.multiple, options: options?.map(({key, label, detail, picked, group}, index) => {
+        const separator = group ? label.indexOf(" · ") : -1;
+        return { index, label: separator < 0 ? label : label.slice(separator + 3), detail, name: key.name, picked, ...(group && { group }) };
+      }) });
+    };
+    if (!this.isTypePickerCurrent(session)) { reply(); return; }
+    try {
+      const result = await this.tree.request(this.entry.project, "metadata/propertyTypeChoices",
+        { objectId: this.entry.node.id.objectId, path: field.path }, session.controller.signal);
+      if (!this.isTypePickerCurrent(session)) { reply(); return; }
+      if (!Array.isArray(result.choices)) { reply(); return; }
+      const draft = this.editor.drafts[fieldId(field.path)];
+      const current = draft?.kind === "types" ? draft.keys : draft?.kind === "dataType" ? [draft.key]
+        : field.schema.keys ?? (field.schema.key ? [field.schema.key] : []);
+      session.options = result.choices.flatMap(item => {
+        if (!isRecord(item) || !isPropertyKey(item.key) || !isRecord(item.caption)) return [];
+        const key = item.key;
+        const caption = item.caption[this.language()];
+        const group = typeChoiceGroup(item.metadataKind, key.name, this.language());
+        return [{ key, label: typeof caption === "string" && caption ? caption : key.name,
+          detail: item.metadataKind ? key.name.split(".").slice(1).join(".") : "",
+          picked: current.some(previous => sameType(previous, key)), ...(group && { group }) }];
+      });
+      reply(session.options);
+    } catch { reply(); }
+  }
+
+  private async applyTypes(field: EditingField, input: Record<string, unknown>): Promise<void> {
+    const session = this.typePicker;
+    const selection = input.selection;
+    const options = session?.options;
+    if (!session || !options || session.field !== input.field || session.request !== input.request || !this.isTypePickerCurrent(session)
+      || !Array.isArray(selection) || selection.length > options.length
+      || (!session.multiple && selection.length !== 1) || new Set(selection).size !== selection.length
+      || !selection.every(index => Number.isSafeInteger(index) && index >= 0 && index < options.length)) return;
+    const chosen = selection.map(index => options[index]!);
+    const id = fieldId(field.path);
+    this.closeTypePicker();
+    const previous = field.schema.keys ?? (field.schema.key ? [field.schema.key] : []);
+    // Preserve the order of retained types, and append new ones only after the retained ones.
+    const keys = [...previous.filter(key => chosen.some(item => sameType(item.key, key))),
+      ...chosen.filter(item => !previous.some(key => sameType(item.key, key))).map(item => item.key)];
+    if (keys.length === previous.length && keys.every((key, index) => sameType(key, previous[index]!))
+      && !this.editor.drafts[id]) return;
+    if (field.schema.domain === "predefinedCharacteristic") {
+      if (!keys.length) { this.editorNotice("characteristicTypeRequired"); return; }
+      const removed = previous.filter(key => !keys.some(next => sameType(next, key)));
+      if (removed.length) {
+        const language = this.language();
+        const title = (key: PropertyKey): string => options.find(item => sameType(item.key, key))?.label ?? key.name;
+        const apply = message(language, "propertyApply");
+        const approved = await vscode.window.showWarningMessage(message(language, "characteristicTypeReviewTitle", this.heading().title),
+          { modal: true, detail: message(language, "characteristicTypeReviewDetail", removed.map(title).join(", "), keys.map(title).join(", ")) }, apply);
+        if (approved !== apply || !this.isTypePickerCurrent(session)) return;
+      }
+    }
+    const change: PropertyChange = field.schema.kind === "types" ? { kind: "types", keys } : { kind: "dataType", key: chosen[0]!.key };
+    this.editor.drafts[id] = change;
+    this.editor.draftTitles[id] = keys.map(key => chosen.find(item => sameType(item.key, key))?.label ?? key.name).join(", ");
+    await this.writeEdit(id, change);
   }
 
   /** Keep the displayed snapshot and draft values intact until an explicit reread. */
@@ -311,6 +425,7 @@ class PropertyTab implements vscode.Disposable {
     if (this.refreshing || input.revision !== this.revision || this.state.status !== "ready" || this.tree !== this.currentTree()
       || this.entry.node.id.kind !== "object") return;
     if (input.type === "toggleLock") {
+      this.closeTypePicker();
       if (this.editor.busy) { this.lockAfterSave = true; this.renameController?.abort(); return; }
       if (this.editor.unlocked) {
         this.editor.unlocked = false;
@@ -323,7 +438,7 @@ class PropertyTab implements vscode.Disposable {
         const result = await this.tree.request(this.entry.project, "metadata/propertyEditing", { objectId: this.entry.node.id.objectId });
         if (revision !== this.revision || this.disposed) return;
         this.editor.schema = editingSchema(result);
-        if (!this.editor.schema.writable || (!this.editor.schema.fields.length && !this.editor.schema.renameAvailable && !this.editor.schema.predefinedMoveAvailable) || !vscode.workspace.isTrusted) { this.editorNotice("propertyLocked"); return; }
+        if (!this.editor.schema.writable || (!this.editor.schema.fields.length && !this.editor.schema.renameAvailable && !this.editor.schema.predefinedMoveAvailable && !this.editor.schema.choiceLinkList) || !vscode.workspace.isTrusted) { this.editorNotice("propertyLocked"); return; }
         this.editor.unlocked = true;
         this.editor.blocked = false;
         this.editorNotice("propertyEditingHint");
@@ -331,6 +446,10 @@ class PropertyTab implements vscode.Disposable {
       return;
     }
     if (!this.editor.unlocked || !this.editor.schema) return;
+    if (input.type === "addChoiceLink" || input.type === "removeChoiceLink") {
+      await this.editChoiceLinks(input.type);
+      return;
+    }
     if (input.type === "rename") { await this.rename(); return; }
     if (input.type === "predefinedMove") { await this.movePredefined(); return; }
     if (input.type === "undo" || input.type === "redo") {
@@ -356,46 +475,10 @@ class PropertyTab implements vscode.Disposable {
       if (change) await this.writeEdit(id, change);
       return;
     }
-    if (input.type === "pickType") {
-      if (this.editor.busy || this.editor.blocked || !["dataType", "types"].includes(field.schema.kind)) return;
-      try {
-        const revision = this.revision;
-        const result = await this.tree.request(this.entry.project, "metadata/propertyTypeChoices", { objectId: this.entry.node.id.objectId, path: field.path });
-        const options = Array.isArray(result.choices) ? result.choices.filter(isRecord).filter(item => isPropertyKey(item.key) && isRecord(item.caption)) : [];
-        const draft = this.editor.drafts[id];
-        const keys = draft?.kind === "types" ? draft.keys : field.schema.keys ?? [];
-        const items = options.map(item => ({
-          label: String((item.caption as Record<string, unknown>)[this.language()] ?? ""),
-          description: item.metadataKind ? String((item.key as Record<string, unknown>).name).split(".").slice(1).join(".") : "", item,
-          picked: keys.some(key => isPropertyKey(item.key) && key.name === item.key.name && key.namespace === item.key.namespace),
-        }));
-        const settings = { title: message(vscode.env.language, "propertyChangeType"), matchOnDescription: true };
-        const single = ["cubeDimension", "cubeMeasure"].includes(field.schema.domain ?? "");
-        const selected = field.schema.kind === "types" && !single
-          ? await vscode.window.showQuickPick(items, { ...settings, canPickMany: true })
-          : await vscode.window.showQuickPick(items, settings);
-        if (!selected || revision !== this.revision || this.disposed) return;
-        const change = field.schema.kind === "types"
-          ? { kind: "types", keys: (Array.isArray(selected) ? selected : [selected]).map(item => item.item.key) } as PropertyChange
-          : { kind: "dataType", key: (Array.isArray(selected) ? selected[0] : selected)?.item.key } as PropertyChange;
-        if (field.schema.domain === "predefinedCharacteristic" && change.kind === "types") {
-          if (!change.keys.length) { this.editorNotice("characteristicTypeRequired"); return; }
-          const same = (left: PropertyKey, right: PropertyKey): boolean => left.name === right.name && left.namespace === right.namespace;
-          const previous = field.schema.keys ?? [];
-          const removed = previous.filter(key => !change.keys.some(next => same(next, key)));
-          if (removed.length) {
-            const language = this.language();
-            const title = (key: PropertyKey): string => items.find(({item}) => isPropertyKey(item.key) && same(item.key, key))?.label ?? key.name;
-            const apply = message(language, "propertyApply");
-            const approved = await vscode.window.showWarningMessage(message(language, "characteristicTypeReviewTitle", this.heading().title),
-              { modal: true, detail: message(language, "characteristicTypeReviewDetail", removed.map(title).join(", "), change.keys.map(title).join(", ")) }, apply);
-            if (approved !== apply || revision !== this.revision || this.disposed) return;
-          }
-        }
-        this.editor.drafts[id] = change;
-        this.editor.draftTitles[id] = Array.isArray(selected) ? selected.map(item => item.label).join(", ") : selected.label;
-        await this.writeEdit(id, change);
-      } catch { this.editorNotice("requestFailed"); }
+    if (input.type === "pickType" || input.type === "applyTypes") {
+      if (!["dataType", "types"].includes(field.schema.kind) || !Number.isSafeInteger(input.request)) return;
+      if (input.type === "pickType") await this.openTypePicker(field, input.field as number, input.request as number);
+      else await this.applyTypes(field, input);
       return;
     }
     if (input.type === "pickReference") {
@@ -606,6 +689,58 @@ class PropertyTab implements vscode.Disposable {
     }
   }
 
+  private async editChoiceLinks(kind: "addChoiceLink" | "removeChoiceLink"): Promise<void> {
+    const schema = this.editor.schema;
+    const path = schema?.choiceLinkList;
+    const node = this.entry.node.id;
+    const revision = this.revision;
+    const version = this.projectVersion();
+    const current = () => !this.disposed && this.editor.unlocked && !this.editor.busy && !this.editor.blocked
+      && !this.refreshing && !this.checkingExternal && this.tree === this.currentTree() && vscode.workspace.isTrusted
+      && revision === this.revision && version === this.projectVersion()
+      && this.editor.schema?.snapshot === schema?.snapshot;
+    if (this.choiceLinkPicking || !schema?.writable || !path || node.kind !== "object" || !current()) return;
+    if (Object.keys(this.editor.drafts).length) { this.editorNotice("propertyDraftsFirst"); return; }
+    this.choiceLinkPicking = true;
+    const text = (key: Parameters<typeof message>[1], ...values: string[]) => message(vscode.env.language, key, ...values);
+    try {
+      let change: PropertyChange;
+      if (kind === "addChoiceLink") {
+        const result = await this.tree.request(this.entry.project, "metadata/propertyReferenceChoices", { objectId: node.objectId, path });
+        if (!current()) return;
+        const choices = (Array.isArray(result.choices) ? result.choices : []).filter(isRecord).flatMap(item => {
+          if (typeof item.value !== "string" || !isRecord(item.caption)) return [];
+          return [{ label: String(item.caption[this.language()] ?? item.value), description: item.value, value: item.value }];
+        });
+        if (!choices.length) { this.editorNotice("propertyChoiceLinkNoSources"); return; }
+        const selected = await vscode.window.showQuickPick(choices, { title: text("propertyChoiceLinkSource"), matchOnDescription: true });
+        if (!selected || !current()) return;
+        const name = await vscode.window.showInputBox({ title: text("propertyChoiceLinkName", selected.label), prompt: text("propertyParameterName") });
+        if (!name || !current()) return;
+        change = { kind, name, source: selected.value };
+      } else {
+        const names = choiceLinkNames(schema);
+        if (!names.length) return;
+        const name = names.length === 1 ? names[0]
+          : await vscode.window.showQuickPick(names, { title: text("propertyRemoveChoiceLink") });
+        if (!name || !current()) return;
+        const apply = text("propertyConfirmRemoveChoiceLink");
+        const accepted = await vscode.window.showQuickPick([{ label: apply, detail: text("propertyChoiceLinkRemoveDetail") }],
+          { title: text("propertyChoiceLinkRemoveTitle", name) });
+        if (!accepted || !current()) return;
+        change = { kind, name };
+      }
+      if (Object.keys(this.editor.drafts).length) { this.editorNotice("propertyDraftsFirst"); return; }
+      await this.tree.request(this.entry.project, "metadata/previewProperty", { objectId: node.objectId, snapshot: schema.snapshot, path, change });
+      if (current() && !Object.keys(this.editor.drafts).length) await this.writeEdit(undefined, change);
+    } catch (error) {
+      if (!current()) return;
+      const domain = error instanceof ExplorerError ? error.domain : undefined;
+      if (domain === "property_conflict" || domain === "stale_generation") this.blockEditing("propertyConflict");
+      else this.editorNotice(domain === "property_invalid" ? "propertyInvalid" : "requestFailed");
+    } finally { this.choiceLinkPicking = false; }
+  }
+
   /** Never overwrite a dirty text editor; writes execute once and require an exact backend snapshot. */
   private async writeEdit(id?: string, change?: PropertyChange, direction?: "undo" | "redo"): Promise<void> {
     const schema = this.editor.schema;
@@ -615,7 +750,9 @@ class PropertyTab implements vscode.Disposable {
       this.editorNotice("renameDirtyProject"); return;
     }
     const field = schema.fields.find(field => fieldId(field.path) === id);
-    if (!direction && (!field || !change)) return;
+    const listChange = change?.kind === "addChoiceLink" || change?.kind === "removeChoiceLink";
+    const editPath = listChange ? schema.choiceLinkList : field?.path;
+    if (!direction && (!editPath || !change)) return;
     if (this.checkingExternal) {
       if (id && change && !direction) { this.pendingEdits.set(id, change); this.editorNotice("propertySaving"); }
       return;
@@ -634,7 +771,7 @@ class PropertyTab implements vscode.Disposable {
       const result = await this.tree.request(this.entry.project, direction ? "metadata/undoProperty" : "metadata/updateProperty", {
         objectId: this.entry.node.id.objectId, snapshot: schema.snapshot,
         ...((linked || scoped) ? { contextSnapshot: schema.contextSnapshot } : {}),
-        ...(direction ? { direction } : { path: field?.path, change }),
+        ...(direction ? { direction } : { path: editPath, change }),
       });
       if (this.disposed || this.tree !== this.currentTree()) return;
       this.editor.schema = editingSchema(result.editing);
@@ -741,9 +878,12 @@ class PropertyTab implements vscode.Disposable {
       labels: {
         unlock: text("propertyUnlock"), lock: text("propertyLock"), editing: text("propertyEditing"),
         undo: text("propertyUndo"), redo: text("propertyRedo"), apply: text("propertyApply"), applyComment: text("renameApplyShort"), cancel: text("propertyCancel"),
+        typeLoading: text("propertyLoading"), typeError: text("requestFailed"),
+        typeSearch: text("propertySearchType"), noTypes: text("propertyNoTypes"), typeMore: text("constructorMore"),
         changeType: text("propertyChangeType"), unchanged: text("propertyOtherValues"),
         chooseReference: text("propertyChooseReference"), unset: text("propertyUnset"),
         chooseValue: text("propertyChooseValue"), rename: text("rename"), predefinedMove: text("predefinedMoveApply"),
+        addChoiceLink: text("propertyAddChoiceLink"), removeChoiceLink: text("propertyRemoveChoiceLink"),
         choiceParameterName: text("propertyChoiceParameterName"), parameterName: text("propertyParameterName"),
         integerRange: text("propertyIntegerRange", "{0}", "{1}"),
         styleFontHeight: text("propertyStyleFontHeight"), styleFontHeightRange: text("propertyStyleFontHeightRange"),
@@ -767,6 +907,7 @@ class PropertyTab implements vscode.Disposable {
         pictureUnsupported: text("pictureUnsupported"), pictureInvalid: text("pictureInvalid"),
         pictureTooLarge: text("pictureTooLarge"), pictureUnavailable: text("pictureUnavailable"),
       },
+      choiceLinkRemovable: Boolean(this.editor.schema && choiceLinkNames(this.editor.schema).length),
       properties: visiblePropertyRows(this.choices, this.editor),
     };
   }
@@ -807,6 +948,7 @@ class PropertyTab implements vscode.Disposable {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.closeTypePicker();
     this.renameController?.abort();
     this.controller?.abort();
     this.panel.dispose();

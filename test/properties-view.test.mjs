@@ -446,10 +446,11 @@ test("an incompatible type reports its dependent property without blocking the t
   const f = fixture(t), schema = editable("old");
   schema.fields[0].schema = { kind: "dataType", key: { namespace: "xs", name: "string" } };
   const tab = await openEditable(f, schema);
-  f.vscode.window.showQuickPick = async options => options[0];
-  const picking = tab.receive({ type: "pickType", revision: tab.state.revision, field: 0 });
+  const message = { revision: tab.state.revision, request: 1, field: 0 };
+  const loading = tab.receive({ ...message, type: "pickType" });
   f.requests[2].resolve({ choices: [{ key: { namespace: "xs", name: "boolean" }, caption: { "ru-RU": "Булево" } }] });
-  await settle();
+  await loading;
+  const picking = tab.receive({ ...message, type: "applyTypes", selection: [0] });
   const { ExplorerError } = await import("../out/protocol.js");
   f.requests[3].reject(new ExplorerError("requestFailed", "property_dependency", { property: { namespace: null, name: "Comment" } }));
   await picking;
@@ -541,28 +542,56 @@ test("linked dependency errors show the blocking document without losing the dra
   assert.equal(f.requests.length, 3);
 });
 
-for (const kind of ['types', 'references']) test(`${kind} collection uses checked native multi-select and preserves selections`, async t => {
+test("references stay in the native checked multi-select", async t => {
   const f = fixture(t), schema = editable('');
-  const first = {namespace:'http://www.w3.org/2001/XMLSchema',name:'string'};
-  const second = {namespace:'http://www.w3.org/2001/XMLSchema',name:'boolean'};
-  schema.fields[0].schema = kind === 'types' ? {kind,domain:'value',keys:[first]}
-    : {kind,domain:'CatalogOwners',values:['Catalog.Customer']};
+  schema.fields[0].schema = {kind:'references',domain:'CatalogOwners',values:['Catalog.Customer']};
   const tab = await openEditable(f,schema);
   f.vscode.window.showQuickPick = async (items,options) => {
     assert.equal(options.canPickMany,true); assert.equal(items[0].picked,true); assert.equal(items[1].picked,false);
     return items;
   };
-  const picking = tab.receive({type:kind==='types'?'pickType':'pickReference',revision:tab.state.revision,field:0});
-  f.requests[2].resolve({choices:kind==='types' ? [{key:first,caption:{'ru-RU':'Строка'}},{key:second,caption:{'ru-RU':'Булево'}}]
-    : [{value:'Catalog.Customer',caption:{'ru-RU':'Клиент'}},{value:'Catalog.Contract',caption:{'ru-RU':'Договор'}}]});
+  const picking = tab.receive({type:'pickReference',revision:tab.state.revision,field:0});
+  f.requests[2].resolve({choices:[{value:'Catalog.Customer',caption:{'ru-RU':'Клиент'}},{value:'Catalog.Contract',caption:{'ru-RU':'Договор'}}]});
   await settle();
   assert.equal(f.requests[3].method,'metadata/updateProperty');
-  assert.deepEqual(JSON.parse(JSON.stringify(f.requests[3].params.change)), kind==='types' ? {kind,keys:[first,second]}
-    : {kind,values:['Catalog.Customer','Catalog.Contract']});
+  assert.deepEqual(JSON.parse(JSON.stringify(f.requests[3].params.change)), {kind:'references',values:['Catalog.Customer','Catalog.Contract']});
   f.requests[3].resolve({...response(),editing:{...schema,snapshot:'b'.repeat(64)}}); await picking;
   assert.equal(Object.keys(tab.state.editing.drafts).length,0);
 });
 
+for (const multiple of [false, true]) test(`inline type picker enforces field cardinality (multiple=${multiple}) and ignores cancelled choices`, async t => {
+  const f = fixture(t), schema = editable('');
+  const old = {namespace:'http://www.w3.org/2001/XMLSchema',name:'boolean'};
+  const key = {namespace:'http://v8.1c.ru/8.1/data/core',name:'UUID'};
+  schema.fields[0].schema = {kind:'types',domain:'dimensionField',keys:[old],...(!multiple && {singleType:true})};
+  const tab = await openEditable(f,schema);
+  await tab.receive({type:"ready"});
+  const choices = {choices:[{key:old,caption:{'ru-RU':'Булево'}},{key,caption:{'ru-RU':'Уникальный идентификатор'}}]};
+  const message = {revision:tab.state.revision,field:0,request:1};
+  const cancelled = tab.receive({...message,type:'pickType'});
+  await tab.receive({...message,type:'closeTypePicker'});
+  assert.equal(f.requests[2].signal.aborted,true);
+  f.requests[2].resolve(choices); await cancelled;
+  await tab.receive({...message,type:'applyTypes',selection:[1]});
+  assert.equal(f.requests.length,3);
+  const reopened = {...message,request:2};
+  const pending = tab.receive({...reopened,type:'pickType'});
+  f.requests[3].resolve(choices); await pending;
+  const reply = f.states.at(-1);
+  assert.equal(reply.type,'typeChoices');
+  assert.equal(reply.multiple,multiple);
+  assert.deepEqual(JSON.parse(JSON.stringify(reply.options)), [
+    {index:0,label:'Булево',detail:'',name:'boolean',picked:true}, {index:1,label:'Уникальный идентификатор',detail:'',name:'UUID',picked:false}
+  ]);
+  await tab.receive({...reopened,type:'applyTypes', selection:[3]});
+  await tab.receive({...reopened,type:'applyTypes', selection:[1,1]});
+  if (!multiple) await tab.receive({...reopened,type:'applyTypes', selection:[0,1]});
+  assert.equal(f.requests.length,4);
+  const selected = tab.receive({...reopened,type:'applyTypes',selection:multiple ? [1,0] : [1]});
+  assert.equal(f.requests[4].method,'metadata/updateProperty');
+  assert.deepEqual(JSON.parse(JSON.stringify(f.requests[4].params.change)), {kind:'types',keys:multiple ? [old,key] : [key]});
+  f.requests[4].resolve({...response(),editing:{...schema,snapshot:'b'.repeat(64)}}); await selected;
+});
 
 test("standard attribute tabs retain project identity and cannot unlock or open XML", async t => {
   const f = fixture(t);
@@ -634,10 +663,6 @@ test('characteristic type review blocks empty selections, names dropped types an
   const tab = await openEditable(f,schema);
   const choices = [{key:string,caption:{'ru-RU':'Строка'}},{key:number,caption:{'ru-RU':'Число'}}];
   let selected = [], confirmed = false, reviews=0;
-  f.vscode.window.showQuickPick = async (items, options) => {
-    assert.equal(options.canPickMany,true);
-    return selected.map(index => items[index]);
-  };
   f.vscode.window.showWarningMessage = async (title, options, apply) => {
     reviews++;
     assert.match(title,/набор типов/i);
@@ -647,8 +672,10 @@ test('characteristic type review blocks empty selections, names dropped types an
   };
   const pick = async () => {
     const index = f.requests.length;
-    const pending = tab.receive({type:'pickType',revision:tab.state.revision,field:0});
-    f.requests[index].resolve({choices});
+    const message = { revision:tab.state.revision, field:0, request:index };
+    const loading = tab.receive({...message,type:'pickType'});
+    f.requests[index].resolve({choices}); await loading;
+    const pending = tab.receive({...message,type:'applyTypes',selection:selected});
     await settle();
     return {pending,index};
   };

@@ -20,6 +20,11 @@ exports.run = async () => {
   const schema = node => explorer.tree.request(node.project, "metadata/objectSchema", { parent:node.node.id.objectId });
   assert.deepEqual((await schema(entry)).operations, ["create"]);
   assert.deepEqual((await schema(entry)).moduleOptions.map(option => option.role), ["module"]);
+  const modules = async owner => {
+    const group = (await explorer.getChildren(owner)).find(item => item.node?.id.collection?.kind === "modules");
+    assert.ok(group, "Modules collection");
+    return group;
+  };
   const service = explorer.metadataObjects;
   const { api } = service;
   const errors = [];
@@ -36,7 +41,7 @@ exports.run = async () => {
     },
   };
   try {
-    await vscode.commands.executeCommand("eska.explorer.createObject", entry);
+    await vscode.commands.executeCommand("eska.explorer.createObject", await modules(entry));
     assert.deepEqual(errors, []);
     const code = "CommonForms/F_PictureOwn/Ext/Form/Module.bsl";
     assert.deepEqual(await snapshot(source), { ...original, [code]: Buffer.alloc(0) });

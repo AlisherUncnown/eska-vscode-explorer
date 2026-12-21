@@ -130,12 +130,17 @@ exports.run = async function () {
     await vscode.commands.executeCommand('workbench.action.files.revert');
     assert.equal(document.isDirty, false);
 
-    await vscode.commands.executeCommand('eska.explorer.createObject', original);
+    const modules = async () => {
+      const group = (await explorer.getChildren(original)).find(item => item.node?.id.collection?.kind === "modules");
+      assert.ok(group, "Modules collection");
+      return group;
+    };
+    await vscode.commands.executeCommand('eska.explorer.createObject', await modules());
     const modulePath = path.join(fixture.source, 'CommonForms', 'РусскаяФорма', 'Ext', 'Form', 'Module.bsl');
     assert.equal((await fs.readFile(modulePath)).length, 0);
     await until(() => vscode.window.activeTextEditor?.document.uri.fsPath === modulePath, 'created form module opens in editor');
     const formBefore = await fs.readFile(descriptor('РусскаяФорма'));
-    await vscode.commands.executeCommand('eska.explorer.createObject', original);
+    await vscode.commands.executeCommand('eska.explorer.createObject', await modules());
     assert.deepEqual(await fs.readFile(descriptor('РусскаяФорма')), formBefore);
     assert.equal(inputs.length, 0, 'module creation never asks for an arbitrary name');
   } finally { service.api = originalApi; service.review.show = originalReview; }

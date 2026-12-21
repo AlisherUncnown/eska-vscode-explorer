@@ -203,7 +203,11 @@ export class FormPreviewService implements vscode.Disposable {
       if (!this.canEdit(view) || !view.snapshot) return undefined;
       const origin = view.inputs.get(sourceKey(view.path));
       if (!origin || origin !== view.snapshot.model.root.identity.source) return undefined;
-      return { tree: view.tree, entry: view.entry, path: view.path, snapshot: view.snapshot, origin };
+      const state = this.connection.state;
+      return { tree: view.tree, entry: view.entry, path: view.path, snapshot: view.snapshot, origin,
+        choiceLinks: state.kind === "ready" && state.formChoiceLinkSource === true,
+        choiceLinkAdds: state.kind === "ready" && state.formChoiceLinkAdd === true,
+        useAlways: state.kind === "ready" && state.formUseAlways === true };
     }, this.sourceUri, this.settleReadonlyRule, (render, selected) => {
       if (selected?.kind === "element" && view.snapshot) {
         view.identities = [];
@@ -342,7 +346,13 @@ export class FormPreviewService implements vscode.Disposable {
         void target.panel.webview.postMessage({ type: "previewNavigation", previewNavigation: navigation });
       return;
     }
-    if (value.type === "refresh") { if (!this.tree()) await this.ensureTree(); view.suspended = false; this.schedule(view, 0); return; }
+    if (value.type === "refresh") {
+      if (!this.tree()) await this.ensureTree();
+      view.suspended = false;
+      view.editor?.invalidateCatalogs();
+      this.schedule(view, 0);
+      return;
+    }
     if (value.type === "searchProperties" && frame.role === "main" && typeof value.query === "string" && value.query.length <= 512) {
       const { client, snapshot } = view;
       if (client?.limits.propertySearch && snapshot && value.revision === snapshot.revision && value.formSessionId === snapshot.formSessionId) {

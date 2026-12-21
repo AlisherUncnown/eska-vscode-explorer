@@ -41,7 +41,7 @@ try {
       ? { "eska.explorer.scm.mode": "both" } : {}),
   }));
   const fixture = await createTreeProject(join(root, "project"), ["language-reference-host.cjs", "language-library-host.cjs", "language-add-host.cjs"].includes(basename(suite)) ? "processing" : process.env.ESKA_HOST_PROJECT_TYPE ?? "configuration");
-  if (["scm-history-host.cjs", "document-form-wizard-host.cjs", "workspace-xml-navigation-host.cjs"].includes(basename(suite)))
+  if (["scm-history-host.cjs", "document-form-wizard-host.cjs", "workspace-xml-navigation-host.cjs", "choice-link-rows-host.cjs"].includes(basename(suite)))
     await (await import(pathToFileURL(suite).href)).prepare(fixture);
   // Auto-activation can open metadata before the suite starts; publish this fixture first.
   const commonTemplateFixture = {
@@ -124,6 +124,22 @@ try {
     await rm(fixture.source, { recursive: true });
     await cp(join(template, "src"), fixture.source, { recursive: true });
     await writeFile(join(fixture.root, "eska.toml"), "[project]\ntype='configuration'\nsource='src'\n[tools.bsl-analyzer.platform_help]\nsource='bundled'\n# UI acceptance preserves this comment\n[tools.bsl-analyzer.diagnostics.metadataOverrides.QueryOrderByDocumentDate]\ntags=[\"sql\"]\n");
+  }
+  if (basename(suite) === "metadata-defined-string-host.cjs") {
+    const source = process.env.ESKA_DEFINED_TYPE_FIXTURE;
+    if (!source || !isAbsolute(source)) throw new Error("Set ESKA_DEFINED_TYPE_FIXTURE to a native demo export.");
+    await rm(fixture.source, { recursive: true });
+    await cp(source, fixture.source, { recursive: true });
+  }
+  if (["form-use-always-host.cjs", "tabular-fill-properties-host.cjs", "form-choice-link-host.cjs", "form-choice-branch-host.cjs"].includes(basename(suite))) {
+    const key = basename(suite) === "form-use-always-host.cjs" ? "ESKA_USE_ALWAYS_NATIVE_FIXTURE" : ["form-choice-link-host.cjs", "form-choice-branch-host.cjs"].includes(basename(suite)) ? "ESKA_FORM_CHOICE_LINK_FIXTURE" : "ESKA_TABULAR_FILL_NATIVE_FIXTURE";
+    const source = process.env[key];
+    if (!source || !isAbsolute(source)) throw new Error(`Set ${key} to the native demo export.`);
+    await rm(fixture.source, { recursive: true });
+    await cp(source, fixture.source, { recursive: true });
+    if (basename(suite) === "form-use-always-host.cjs" && process.env.ESKA_USE_ALWAYS_WIN854 === "1") {
+      await writeFile(join(fixture.root, "eska.toml"), "[project]\ntype='configuration'\nsource='src'\n[build]\nplatform_version='8.5.4.2072'\n");
+    }
   }
   if (basename(suite) === "project-commands-host.cjs" && process.env.ESKA_HOST_PROJECT_COMMANDS_EMPTY === "1") {
     await rm(join(fixture.root, "eska.toml"));

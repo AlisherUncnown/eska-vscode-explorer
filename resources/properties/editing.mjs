@@ -32,7 +32,7 @@ function fieldLabel(property, field, language, ui) {
 }
 
 /** Render only typed controls; XML strings, paths and namespace prefixes never enter markup. */
-export function editorView(document, property, fields, snapshot, post) {
+export function editorView(document, property, fields, snapshot, post, typePicker) {
   const group = document.createElement("div");
   group.className = "property-editors";
   for (const { field, index } of fields) {
@@ -62,9 +62,24 @@ export function editorView(document, property, fields, snapshot, post) {
     const send = (type, change) => post({ type, revision: snapshot.revision, field: index, ...(change ? { change } : {}) });
     if (["dataType", "reference", "value", "types", "references"].includes(schema.kind)) {
       control.type = "button";
-      control.textContent = `${snapshot.editing.draftTitles?.[id] ?? field.caption?.[snapshot.language] ?? (["types", "references"].includes(schema.kind) ? (field.options ?? []).map(item => item.caption?.[snapshot.language] ?? item.value ?? item.key?.name ?? "").join(", ") || snapshot.labels.unset : field.value || snapshot.labels.unset)} ▾`;
+      const displayed = snapshot.editing.draftTitles?.[id] ?? field.caption?.[snapshot.language] ?? (["types", "references"].includes(schema.kind) ? (field.options ?? []).map(item => item.caption?.[snapshot.language] ?? item.value ?? item.key?.name ?? "").join(", ") || snapshot.labels.unset : field.value || snapshot.labels.unset);
+      control.textContent = `${displayed} ▾`;
       control.title = schema.kind === "value" ? snapshot.labels.chooseValue : ["reference", "references"].includes(schema.kind) ? snapshot.labels.chooseReference : snapshot.labels.changeType;
-      control.addEventListener("click", () => send(schema.kind === "value" ? "pickValue" : ["reference", "references"].includes(schema.kind) ? "pickReference" : "pickType"));
+      if (schema.kind === "dataType" || schema.kind === "types") {
+        control.classList.add("property-type-trigger");
+        control.setAttribute("aria-label", `${control.getAttribute("aria-label")}: ${displayed}`);
+        const text = document.createElement("span");
+        text.textContent = displayed;
+        const arrow = document.createElement("span");
+        arrow.textContent = "▾";
+        arrow.setAttribute("aria-hidden", "true");
+        control.replaceChildren(text, arrow);
+        control.setAttribute("aria-haspopup", "dialog");
+        control.setAttribute("aria-expanded", "false");
+        control.addEventListener("click", () => typePicker.open(control, index, snapshot.revision, snapshot.labels));
+      } else {
+        control.addEventListener("click", () => send(schema.kind === "value" ? "pickValue" : "pickReference"));
+      }
       if (draft) {
         const actions = document.createElement("div");
         actions.className = "draft-actions";

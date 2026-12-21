@@ -159,688 +159,128 @@
       }
     ],
     "commands": [
-      {
-        "command": "eska.explorer.projectOnboarding",
-        "title": "%projectOnboarding%",
-        "category": "ESKA",
-        "icon": "$(new-folder)"
-      },
-      {
-        "command": "eska.explorer.checkDebuggerUpdates",
-        "title": "%checkDebuggerUpdates%",
-        "category": "ESKA"
-      },
-      {
-        "command": "eska.explorer.recoverDebuggerInstallation",
-        "title": "%recoverDebuggerInstallation%",
-        "category": "ESKA"
-      },
-      {
-        "command": "eska.explorer.connect",
-        "title": "%connect%",
-        "category": "ESKA Explorer",
-        "icon": "$(plug)"
-      },
-      {
-        "command": "eska.explorer.restart",
-        "title": "%restart%",
-        "category": "ESKA Explorer",
-        "icon": "$(plug)"
-      },
-      {
-        "command": "eska.explorer.disconnect",
-        "title": "%disconnect%",
-        "category": "ESKA Explorer",
-        "icon": "$(debug-disconnect)"
-      },
-      {
-        "command": "eska.explorer.showLog",
-        "title": "%showLog%",
-        "category": "ESKA Explorer",
-        "icon": "$(output)"
-      },
-      {
-        "command": "eska.explorer.refresh",
-        "title": "%refresh%",
-        "category": "ESKA Explorer",
-        "icon": "$(refresh)"
-      },
-      {
-        "command": "eska.explorer.refreshNode",
-        "title": "%refresh%",
-        "category": "ESKA Explorer",
-        "icon": "$(refresh)"
-      },
-      {
-        "command": "eska.explorer.openSource",
-        "title": "%openSource%",
-        "category": "ESKA Explorer"
-      },
-      {
-        "command": "eska.explorer.openXml",
-        "title": "%openXml%",
-        "category": "ESKA Explorer"
-      },
-      {
-        "command": "eska.explorer.properties",
-        "title": "%properties%",
-        "category": "ESKA Explorer"
-      },
-      {
-        "command": "eska.explorer.search",
-        "title": "%search%",
-        "category": "ESKA Explorer",
-        "icon": "$(search)"
-      },
-      {
-        "command": "eska.explorer.hideEmptyGroups",
-        "title": "%hideEmptyGroups%",
-        "category": "ESKA Explorer",
-        "icon": "$(filter)"
-      },
-      {
-        "command": "eska.explorer.showEmptyGroups",
-        "title": "%showEmptyGroups%",
-        "category": "ESKA Explorer",
-        "icon": "$(filter-filled)"
-      },
-      {
-        "command": "eska.explorer.resetRootFilter",
-        "title": "%resetRootFilter%",
-        "category": "ESKA Explorer"
-      },
-      {
-        "command": "eska.explorer.revealActiveFile",
-        "title": "%revealActiveFile%",
-        "category": "ESKA Explorer"
-      },
-      {
-        "command": "eska.explorer.checkUpdates",
-        "title": "%checkUpdates%",
-        "category": "ESKA Explorer"
-      },
-      {
-        "command": "eska.explorer.components",
-        "title": "%components%",
-        "category": "ESKA Explorer"
-      },
-      {
-        "command": "eska.explorer.updateTools",
-        "title": "%updateTools%",
-        "category": "ESKA Explorer"
-      },
-      {
-        "command": "eska.explorer.sortObjects",
-        "title": "%sortObjects%",
-        "category": "ESKA Explorer",
-        "icon": "$(sort-precedence)"
-      },
-      {
-        "command": "eska.explorer.resetSortOrder",
-        "title": "%resetSortOrder%",
-        "category": "ESKA Explorer",
-        "icon": {
-          "light": "resources/icons/actions/sort-active-light.svg",
-          "dark": "resources/icons/actions/sort-active-dark.svg"
-        }
-      },
-      {
-        "command": "eska.explorer.checkAnalyzerUpdates",
-        "title": "%checkAnalyzerUpdates%",
-        "category": "ESKA Explorer"
-      },
-      {
-        "command": "eska.explorer.prepareTools",
-        "title": "%prepareTools%",
-        "category": "ESKA Explorer"
-      },
-      {
-        "command": "eska.explorer.recoverProjectInstallation",
-        "title": "%recoverProjectInstallation%",
-        "category": "ESKA Explorer"
-      },
-      {
-        "command": "eska.explorer.recoverAnalyzerInstallation",
-        "title": "%recoverAnalyzerInstallation%",
-        "category": "ESKA Explorer"
-      },
-      {
-        "command": "eska.explorer.restartLanguage",
-        "title": "%restartLanguage%",
-        "category": "ESKA Explorer"
-      },
-      {
-        "command": "eska.explorer.configureProject",
-        "title": "%configureProject%",
-        "category": "ESKA Explorer"
-      },
-      {
-        "command": "eska.explorer.checkProject",
-        "title": "%checkProject%",
-        "category": "ESKA Explorer",
-        "icon": "$(check)"
-      },
-      {
-        "command": "eska.explorer.buildArtifact",
-        "title": "%buildArtifact%",
-        "category": "ESKA Explorer",
-        "icon": "$(package)"
-      },
-      {
-        "command": "eska.explorer.runTest",
-        "title": "%runTest%",
-        "category": "ESKA Explorer"
-      },
-      {
-        "command": "eska.explorer.applyTest",
-        "title": "%applyTest%",
-        "category": "ESKA Explorer"
-      },
-      {
-        "command": "eska.explorer.installExtensionTest",
-        "title": "%installExtensionTest%",
-        "category": "ESKA Explorer",
-        "enablement": "isWorkspaceTrusted"
-      },
-      {
-        "command": "eska.explorer.removeExtensionTest",
-        "title": "%removeExtensionTest%",
-        "category": "ESKA Explorer",
-        "enablement": "isWorkspaceTrusted"
-      },
-      {
-        "command": "eska.explorer.applyAndRunTest",
-        "title": "%applyAndRunTest%",
-        "category": "ESKA Explorer"
-      },
-      {
-        "command": "eska.explorer.applyAndDebugTest",
-        "title": "%applyAndDebugTest%",
-        "category": "ESKA Explorer"
-      },
-      {
-        "command": "eska.explorer.applyApplicationTest",
-        "title": "%applyApplicationTest%",
-        "category": "ESKA Explorer"
-      },
-      {
-        "command": "eska.explorer.applyApplicationAndRunTest",
-        "title": "%applyApplicationAndRunTest%",
-        "category": "ESKA Explorer"
-      },
-      {
-        "command": "eska.explorer.applyApplicationAndDebugTest",
-        "title": "%applyApplicationAndDebugTest%",
-        "category": "ESKA Explorer"
-      },
-      {
-        "command": "eska.explorer.debugLaunch",
-        "title": "%debugLaunch%",
-        "category": "ESKA Explorer"
-      },
-      {
-        "command": "eska.explorer.debugAttach",
-        "title": "%debugAttach%",
-        "category": "ESKA Explorer"
-      },
-      {
-        "command": "eska.explorer.attachDebugTarget",
-        "title": "%attachDebugTarget%",
-        "category": "ESKA Explorer",
-        "enablement": "debugType == eska-debug"
-      },
-      {
-        "command": "eska.explorer.selectAutoAttachTypes",
-        "title": "%selectAutoAttachTypes%",
-        "category": "ESKA Explorer",
-        "enablement": "debugType == eska-debug"
-      },
-      {
-        "command": "eska.explorer.selectAnalysisContext",
-        "title": "%selectAnalysisContext%",
-        "category": "ESKA Explorer"
-      },
-      {
-        "command": "eska.explorer.openQuery",
-        "title": "%queryOpen%",
-        "category": "ESKA Explorer"
-      },
-      {
-        "command": "eska.explorer.editBslQuery",
-        "title": "%queryEditBsl%",
-        "category": "ESKA Explorer"
-      },
-      {
-        "command": "eska.explorer.queryConstructor",
-        "title": "%command.queryConstructor%",
-        "category": "ESKA",
-        "icon": "$(table)"
-      },
-      {
-        "command": "eska.explorer.placeQueryComments",
-        "title": "%command.placeQueryComments%",
-        "category": "ESKA",
-        "icon": "$(comment-discussion)"
-      },
-      {
-        "command": "eska.explorer.checkFormatterUpdates",
-        "title": "%checkFormatterUpdates%",
-        "category": "ESKA Explorer"
-      },
-      {
-        "command": "eska.explorer.recoverFormatterInstallation",
-        "title": "%recoverFormatterInstallation%",
-        "category": "ESKA Explorer"
-      },
-      {
-        "command": "eska.explorer.disableProject",
-        "title": "%disableProject%",
-        "category": "ESKA",
-        "icon": "$(circle-slash)"
-      },
-      {
-        "command": "eska.explorer.enableProject",
-        "title": "%enableProject%",
-        "category": "ESKA",
-        "icon": "$(play)"
-      },
-      {
-        "command": "eska.explorer.hideDisabledProjects",
-        "title": "%hideDisabledProjects%",
-        "category": "ESKA",
-        "icon": "$(eye-closed)"
-      },
-      {
-        "command": "eska.explorer.showDisabledProjects",
-        "title": "%showDisabledProjects%",
-        "category": "ESKA",
-        "icon": "$(eye)"
-      },
-      {
-        "command": "eska.explorer.previewForm",
-        "title": "%previewForm%",
-        "category": "ESKA",
-        "icon": "$(preview)"
-      },
-      {
-        "command": "eska.explorer.openFormXml",
-        "title": "%openFormXml%",
-        "category": "ESKA"
-      },
-      {
-        "command": "eska.explorer.createMetadata",
-        "title": "%createMetadata%",
-        "category": "ESKA",
-        "icon": "$(add)",
-        "enablement": "isWorkspaceTrusted && eska.explorer.metadataCreation"
-      },
-      {
-        "command": "eska.explorer.createObject",
-        "title": "%createObject%",
-        "category": "ESKA",
-        "icon": "$(add)",
-        "enablement": "isWorkspaceTrusted && eska.explorer.metadataObjects"
-      },
-      {
-        "command": "eska.explorer.createTextTemplate",
-        "title": "%createTextTemplate%",
-        "category": "ESKA",
-        "enablement": "isWorkspaceTrusted"
-      },
-      {
-        "command": "eska.explorer.createDocumentBinaryTemplate",
-        "title": "%createDocumentBinaryTemplate%",
-        "category": "ESKA",
-        "enablement": "isWorkspaceTrusted"
-      },
-      {
-        "command": "eska.explorer.createDocumentTextTemplate",
-        "title": "%createDocumentTextTemplate%",
-        "category": "ESKA",
-        "enablement": "isWorkspaceTrusted"
-      },
-      {
-        "command": "eska.explorer.createDocumentSpreadsheetTemplate",
-        "title": "%createDocumentSpreadsheetTemplate%",
-        "category": "ESKA"
-      },
-      {
-        "command": "eska.explorer.createReportSpreadsheetTemplate",
-        "title": "%createReportSpreadsheetTemplate%",
-        "category": "ESKA"
-      },
-      {
-        "command": "eska.explorer.createReportTextTemplate",
-        "title": "%createReportTextTemplate%",
-        "category": "ESKA"
-      },
-      {
-        "command": "eska.explorer.createReportBinaryTemplate",
-        "title": "%createReportBinaryTemplate%",
-        "category": "ESKA"
-      },
-      {
-        "command": "eska.explorer.createDataProcessorSpreadsheetTemplate",
-        "title": "%createDataProcessorSpreadsheetTemplate%",
-        "category": "ESKA"
-      },
-      {
-        "command": "eska.explorer.createDataProcessorTextTemplate",
-        "title": "%createDataProcessorTextTemplate%",
-        "category": "ESKA"
-      },
-      {
-        "command": "eska.explorer.createDataProcessorBinaryTemplate",
-        "title": "%createDataProcessorBinaryTemplate%",
-        "category": "ESKA"
-      },
-      {
-        "command": "eska.explorer.createDataProcessorHtmlTemplate",
-        "title": "%createDataProcessorHtmlTemplate%",
-        "category": "ESKA"
-      },
-      {
-        "command": "eska.explorer.createExternalSpreadsheetTemplate",
-        "title": "%createExternalSpreadsheetTemplate%",
-        "category": "ESKA"
-      },
-      {
-        "command": "eska.explorer.createExternalTextTemplate",
-        "title": "%createExternalTextTemplate%",
-        "category": "ESKA"
-      },
-      {
-        "command": "eska.explorer.createExternalBinaryTemplate",
-        "title": "%createExternalBinaryTemplate%",
-        "category": "ESKA"
-      },
-      {
-        "command": "eska.explorer.createExternalHtmlTemplate",
-        "title": "%createExternalHtmlTemplate%",
-        "category": "ESKA"
-      },
-      {
-        "command": "eska.explorer.createSpreadsheetTemplate",
-        "title": "%createSpreadsheetTemplate%",
-        "category": "ESKA",
-        "enablement": "isWorkspaceTrusted"
-      },
-      {
-        "command": "eska.explorer.createBinaryTemplate",
-        "title": "%createBinaryTemplate%",
-        "category": "ESKA",
-        "enablement": "isWorkspaceTrusted"
-      },
-      {
-        "command": "eska.explorer.createHtmlTemplate",
-        "title": "%createHtmlTemplate%",
-        "category": "ESKA",
-        "enablement": "isWorkspaceTrusted"
-      },
-      {
-        "command": "eska.explorer.replaceTextTemplate",
-        "title": "%replaceTextTemplate%",
-        "category": "ESKA",
-        "enablement": "isWorkspaceTrusted"
-      },
-      {
-        "command": "eska.explorer.replaceSpreadsheetTemplate",
-        "title": "%replaceSpreadsheetTemplate%",
-        "category": "ESKA",
-        "enablement": "isWorkspaceTrusted"
-      },
-      {
-        "command": "eska.explorer.templateContents",
-        "title": "%templateContents%",
-        "category": "ESKA"
-      },
-      {
-        "command": "eska.explorer.roleRights",
-        "title": "%roleRights%",
-        "category": "ESKA"
-      },
-      {
-        "command": "eska.explorer.editSpreadsheetCell",
-        "title": "%editSpreadsheetCell%",
-        "category": "ESKA",
-        "enablement": "isWorkspaceTrusted"
-      },
-      {
-        "command": "eska.explorer.replaceBinaryTemplate",
-        "title": "%replaceBinaryTemplate%",
-        "category": "ESKA",
-        "enablement": "isWorkspaceTrusted"
-      },
-      {
-        "command": "eska.explorer.replaceHtmlTemplate",
-        "title": "%replaceHtmlTemplate%",
-        "category": "ESKA",
-        "enablement": "isWorkspaceTrusted"
-      },
-      {
-        "command": "eska.explorer.addHtmlTemplatePage",
-        "title": "%addHtmlTemplatePage%",
-        "category": "ESKA",
-        "enablement": "isWorkspaceTrusted"
-      },
-      {
-        "command": "eska.explorer.restoreTextTemplate",
-        "title": "%restoreTextTemplate%",
-        "category": "ESKA",
-        "enablement": "isWorkspaceTrusted"
-      },
-      {
-        "command": "eska.explorer.importCommonPicture",
-        "title": "%importCommonPicture%",
-        "category": "ESKA",
-        "enablement": "isWorkspaceTrusted"
-      },
-      {
-        "command": "eska.explorer.importWsdl",
-        "title": "%importWsdl%",
-        "category": "ESKA",
-        "enablement": "isWorkspaceTrusted"
-      },
-      {
-        "command": "eska.explorer.editStyleColorOverride",
-        "title": "%editStyleColorOverride%",
-        "category": "ESKA"
-      },
-      {
-        "command": "eska.explorer.editXdto",
-        "title": "%editXdto%",
-        "category": "ESKA",
-        "enablement": "isWorkspaceTrusted"
-      },
-      {
-        "command": "eska.explorer.copyObject",
-        "title": "%copyObject%",
-        "category": "ESKA",
-        "icon": "$(copy)",
-        "enablement": "isWorkspaceTrusted && eska.explorer.metadataObjects"
-      },
-      {
-        "command": "eska.explorer.deleteObject",
-        "title": "%deleteObject%",
-        "category": "ESKA",
-        "icon": "$(trash)",
-        "enablement": "isWorkspaceTrusted && eska.explorer.metadataObjects"
-      },
-      {
-        "command": "eska.explorer.scm.open",
-        "title": "%scmOpen%",
-        "category": "ESKA",
-        "icon": "$(go-to-file)"
-      },
-      {
-        "command": "eska.explorer.scm.diff",
-        "title": "%scmDiff%",
-        "category": "ESKA",
-        "icon": "$(compare-changes)"
-      },
-      {
-        "command": "eska.explorer.scm.stage",
-        "title": "%scmStage%",
-        "category": "ESKA",
-        "icon": "$(add)"
-      },
-      {
-        "command": "eska.explorer.scm.stageLines",
-        "title": "%scmStageLines%",
-        "category": "ESKA",
-        "icon": "$(add)"
-      },
-      {
-        "command": "eska.explorer.scm.unstage",
-        "title": "%scmUnstage%",
-        "category": "ESKA",
-        "icon": "$(remove)"
-      },
-      {
-        "command": "eska.explorer.scm.discard",
-        "title": "%scmDiscard%",
-        "category": "ESKA",
-        "icon": "$(discard)"
-      },
-      {
-        "command": "eska.explorer.scm.compareRevisions",
-        "title": "%scmCompareRevisions%",
-        "category": "ESKA"
-      },
-      {
-        "command": "eska.explorer.scm.refresh",
-        "title": "%scmRefresh%",
-        "category": "ESKA",
-        "icon": "$(refresh)"
-      },
-      {
-        "command": "eska.explorer.scmHistory.refresh",
-        "title": "%scmHistoryRefresh%",
-        "category": "ESKA",
-        "icon": "$(refresh)"
-      },
-      {
-        "command": "eska.explorer.scm.head",
-        "title": "%scmHead%",
-        "category": "ESKA"
-      },
-      {
-        "command": "eska.explorer.scm.ignore",
-        "title": "%scmIgnore%",
-        "category": "ESKA"
-      },
-      {
-        "command": "eska.explorer.scm.revealOs",
-        "title": "%scmRevealOs%",
-        "category": "ESKA"
-      },
-      {
-        "command": "eska.explorer.scm.revealExplorer",
-        "title": "%scmRevealExplorer%",
-        "category": "ESKA"
-      },
-      {
-        "command": "eska.explorer.scm.compareWorkspace",
-        "title": "%scmCompareWorkspace%",
-        "category": "ESKA"
-      },
-      {
-        "command": "eska.explorer.scm.checkout",
-        "title": "%scmCheckout%",
-        "category": "ESKA"
-      },
-      {
-        "command": "eska.explorer.scm.commit",
-        "title": "%scmCommit%",
-        "category": "ESKA",
-        "icon": "$(check)"
-      },
-      {
-        "command": "eska.explorer.scm.stageAll",
-        "title": "%scmStageAll%",
-        "category": "ESKA",
-        "icon": "$(add)"
-      },
-      {
-        "command": "eska.explorer.scm.stageAllTracked",
-        "title": "%scmStageAllTracked%",
-        "category": "ESKA",
-        "icon": "$(add)"
-      },
-      {
-        "command": "eska.explorer.scm.stageAllUntracked",
-        "title": "%scmStageAllUntracked%",
-        "category": "ESKA",
-        "icon": "$(add)"
-      },
-      {
-        "command": "eska.explorer.scm.stageAllMerge",
-        "title": "%scmStageAllMerge%",
-        "category": "ESKA",
-        "icon": "$(add)"
-      },
-      {
-        "command": "eska.explorer.scm.unstageAll",
-        "title": "%scmUnstageAll%",
-        "category": "ESKA",
-        "icon": "$(remove)"
-      },
-      {
-        "command": "eska.explorer.scm.discardAll",
-        "title": "%scmDiscardAll%",
-        "category": "ESKA",
-        "icon": "$(discard)"
-      },
-      {
-        "command": "eska.explorer.scm.discardAllTracked",
-        "title": "%scmDiscardAllTracked%",
-        "category": "ESKA",
-        "icon": "$(discard)"
-      },
-      {
-        "command": "eska.explorer.scm.discardAllUntracked",
-        "title": "%scmDiscardAllUntracked%",
-        "category": "ESKA",
-        "icon": "$(discard)"
-      },
-      {
-        "command": "eska.explorer.scm.openAll",
-        "title": "%scmOpenAll%",
-        "category": "ESKA",
-        "icon": "$(diff-multiple)"
-      },
-      {
-        "command": "eska.explorer.scm.openAllStaged",
-        "title": "%scmOpenAllStaged%",
-        "category": "ESKA",
-        "icon": "$(diff-multiple)"
-      },
-      {
-        "command": "eska.explorer.scm.openAllUntracked",
-        "title": "%scmOpenAllUntracked%",
-        "category": "ESKA",
-        "icon": "$(diff-multiple)"
-      },
-      {
-        "command": "eska.explorer.scm.revealWindows",
-        "title": "%scmRevealWindows%",
-        "category": "ESKA"
-      },
-      {
-        "command": "eska.explorer.scm.revealMac",
-        "title": "%scmRevealMac%",
-        "category": "ESKA"
-      },
-      {
-        "command": "eska.explorer.scm.revealLinux",
-        "title": "%scmRevealLinux%",
-        "category": "ESKA"
-      },
-      {
-        "command": "eska.explorer.openInNewTab",
-        "title": "%openInNewTab%",
-        "category": "ESKA"
-      }
+      {"command":"eska.explorer.projectOnboarding","title":"%projectOnboarding%","category":"ESKA","icon":"$(new-folder)"},
+      {"command":"eska.explorer.checkDebuggerUpdates","title":"%checkDebuggerUpdates%","category":"ESKA"},
+      {"command":"eska.explorer.recoverDebuggerInstallation","title":"%recoverDebuggerInstallation%","category":"ESKA"},
+      {"command":"eska.explorer.connect","title":"%connect%","category":"ESKA Explorer","icon":"$(plug)"},
+      {"command":"eska.explorer.restart","title":"%restart%","category":"ESKA Explorer","icon":"$(plug)"},
+      {"command":"eska.explorer.disconnect","title":"%disconnect%","category":"ESKA Explorer","icon":"$(debug-disconnect)"},
+      {"command":"eska.explorer.showLog","title":"%showLog%","category":"ESKA Explorer","icon":"$(output)"},
+      {"command":"eska.explorer.refresh","title":"%refresh%","category":"ESKA Explorer","icon":"$(refresh)"},
+      {"command":"eska.explorer.refreshNode","title":"%refresh%","category":"ESKA Explorer","icon":"$(refresh)"},
+      {"command":"eska.explorer.openSource","title":"%openSource%","category":"ESKA Explorer"},
+      {"command":"eska.explorer.openXml","title":"%openXml%","category":"ESKA Explorer"},
+      {"command":"eska.explorer.properties","title":"%properties%","category":"ESKA Explorer"},
+      {"command":"eska.explorer.search","title":"%search%","category":"ESKA Explorer","icon":"$(search)"},
+      {"command":"eska.explorer.hideEmptyGroups","title":"%hideEmptyGroups%","category":"ESKA Explorer","icon":"$(filter)"},
+      {"command":"eska.explorer.showEmptyGroups","title":"%showEmptyGroups%","category":"ESKA Explorer","icon":"$(filter-filled)"},
+      {"command":"eska.explorer.resetRootFilter","title":"%resetRootFilter%","category":"ESKA Explorer"},
+      {"command":"eska.explorer.revealActiveFile","title":"%revealActiveFile%","category":"ESKA Explorer"},
+      {"command":"eska.explorer.checkUpdates","title":"%checkUpdates%","category":"ESKA Explorer"},
+      {"command":"eska.explorer.components","title":"%components%","category":"ESKA Explorer"},
+      {"command":"eska.explorer.updateTools","title":"%updateTools%","category":"ESKA Explorer"},
+      {"command":"eska.explorer.sortObjects","title":"%sortObjects%","category":"ESKA Explorer","icon":"$(sort-precedence)"},
+      {"command":"eska.explorer.resetSortOrder","title":"%resetSortOrder%","category":"ESKA Explorer","icon":{"light":"resources/icons/actions/sort-active-light.svg","dark":"resources/icons/actions/sort-active-dark.svg"}},
+      {"command":"eska.explorer.checkAnalyzerUpdates","title":"%checkAnalyzerUpdates%","category":"ESKA Explorer"},
+      {"command":"eska.explorer.prepareTools","title":"%prepareTools%","category":"ESKA Explorer"},
+      {"command":"eska.explorer.recoverProjectInstallation","title":"%recoverProjectInstallation%","category":"ESKA Explorer"},
+      {"command":"eska.explorer.recoverAnalyzerInstallation","title":"%recoverAnalyzerInstallation%","category":"ESKA Explorer"},
+      {"command":"eska.explorer.restartLanguage","title":"%restartLanguage%","category":"ESKA Explorer"},
+      {"command":"eska.explorer.configureProject","title":"%configureProject%","category":"ESKA Explorer"},
+      {"command":"eska.explorer.checkProject","title":"%checkProject%","category":"ESKA Explorer","icon":"$(check)"},
+      {"command":"eska.explorer.buildArtifact","title":"%buildArtifact%","category":"ESKA Explorer","icon":"$(package)"},
+      {"command":"eska.explorer.runTest","title":"%runTest%","category":"ESKA Explorer"},
+      {"command":"eska.explorer.applyTest","title":"%applyTest%","category":"ESKA Explorer"},
+      {"command":"eska.explorer.installExtensionTest","title":"%installExtensionTest%","category":"ESKA Explorer","enablement":"isWorkspaceTrusted"},
+      {"command":"eska.explorer.removeExtensionTest","title":"%removeExtensionTest%","category":"ESKA Explorer","enablement":"isWorkspaceTrusted"},
+      {"command":"eska.explorer.applyAndRunTest","title":"%applyAndRunTest%","category":"ESKA Explorer"},
+      {"command":"eska.explorer.applyAndDebugTest","title":"%applyAndDebugTest%","category":"ESKA Explorer"},
+      {"command":"eska.explorer.applyApplicationTest","title":"%applyApplicationTest%","category":"ESKA Explorer"},
+      {"command":"eska.explorer.applyApplicationAndRunTest","title":"%applyApplicationAndRunTest%","category":"ESKA Explorer"},
+      {"command":"eska.explorer.applyApplicationAndDebugTest","title":"%applyApplicationAndDebugTest%","category":"ESKA Explorer"},
+      {"command":"eska.explorer.debugLaunch","title":"%debugLaunch%","category":"ESKA Explorer"},
+      {"command":"eska.explorer.debugAttach","title":"%debugAttach%","category":"ESKA Explorer"},
+      {"command":"eska.explorer.attachDebugTarget","title":"%attachDebugTarget%","category":"ESKA Explorer","enablement":"debugType == eska-debug"},
+      {"command":"eska.explorer.selectAutoAttachTypes","title":"%selectAutoAttachTypes%","category":"ESKA Explorer","enablement":"debugType == eska-debug"},
+      {"command":"eska.explorer.selectAnalysisContext","title":"%selectAnalysisContext%","category":"ESKA Explorer"},
+      {"command":"eska.explorer.openQuery","title":"%queryOpen%","category":"ESKA Explorer"},
+      {"command":"eska.explorer.editBslQuery","title":"%queryEditBsl%","category":"ESKA Explorer"},
+      {"command":"eska.explorer.queryConstructor","title":"%command.queryConstructor%","category":"ESKA","icon":"$(table)"},
+      {"command":"eska.explorer.placeQueryComments","title":"%command.placeQueryComments%","category":"ESKA","icon":"$(comment-discussion)"},
+      {"command":"eska.explorer.checkFormatterUpdates","title":"%checkFormatterUpdates%","category":"ESKA Explorer"},
+      {"command":"eska.explorer.recoverFormatterInstallation","title":"%recoverFormatterInstallation%","category":"ESKA Explorer"},
+      {"command":"eska.explorer.disableProject","title":"%disableProject%","category":"ESKA","icon":"$(circle-slash)"},
+      {"command":"eska.explorer.enableProject","title":"%enableProject%","category":"ESKA","icon":"$(play)"},
+      {"command":"eska.explorer.hideDisabledProjects","title":"%hideDisabledProjects%","category":"ESKA","icon":"$(eye-closed)"},
+      {"command":"eska.explorer.showDisabledProjects","title":"%showDisabledProjects%","category":"ESKA","icon":"$(eye)"},
+      {"command":"eska.explorer.previewForm","title":"%previewForm%","category":"ESKA","icon":"$(preview)"},
+      {"command":"eska.explorer.openFormXml","title":"%openFormXml%","category":"ESKA"},
+      {"command":"eska.explorer.createMetadata","title":"%createMetadata%","category":"ESKA","icon":"$(add)","enablement":"isWorkspaceTrusted && eska.explorer.metadataCreation"},
+      {"command":"eska.explorer.createObject","title":"%createObject%","category":"ESKA","icon":"$(add)","enablement":"isWorkspaceTrusted && eska.explorer.metadataObjects"},
+      {"command":"eska.explorer.createTextTemplate","title":"%createTextTemplate%","category":"ESKA","enablement":"isWorkspaceTrusted"},
+      {"command":"eska.explorer.createDocumentBinaryTemplate","title":"%createDocumentBinaryTemplate%","category":"ESKA","enablement":"isWorkspaceTrusted"},
+      {"command":"eska.explorer.createDocumentTextTemplate","title":"%createDocumentTextTemplate%","category":"ESKA","enablement":"isWorkspaceTrusted"},
+      {"command":"eska.explorer.createDocumentSpreadsheetTemplate","title":"%createDocumentSpreadsheetTemplate%","category":"ESKA"},
+      {"command":"eska.explorer.createReportSpreadsheetTemplate","title":"%createReportSpreadsheetTemplate%","category":"ESKA"},
+      {"command":"eska.explorer.createReportTextTemplate","title":"%createReportTextTemplate%","category":"ESKA"},
+      {"command":"eska.explorer.createReportBinaryTemplate","title":"%createReportBinaryTemplate%","category":"ESKA"},
+      {"command":"eska.explorer.createDataProcessorSpreadsheetTemplate","title":"%createDataProcessorSpreadsheetTemplate%","category":"ESKA"},
+      {"command":"eska.explorer.createDataProcessorTextTemplate","title":"%createDataProcessorTextTemplate%","category":"ESKA"},
+      {"command":"eska.explorer.createDataProcessorBinaryTemplate","title":"%createDataProcessorBinaryTemplate%","category":"ESKA"},
+      {"command":"eska.explorer.createDataProcessorHtmlTemplate","title":"%createDataProcessorHtmlTemplate%","category":"ESKA"},
+      {"command":"eska.explorer.createExternalSpreadsheetTemplate","title":"%createExternalSpreadsheetTemplate%","category":"ESKA"},
+      {"command":"eska.explorer.createExternalTextTemplate","title":"%createExternalTextTemplate%","category":"ESKA"},
+      {"command":"eska.explorer.createExternalBinaryTemplate","title":"%createExternalBinaryTemplate%","category":"ESKA"},
+      {"command":"eska.explorer.createExternalHtmlTemplate","title":"%createExternalHtmlTemplate%","category":"ESKA"},
+      {"command":"eska.explorer.createSpreadsheetTemplate","title":"%createSpreadsheetTemplate%","category":"ESKA","enablement":"isWorkspaceTrusted"},
+      {"command":"eska.explorer.createBinaryTemplate","title":"%createBinaryTemplate%","category":"ESKA","enablement":"isWorkspaceTrusted"},
+      {"command":"eska.explorer.createHtmlTemplate","title":"%createHtmlTemplate%","category":"ESKA","enablement":"isWorkspaceTrusted"},
+      {"command":"eska.explorer.replaceTextTemplate","title":"%replaceTextTemplate%","category":"ESKA","enablement":"isWorkspaceTrusted"},
+      {"command":"eska.explorer.replaceSpreadsheetTemplate","title":"%replaceSpreadsheetTemplate%","category":"ESKA","enablement":"isWorkspaceTrusted"},
+      {"command":"eska.explorer.templateContents","title":"%templateContents%","category":"ESKA"},
+      {"command":"eska.explorer.roleRights","title":"%roleRights%","category":"ESKA"},
+      {"command":"eska.explorer.editSpreadsheetCell","title":"%editSpreadsheetCell%","category":"ESKA","enablement":"isWorkspaceTrusted"},
+      {"command":"eska.explorer.replaceBinaryTemplate","title":"%replaceBinaryTemplate%","category":"ESKA","enablement":"isWorkspaceTrusted"},
+      {"command":"eska.explorer.replaceHtmlTemplate","title":"%replaceHtmlTemplate%","category":"ESKA","enablement":"isWorkspaceTrusted"},
+      {"command":"eska.explorer.addHtmlTemplatePage","title":"%addHtmlTemplatePage%","category":"ESKA","enablement":"isWorkspaceTrusted"},
+      {"command":"eska.explorer.restoreTextTemplate","title":"%restoreTextTemplate%","category":"ESKA","enablement":"isWorkspaceTrusted"},
+      {"command":"eska.explorer.importCommonPicture","title":"%importCommonPicture%","category":"ESKA","enablement":"isWorkspaceTrusted"},
+      {"command":"eska.explorer.importWsdl","title":"%importWsdl%","category":"ESKA","enablement":"isWorkspaceTrusted"},
+      {"command":"eska.explorer.editStyleColorOverride","title":"%editStyleColorOverride%","category":"ESKA"},
+      {"command":"eska.explorer.editXdto","title":"%editXdto%","category":"ESKA","enablement":"isWorkspaceTrusted"},
+      {"command":"eska.explorer.copyObject","title":"%copyObject%","category":"ESKA","icon":"$(copy)","enablement":"isWorkspaceTrusted && eska.explorer.metadataObjects"},
+      {"command":"eska.explorer.deleteObject","title":"%deleteObject%","category":"ESKA","icon":"$(trash)","enablement":"isWorkspaceTrusted && eska.explorer.metadataObjects"},
+      {"command":"eska.explorer.scm.open","title":"%scmOpen%","category":"ESKA","icon":"$(go-to-file)"},
+      {"command":"eska.explorer.scm.diff","title":"%scmDiff%","category":"ESKA","icon":"$(compare-changes)"},
+      {"command":"eska.explorer.scm.stage","title":"%scmStage%","category":"ESKA","icon":"$(add)"},
+      {"command":"eska.explorer.scm.stageLines","title":"%scmStageLines%","category":"ESKA","icon":"$(add)"},
+      {"command":"eska.explorer.scm.unstage","title":"%scmUnstage%","category":"ESKA","icon":"$(remove)"},
+      {"command":"eska.explorer.scm.discard","title":"%scmDiscard%","category":"ESKA","icon":"$(discard)"},
+      {"command":"eska.explorer.scm.compareRevisions","title":"%scmCompareRevisions%","category":"ESKA"},
+      {"command":"eska.explorer.scm.refresh","title":"%scmRefresh%","category":"ESKA","icon":"$(refresh)"},
+      {"command":"eska.explorer.scmHistory.refresh","title":"%scmHistoryRefresh%","category":"ESKA","icon":"$(refresh)"},
+      {"command":"eska.explorer.scm.head","title":"%scmHead%","category":"ESKA"},
+      {"command":"eska.explorer.scm.ignore","title":"%scmIgnore%","category":"ESKA"},
+      {"command":"eska.explorer.scm.revealOs","title":"%scmRevealOs%","category":"ESKA"},
+      {"command":"eska.explorer.scm.revealExplorer","title":"%scmRevealExplorer%","category":"ESKA"},
+      {"command":"eska.explorer.scm.compareWorkspace","title":"%scmCompareWorkspace%","category":"ESKA"},
+      {"command":"eska.explorer.scm.checkout","title":"%scmCheckout%","category":"ESKA"},
+      {"command":"eska.explorer.scm.commit","title":"%scmCommit%","category":"ESKA","icon":"$(check)"},
+      {"command":"eska.explorer.scm.stageAll","title":"%scmStageAll%","category":"ESKA","icon":"$(add)"},
+      {"command":"eska.explorer.scm.stageAllTracked","title":"%scmStageAllTracked%","category":"ESKA","icon":"$(add)"},
+      {"command":"eska.explorer.scm.stageAllUntracked","title":"%scmStageAllUntracked%","category":"ESKA","icon":"$(add)"},
+      {"command":"eska.explorer.scm.stageAllMerge","title":"%scmStageAllMerge%","category":"ESKA","icon":"$(add)"},
+      {"command":"eska.explorer.scm.unstageAll","title":"%scmUnstageAll%","category":"ESKA","icon":"$(remove)"},
+      {"command":"eska.explorer.scm.discardAll","title":"%scmDiscardAll%","category":"ESKA","icon":"$(discard)"},
+      {"command":"eska.explorer.scm.discardAllTracked","title":"%scmDiscardAllTracked%","category":"ESKA","icon":"$(discard)"},
+      {"command":"eska.explorer.scm.discardAllUntracked","title":"%scmDiscardAllUntracked%","category":"ESKA","icon":"$(discard)"},
+      {"command":"eska.explorer.scm.openAll","title":"%scmOpenAll%","category":"ESKA","icon":"$(diff-multiple)"},
+      {"command":"eska.explorer.scm.openAllStaged","title":"%scmOpenAllStaged%","category":"ESKA","icon":"$(diff-multiple)"},
+      {"command":"eska.explorer.scm.openAllUntracked","title":"%scmOpenAllUntracked%","category":"ESKA","icon":"$(diff-multiple)"},
+      {"command":"eska.explorer.scm.revealWindows","title":"%scmRevealWindows%","category":"ESKA"},
+      {"command":"eska.explorer.scm.revealMac","title":"%scmRevealMac%","category":"ESKA"},
+      {"command":"eska.explorer.scm.revealLinux","title":"%scmRevealLinux%","category":"ESKA"},
+      {"command":"eska.explorer.openInNewTab","title":"%openInNewTab%","category":"ESKA"}
     ],
     "views": {
       "explorer": [
@@ -1174,7 +614,7 @@
         },
         {
           "command": "eska.explorer.createObject",
-          "when": "view == eska.explorer.projects && (viewItem =~ /^eskaRoot/ || viewItem == eskaMetadataGroup || viewItem == eskaModulesGroup || viewItem =~ /(Creatable|Parent)(File)?(Xdto|Wsdl|Png|TextTemplate(HtmlTemplate)?|HtmlTemplate)?(BinaryTemplate)?(NewDocumentSpreadsheetTemplate)?(NewDocumentTextTemplate)?(NewDocumentBinaryTemplate)?(NewReportSpreadsheetTemplate)?(NewReportTextTemplate)?(NewReportBinaryTemplate)?(NewDataProcessorSpreadsheetTemplate)?(NewDataProcessorTextTemplate)?(NewDataProcessorBinaryTemplate)?(NewDataProcessorHtmlTemplate)?(SpreadsheetTemplate(CellEdit)?)?(TemplateContents)?(RoleRights)?(StyleColorOverride)?$/) && isWorkspaceTrusted && eska.explorer.metadataObjects",
+          "when": "view == eska.explorer.projects && (viewItem =~ /^eskaRoot/ || viewItem == eskaMetadataGroup || viewItem == eskaModulesGroup || viewItem =~ /Parent(File)?(Xdto|Wsdl|Png|TextTemplate(HtmlTemplate)?|HtmlTemplate)?(BinaryTemplate)?(NewDocumentSpreadsheetTemplate)?(NewDocumentTextTemplate)?(NewDocumentBinaryTemplate)?(NewReportSpreadsheetTemplate)?(NewReportTextTemplate)?(NewReportBinaryTemplate)?(NewDataProcessorSpreadsheetTemplate)?(NewDataProcessorTextTemplate)?(NewDataProcessorBinaryTemplate)?(NewDataProcessorHtmlTemplate)?(SpreadsheetTemplate(CellEdit)?)?(TemplateContents)?(RoleRights)?(StyleColorOverride)?$/) && isWorkspaceTrusted && eska.explorer.metadataObjects",
           "group": "navigation@4"
         },
         {

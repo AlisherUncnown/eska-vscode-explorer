@@ -487,3 +487,6 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+.form-use-always.form-choice-link > label { display: grid; gap: 4px; margin-top: 6px; }
+.form-choice-link select { min-width: 0; width: 100%; color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); border: 1px solid var(--vscode-dropdown-border, transparent); padding: 3px 5px; }
