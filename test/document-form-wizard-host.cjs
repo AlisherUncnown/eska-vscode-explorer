@@ -22,11 +22,18 @@ exports.prepare = async fixture => {
     .replace(/<Form>(?:СписокЗаявок|ФормаЗаявки)<\/Form>/g, "");
   assert.notEqual(blank, xml);
   await fs.writeFile(descriptor, blank);
+  const configuration = path.join(fixture.source, "Configuration.xml");
+  const config = await fs.readFile(configuration, "utf8");
+  const second = config.replace("</ChildObjects>", "<Document>Соседний</Document></ChildObjects>");
+  assert.notEqual(second, config);
+  await fs.writeFile(configuration, second);
+  await fs.writeFile(path.join(fixture.source, "Documents", "Соседний.xml"),
+    '<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" version="2.20"><Document uuid="b19ffa20-6902-4c64-9182-5d4cb97ca209"><Properties><Name>Соседний</Name></Properties></Document></MetaDataObject>');
 };
 
 exports.run = async () => {
   const vscode = require("vscode");
-  const { find } = require("./external-spreadsheet-cell-host.cjs");
+  const { find, snapshot } = require("./external-spreadsheet-cell-host.cjs");
   const { until } = require("./webview-host.cjs");
   const f = JSON.parse(process.env.ESKA_HOST_FIXTURE);
   const russian = vscode.env.language.startsWith("ru");
@@ -69,19 +76,29 @@ exports.run = async () => {
   const hasOption = label => evalx(`!!(${entrySelector(label)})`);
   async function clickOption(label) {
     await until(() => hasOption(label), label);
-    const pt = await evalx(`(()=>{const r=(${entrySelector(label)}).getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()`);
-    for (const type of ["mousePressed","mouseReleased"]) await send("Input.dispatchMouseEvent", { type, ...pt, button: "left", clickCount: 1 });
+    await evalx("(()=>{const e=document.querySelector('.quick-input-widget input');e.focus();e.select();})()");
+    await send("Input.insertText", { text: label });
+    await until(() => evalx(`[...document.querySelectorAll('.quick-input-widget .monaco-list-row.focused .label-name')].some(n=>n.textContent.trim()===${JSON.stringify(label)})`), "focused " + label);
+    await key("Enter", 13);
   }
   async function setName(name) {
     await evalx("(()=>{const e=document.querySelector('.quick-input-widget input');e.focus();e.select();})()");
     await send("Input.insertText", { text: name });
     await key("Enter", 13);
   }
+  const forms = (await explorer.getChildren(entry)).find(item => item.node?.id.collection?.metadataKind === "form");
+  assert.ok(forms, "document Forms collection");
+  const neighbour = await find(explorer, "document:Соседний");
+  assert.ok(neighbour, "another document is available");
+  assert.notEqual(neighbour.node.id.objectId, forms.node.id.owner);
+  const runFromForms = async () => {
+    await explorer.view.reveal(neighbour, { select: true, focus: true });
+    assert.equal(explorer.view.selection[0].node.id.objectId, neighbour.node.id.objectId);
+    return { completion: vscode.commands.executeCommand("eska.explorer.createObject", forms) };
+  };
   async function create(preset, name, fields, assign) {
     const started = Date.now();
-    const completion = vscode.commands.executeCommand("eska.explorer.createObject", entry);
-    await waitTitle(T("Вид объекта", "Object kind"));
-    await clickOption(T("Форма", "Form"));
+    const { completion } = await runFromForms();
     await waitTitle(T("Новая форма документа", "New document form"));
     await clickOption(preset);
     await waitTitle(T("Поля формы", "Fields on the form"));
@@ -108,6 +125,13 @@ exports.run = async () => {
     return Date.now() - started;
   }
   try {
+    const beforeCancel = await snapshot(f.source);
+    const { completion: cancel } = await runFromForms();
+    await waitTitle(T("Новая форма документа", "New document form"));
+    await key("Escape", 27);
+    await cancel;
+    assert.deepEqual(await snapshot(f.source), beforeCancel, "Escape did not write files");
+    const untouched = path.join("Documents", "Соседний.xml");
     const defaultAction = T("Создать и сделать основной", "Create and set as default");
     const timings = [
       await create(T("Форма списка", "List form"), list, [
@@ -125,6 +149,7 @@ exports.run = async () => {
       T("Создать, не назначая основной", "Create without assigning as default"));
     const after = await fs.readFile(path.join(f.source, "Documents", docName + ".xml"), "utf8");
     assert.ok(after.includes("<DefaultListForm>Document.Заявка.Form." + list + "</DefaultListForm>"));
+    assert.deepEqual(await fs.readFile(path.join(f.source, untouched)), beforeCancel[untouched]);
     const external = process.env.ESKA_HOST_DOCUMENT_FORM_WIZARD_OUTPUT;
     if (external) {
       assert.ok(path.isAbsolute(external) && external !== f.source);

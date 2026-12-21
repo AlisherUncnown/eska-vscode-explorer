@@ -20,6 +20,13 @@ export function visiblePropertyRows(choices: readonly PropertyChoice[], state: E
     }
   }
   const seen = new Set(rows.map(row => id(row.key)));
+  const choiceLinks = state.schema.choiceLinkList?.[0].key;
+  if (choiceLinks && !seen.has(id(choiceLinks))) {
+    const caption = { "ru-RU": message("ru-RU", "propertyChoiceLinks"), "en-US": message("en-US", "propertyChoiceLinks") };
+    rows.push({ label: caption["ru-RU"], key: choiceLinks, caption, qualifiers: [],
+      value: { kind: "text", text: "" }, description: "" });
+    seen.add(id(choiceLinks));
+  }
   for (const field of state.schema.fields) {
     const step = field.path[0];
     if (field.path.length !== 1 || !step || step.occurrence !== 0 || seen.has(id(step.key))) continue;

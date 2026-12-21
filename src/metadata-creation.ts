@@ -38,7 +38,7 @@ export class MetadataCreation implements vscode.Disposable {
   stale(): void { this.active?.cancel(); this.active = undefined; this.review.dispose(); }
   dispose(): void { this.disposed = true; this.stale(); this.provider.dispose(); this.documents.clear(); }
 
-  async run(tree: MetadataTree, entry: TreeEntry, current: () => MetadataTree | undefined, language: Language, initialKind?: CreationKind): Promise<string | undefined> {
+  async run(tree: MetadataTree, entry: TreeEntry, current: () => MetadataTree | undefined, language: Language, initialKind?: CreationKind, offered?: CreationSchema): Promise<string | undefined> {
     if (this.active) { void this.api.window.showInformationMessage(message(language, "creationBusy")); return; }
     if (!this.api.workspace.isTrusted || entry.node.id.kind !== "object") return;
     const scope = new this.api.CancellationTokenSource(); this.active = scope;
@@ -49,7 +49,7 @@ export class MetadataCreation implements vscode.Disposable {
     const uris: vscode.Uri[] = []; let committing = false, opening: Thenable<unknown> | undefined;
     try {
       const owner = entry.node.id.objectId;
-      const schema = creationSchema(await withProjectTreeProgress(this.api.window, () =>
+      const schema = offered ?? creationSchema(await withProjectTreeProgress(this.api.window, () =>
         tree.request(entry.project, "metadata/creationSchema", { owner })), owner);
       prompt.check();
       if (!schema.writable) throw new ExplorerError("requestFailed", "property_read_only");
@@ -109,7 +109,7 @@ export class MetadataCreation implements vscode.Disposable {
       : await this.option(schema.kindOptions.filter(option => schema.kinds.includes(option.value)), message(prompt.language, "creationKind"), prompt);
     const name = await this.input(label("name"), "", prompt, value => !value.trim() || value.length > caps.limits.nameUtf16Max
       ? message(prompt.language, "creationNameLength", String(caps.limits.nameUtf16Max)) : undefined);
-    const types = selected === "attribute" ? await this.types(schema, prompt) : [];
+    const types = selected !== "table-part" ? await this.types(schema, prompt) : [];
     const synonyms: { language: string; content: string }[] = [];
     if (schema.languages.length) {
       const preferred = schema.languages.find(value => value.code === prompt.language.split("-")[0]) ?? schema.languages[0]!;
@@ -124,13 +124,18 @@ export class MetadataCreation implements vscode.Disposable {
     const caps = schema.capabilities;
     const items = [
       ...caps.primitiveTypes.map(value => ({ label: this.caption(value.caption, prompt.language), value: value.default })),
-      ...schema.references.map(value => ({ label: this.caption(value.caption, prompt.language), description: value.name,
+      ...schema.references.map(value => ({ label: this.caption(value.caption, prompt.language), description: value.kind === "DefinedType" ? undefined : value.name,
         value: { kind: "reference", object: value.object } as CreateType })),
     ];
-    const picked = await this.api.window.showQuickPick(items, { title: this.caption(caps.fieldCaptions.type!, prompt.language),
-      placeHolder: message(prompt.language, "creationTypes"), canPickMany: true, ignoreFocusOut: true, matchOnDescription: true }, prompt.token);
+    type Item = (typeof items)[number];
+    const pick: Item | Item[] | undefined = await this.api.window.showQuickPick<Item>(items, {
+      title: this.caption(caps.fieldCaptions.type!, prompt.language),
+      placeHolder: schema.kinds[0] === "resource" ? "" : message(prompt.language, "creationTypes"),
+      canPickMany: schema.kinds[0] !== "resource", ignoreFocusOut: true, matchOnDescription: true,
+    }, prompt.token);
     prompt.check();
-    if (!picked?.length) throw new ExplorerError("cancelled");
+    const picked: Item[] = Array.isArray(pick) ? pick : pick ? [pick] : [];
+    if (!picked.length) throw new ExplorerError("cancelled");
     const result: CreateType[] = [];
     for (const selected of picked) {
       const type = { ...selected.value };

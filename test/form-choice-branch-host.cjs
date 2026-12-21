@@ -1,0 +1,114 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
+const { randomUUID } = require('node:crypto');
+const vscode = require('vscode');
+const { frame, until } = require('./webview-host.cjs');
+
+exports.run = async () => {
+  const fixture = JSON.parse(process.env.ESKA_HOST_FIXTURE);
+  const file = path.join(fixture.source, 'Documents/Заявка/Forms/ФормаЗаявки/Ext/Form.xml');
+  const second = 'Объект.ВтораяГруппа';
+  const git = (...args) => execFileSync('git', ['-C',fixture.root,...args], {encoding:'utf8',env:{...process.env,GIT_CONFIG_GLOBAL:'/dev/null',GIT_CONFIG_NOSYSTEM:'1'}}).trim();
+  const rel = path.relative(fixture.root,file);
+  const owner = path.join(fixture.source,'Catalogs','Клиенты.xml');
+  const ownerRel = path.relative(fixture.root,owner);
+  const original = await fs.readFile(owner,'utf8');
+  const modified = original.replace('Catalog.Группы</xr:Item>', 'Catalog.ДругиеГруппы</xr:Item>');
+  assert.notEqual(modified,original);
+  const ownerCatalog = path.join(fixture.source, 'Catalogs', 'Группы.xml');
+  const other = (await fs.readFile(ownerCatalog, 'utf8')).replaceAll('Группы', 'ДругиеГруппы')
+    .replace(/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}/gi, () => randomUUID());
+  await fs.writeFile(path.join(path.dirname(ownerCatalog), 'ДругиеГруппы.xml'), other);
+  const configuration = path.join(fixture.source, 'Configuration.xml');
+  const config = await fs.readFile(configuration, 'utf8');
+  assert.ok(config.includes('<Catalog>Группы</Catalog>'));
+  await fs.writeFile(configuration, config.replace('<Catalog>Группы</Catalog>', '<Catalog>Группы</Catalog><Catalog>ДругиеГруппы</Catalog>'));
+  git('init','-b','choice-a');
+  git('add','-f','--','src','eska.toml');
+  git('-c','user.name=Test','-c','user.email=test@example.invalid','commit','-m','Демо выбора');
+  git('switch','-c','choice-b');
+  await fs.writeFile(owner,modified);
+  git('add','--',ownerRel);
+  git('-c','user.name=Test','-c','user.email=test@example.invalid','commit','-m','Изменить владельца');
+  assert.equal(git('diff','--name-only','choice-a','choice-b'),git('diff','--name-only','choice-a','choice-b','--',ownerRel));
+  assert.notEqual(git('rev-parse','choice-a:'+ownerRel),git('rev-parse','choice-b:'+ownerRel));
+  assert.equal(git('rev-parse','choice-a:'+rel),git('rev-parse','choice-b:'+rel));
+  git('switch','choice-a');
+  const before = await fs.readFile(file, 'utf8');
+  const app = await vscode.extensions.all.find(e => e.packageJSON.name === 'eska-explorer').activate();
+  await vscode.commands.executeCommand('eska.explorer.connect');
+  await vscode.commands.executeCommand('workbench.action.closeSidebar');
+  await vscode.commands.executeCommand('workbench.action.closeAuxiliaryBar');
+  await vscode.commands.executeCommand('eska.explorer.previewForm', vscode.Uri.file(file));
+  let view;
+  await until(() => view = [...app.formPreview.views.values()].find(item => item.path === file && item.editor?.schema?.writable), 'owned form preview');
+  const host = view.frames.get('main');
+  const ui = await frame({state:{title:host.panel.title}});
+  const select = '[data-form-choice-link] select';
+  const get = expression => ui.evaluate(expression);
+  const choose = value => get('(() => {const el = document.querySelector(' + JSON.stringify(select) +
+    '); if (!el || el.disabled) return false; el.value = ' + JSON.stringify(value) +
+    '; el.dispatchEvent(new Event("change",{bubbles:true})); return true;})()');
+  const click = selector => get('(() => {const el = document.querySelector(' + JSON.stringify(selector) +
+    '); if (!el || el.disabled) return false; el.click(); return true;})()');
+  try {
+    await until(() => get(`(() => {const row=[...document.querySelectorAll('[data-form-tree-node]')].find(row=>row.textContent.trim()==='Клиент'); if (!row) return false; row.click(); return true;})()`), 'choose Client input');
+    await until(() => get('document.querySelector(".form-property-context h3")?.textContent.includes("Клиент")'), 'Client property pane');
+    const scope = '[data-form-choice-link]';
+    const enabled = selector => get('!!document.querySelector('+JSON.stringify(selector+':not([disabled])')+')');
+    const apply = scope+' [data-action=apply]';
+    const undo = '[data-edit-action=undo]';
+    const allow = () => enabled(scope+' select');
+    const hasChoice = () => get('!!document.querySelector('+JSON.stringify(scope)+')');
+    const sameTab = () => assert.equal(view.frames.get('main'),host);
+    const indexClean = () => assert.equal(git('diff','--cached','--name-only'),'');
+    await until(allow,'A allows owner filter');
+    assert.ok(await choose(second));
+    await until(() => enabled(apply),'A preview ready');
+    assert.equal(await fs.readFile(file,'utf8'),before);
+    git('switch','choice-b');
+    indexClean();
+    assert.equal(await fs.readFile(owner,'utf8'),modified);
+    const clicked = await click(apply);
+    await until(async () => view.editor.status.notice === 'editChoiceLinkChanged' || !await hasChoice(), 'B stale rejection or disposal');
+    assert.equal(await fs.readFile(file,'utf8'),before);
+    indexClean();
+    assert.equal(view.editor.status.undo,false);
+    sameTab();
+    if (clicked) assert.equal(view.editor.status.notice, 'editChoiceLinkChanged');
+    await until(async () => !await hasChoice(),'rejected apply removes stale choice without reopening the tab');
+    if (process.env.ESKA_BRANCH_SCREENSHOT) await ui.screenshot('branch-b.png');
+    const refresh = async () => {
+      await until(() => click('[data-edit-action=formMenu]'),'open Form menu');
+      await until(() => get(`(() => {const item = [...document.querySelectorAll('[role=menuitem]')].find(b => /^(Обновить|Refresh)$/i.test(b.textContent.trim())); if (!item) return false; item.click(); return true;})()`),'choose Refresh');
+      await until(() => !view.timer && !view.running,'manual Form refresh completed');
+    };
+    git('switch','choice-a');
+    await refresh();
+    await until(allow,'A offers a fresh owner filter');
+    // Refresh is also sufficient while no write is in flight.
+    git('switch','choice-b');
+    await refresh();
+    await until(async () => !await hasChoice(),'Refresh removes stale choices without any edit attempt');
+    git('switch','choice-a');
+    await refresh();
+    await until(allow,'A offers a fresh owner filter again');
+    const selected = await get('document.querySelector('+JSON.stringify(select)+')?.value');
+    assert.equal(selected,'');
+    assert.ok(await choose(second));
+    await until(() => enabled(apply),'fresh A preview ready');
+    assert.ok(await click(apply));
+    await until(async () => (await fs.readFile(file,'utf8')).includes(second+'</xr:DataPath>'),'fresh A committed');
+    indexClean();
+    await until(() => click(undo),'Undo explicitly applied A change');
+    await until(async () => await fs.readFile(file,'utf8')===before,'undo restores exact form bytes');
+    indexClean();
+    assert.equal(git('diff','--name-only','HEAD','--','src'),'');
+    sameTab();
+    const result={passed:true,locale:vscode.env.language,clicked};
+    await fs.writeFile(path.join(fixture.root,'host-result.json'),JSON.stringify(result));
+    console.log(JSON.stringify(result));
+  } finally { ui.close(); }
+};

@@ -302,3 +302,8 @@
 .form-frequent .form-edit-localized-row > input { min-width: 0; }
 
 .taxi-preview [data-form-drop-parent] { outline: 1px dashed var(--vscode-focusBorder); outline-offset: -2px; }
+
+.form-use-always{padding:6px 10px;border-bottom:1px solid var(--vscode-panel-border)}
+.form-use-always label{display:flex;align-items:center;gap:6px;width:fit-content;cursor:pointer}
+.form-use-always input{margin:0;width:14px;height:14px;accent-color:var(--vscode-button-background)}
+.form-use-always .form-edit-actions{justify-content:center;margin-top:5px}

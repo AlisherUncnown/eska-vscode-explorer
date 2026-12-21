@@ -62,6 +62,7 @@ h1 { font-size: 1.65em; font-weight: 600; line-height: 1.3; margin: 8px 0 0; ove
 .items { border-top: 1px solid var(--vscode-settings-headerBorder, var(--vscode-panel-border)); }
 .property { padding: 18px 0 20px; border-bottom: 1px solid var(--vscode-settings-headerBorder, var(--vscode-panel-border)); }
 .property-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }
+.property-choice-link-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 14px; }
 .property-name { margin: 0 0 10px; font-size: 1.02em; font-weight: 600; flex: 1; min-width: 0; }
 .boolean-property .property-name { margin-bottom: 0; }
 .property-name, .field-name { display: flex; align-items: center; gap: 9px; }
@@ -178,3 +179,31 @@ button.property-input { text-align: start; }
 .compact-properties .property-name:only-child { flex-basis: auto; }
 .compact-properties .boolean-property .property-name { margin-bottom: 0; }
 .comment-actions { grid-column: 1; justify-self: center; }
+
+/* Native-themed dropdown, attached to its field without changing the property grid. */
+.property-type-trigger { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.property-type-trigger span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.property-type-picker { position: fixed; z-index: 20; box-sizing: border-box; display: flex; flex-direction: column;
+  gap: 4px; padding: 5px; overflow: auto; overscroll-behavior: contain;
+  color: var(--vscode-editorWidget-foreground, var(--vscode-foreground));
+  background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
+  border: 1px solid var(--vscode-editorWidget-border, var(--vscode-focusBorder));
+  box-shadow: 0 3px 8px var(--vscode-widget-shadow); }
+.property-type-picker > input { width: 100%; min-width: 0; flex: none; }
+.property-type-options { min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.property-type-option { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 28px;
+  padding: 4px 7px; text-align: start; border: 1px solid transparent; background: transparent; color: inherit; }
+.property-type-option:hover, .property-type-option:focus-within { background: var(--vscode-list-hoverBackground); }
+.property-type-option[aria-pressed="true"] { background: var(--vscode-list-inactiveSelectionBackground); }
+.property-type-option:focus-visible { outline-offset: -2px; }
+.property-type-option span, .property-type-option small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.property-type-option small, .property-type-status { color: var(--vscode-descriptionForeground); }
+.property-type-status:not(:empty) { padding: 4px 7px; }
+.property-type-actions { display: flex; justify-content: flex-end; gap: 6px; flex: none; }
+.property-type-actions[hidden] { display: none; }
+
+.property-type-group > summary { cursor: pointer; min-height: 28px; padding: 5px 7px; color: var(--vscode-foreground); }
+.property-type-group > summary:hover, .property-type-group > summary:focus-visible { background: var(--vscode-list-hoverBackground); }
+.property-type-group > summary.has-selection { background: var(--vscode-list-inactiveSelectionBackground); }
+.property-type-group > div { padding-inline-start: 14px; }
+.property-type-more { width: 100%; text-align: start; }

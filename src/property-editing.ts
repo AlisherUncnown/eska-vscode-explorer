@@ -4,7 +4,8 @@ import type { PropertyKey, PropertyCaption } from "./properties.js";
 export interface FieldStep { key: PropertyKey; occurrence: number }
 export type PropertyChange = { kind: "text"; value: string } | { kind: "dataType"; key: PropertyKey }
   | { kind: "value"; key: PropertyKey | null; value: string }
-  | { kind: "types"; keys: PropertyKey[] } | { kind: "references"; values: string[] };
+  | { kind: "types"; keys: PropertyKey[] } | { kind: "references"; values: string[] }
+  | { kind: "addChoiceLink"; name: string; source: string } | { kind: "removeChoiceLink"; name: string };
 export interface ValueType {
   key: PropertyKey;
   caption: PropertyCaption;
@@ -19,10 +20,11 @@ export interface EditingField {
   captions: PropertyCaption[];
   caption?: PropertyCaption;
   options?: { value?: string; key?: PropertyKey; caption: PropertyCaption }[];
-  schema: { domain?: string; kind: "text" | "boolean" | "integer" | "unsignedInteger" | "decimal" | "enum" | "dataType" | "reference" | "value" | "types" | "references"; keys?: PropertyKey[]; values?: string[]; min?: number | string; max?: number | string; key?: PropertyKey | null; nullable?: boolean; types?: ValueType[] };
+  schema: { domain?: string; singleType?: true; kind: "text" | "boolean" | "integer" | "unsignedInteger" | "decimal" | "enum" | "dataType" | "reference" | "value" | "types" | "references"; keys?: PropertyKey[]; values?: string[]; min?: number | string; max?: number | string; key?: PropertyKey | null; nullable?: boolean; types?: ValueType[] };
 }
 export interface EditingSchema {
   contextSnapshot?: string | null;
+  choiceLinkList?: [FieldStep] | null;
   linkedObjects?: number;
   undoLinked?: boolean;
   redoLinked?: boolean;
@@ -72,11 +74,27 @@ function isReadOnlyProperties(value: unknown): boolean {
     && value.every(item => isRecord(item) && isPropertyKey(item.key) && typeof item.reason === "string"));
 }
 
+function isChoiceLinkList(value: unknown): boolean {
+  if (value == null) return true;
+  if (!Array.isArray(value) || value.length !== 1) return false;
+  const step: unknown = value[0];
+  return isRecord(step) && step.occurrence === 0 && isPropertyKey(step.key) && step.key.name === "ChoiceParameterLinks";
+}
+
+export function choiceLinkNames(schema: EditingSchema): string[] {
+  const list = schema.choiceLinkList;
+  if (!list) return [];
+  const key = list[0].key;
+  return schema.fields.filter(field => field.path.length === 3 && field.path[0]?.key.name === key.name
+    && field.path[0].key.namespace === key.namespace && field.path[0].occurrence === 0
+    && field.schema.domain === "choiceParameterName").map(field => field.value);
+}
+
 /** Validate the backend schema before exposing a write control or storing its file location. */
 export function editingSchema(value: unknown): EditingSchema {
   if (!isRecord(value) || typeof value.snapshot !== "string" || !/^[a-f0-9]{64}$/.test(value.snapshot)
     || !isWirePath(value.source) || typeof value.writable !== "boolean" || typeof value.undo !== "boolean"
-    || !isReadOnlyProperties(value.readOnlyProperties)
+    || !isReadOnlyProperties(value.readOnlyProperties) || !isChoiceLinkList(value.choiceLinkList)
     || ((value.undoLinked === true || value.redoLinked === true) && typeof value.contextSnapshot !== "string")
     || (value.contextSnapshot !== undefined && value.contextSnapshot !== null && (typeof value.contextSnapshot !== "string" || !/^[a-f0-9]{64}$/.test(value.contextSnapshot)))
     || (value.linkedObjects !== undefined && (!Number.isSafeInteger(value.linkedObjects) || (value.linkedObjects as number) < 0))
@@ -88,6 +106,7 @@ export function editingSchema(value: unknown): EditingSchema {
       || typeof field.value !== "string" || !Array.isArray(field.captions)
       || !isRecord(field.schema) || !["text", "boolean", "integer", "unsignedInteger", "decimal", "enum", "dataType", "reference", "value", "types", "references"].includes(String(field.schema.kind))
       || (field.schema.kind === "types" && (!["value", "reference", "eventSource", "cubeDimension", "cubeMeasure", "dimensionField", "functionReturn", "externalTableColumn", "predefinedCharacteristic"].includes(String(field.schema.domain))
+        || (field.schema.singleType !== undefined && field.schema.singleType !== true)
         || !Array.isArray(field.schema.keys) || !field.schema.keys.every(isPropertyKey)))
       || (field.schema.kind === "references" && (typeof field.schema.domain !== "string" || !Array.isArray(field.schema.values)
         || !field.schema.values.every(value => typeof value === "string")))

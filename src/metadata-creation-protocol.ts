@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { ExplorerError, isRecord, isWirePath, MAX_RESPONSE, type WirePath } from "./protocol.js";
 
-export type CreationKind = "attribute" | "table-part";
+export type CreationKind = "attribute" | "table-part" | "resource";
 export type Caption = Record<"ru-RU" | "en-US", string>;
 export interface CreationOption<T> { value: T; caption: Caption }
 export type CreateType = { kind: "string"; length: number; fixed: boolean }
@@ -16,6 +16,7 @@ export interface PreparedCreate {
   request: CreateRequest;
   identity: { uuid: string; table?: { typeId: string; valueId: string }; row?: { typeId: string; valueId: string } };
   expectedOutputSnapshot: string;
+  definedTypeSnapshot?: string;
 }
 export interface CreationSchema {
   owner: string; snapshot: string; writable: boolean; kinds: CreationKind[];
@@ -40,7 +41,7 @@ function invalid(): never { throw new ExplorerError("protocolInvalid"); }
 const text = (value: unknown): value is string => typeof value === "string" && value.length > 0;
 const integer = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
 const hash = (value: unknown): value is string => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
-const kind = (value: unknown): value is CreationKind => value === "attribute" || value === "table-part";
+const kind = (value: unknown): value is CreationKind => value === "attribute" || value === "table-part" || value === "resource";
 const caption = (value: unknown): value is Caption => isRecord(value) && text(value["ru-RU"]) && text(value["en-US"]);
 const dateFractions = (value: unknown): boolean => ["date", "time", "dateTime"].includes(String(value));
 const boolean = (value: unknown): boolean => typeof value === "boolean";

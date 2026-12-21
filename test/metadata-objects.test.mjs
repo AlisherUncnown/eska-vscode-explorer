@@ -98,7 +98,7 @@ function harness(root, options = {}) {
       async showErrorMessage(value,...items){assert.equal(inProgress,false);messages.push(value);return options.retry?items[0]:undefined;},
     } };
   const project=options.entry?.project??{info:{root:{kind:'object',objectId:'root'},type:'configuration',sourcePath:wire(root)}};
-  const entry=options.entry??{project,node:{id:{kind:'object',objectId:options.operation==='create'?'root':'original'},metadataKind:options.metadataKind??options.schema?.kindOptions[0]?.key??'catalog',parent:{kind:'collection',owner:'root',collection:{kind:'metadata',metadataKind:options.schema?.kindOptions[0]?.key??'catalog'}},label:{kind:'name',text:'Original'}}};
+  const entry=options.entry??{project,node:{id:{kind:'object',objectId:options.operation==='create'?'root':'original'},metadataKind:options.metadataKind??options.schema?.kindOptions[0]?.key??'catalog',parent:options.operation==='create'?null:{kind:'collection',owner:'root',collection:{kind:'metadata',metadataKind:options.schema?.kindOptions[0]?.key??'catalog'}},label:{kind:'name',text:'Original'}}};
   const tree={ async children(owner){if(options.tree)return options.tree.children(owner);return options.template&&owner.node.id.objectId===(options.entry?.node.id.objectId??'root')?[{project,node:{id:{kind:'object',objectId:options.template},metadataKind:options.schema.kindOptions[0].key,label:{kind:'name',text:'Original'}}}]:[];}, async request(_project,method,params){calls.push(method);assert.equal(inProgress,method==='metadata/previewObject'||method==='metadata/applyObject');
     if(options.tree){if(method==='metadata/previewObject')requests.push(structuredClone(params.request));return options.tree.request(_project,method,params);}
     if(method==='metadata/objectSchema'){schemaCalls.push(structuredClone(params));return {...options.schema??schema,...params.kind?{selectedKind:params.kind,initialFields:options.initialFields??[]}:{} };}
@@ -183,7 +183,7 @@ for(const operation of ['copy','create'])for(const field of [
 ])test(`${operation} corrects scoped ${field.property} from the shared schema`,async t=>{
   const root=await fixture(t),parent='opaque-owner',source='opaque-source';
   const project={info:{root:{kind:'object',objectId:'root'},type:'configuration',sourcePath:wire(root)}};
-  const entry={project,node:{id:{kind:'object',objectId:operation==='copy'?source:parent},metadataKind:field.key,
+  const entry={project,node:{id:{kind:'object',objectId:operation==='copy'?source:parent},metadataKind:operation==='copy'?field.key:field.key==='method'?'url-template':'http-service',
     parent:{kind:'collection',owner:operation==='copy'?parent:'root',collection:{kind:'metadata',metadataKind:field.key}},label:{kind:'name',text:'Original'}}};
   const value=harness(root,{operation,entry,retry:true,retryDomain:'object_property_conflict',retryDetails:{property:field.property,value:field.before},
     template:operation==='create'?source:undefined,initialFields:field.choices,
@@ -367,7 +367,9 @@ for(const locale of ['ru-RU','en-US'])test(`real object wizard fills required ch
     const parent=owner.node.id.objectId;
     const schema=objectSchema(await tree.request(project,'metadata/objectSchema',{parent,kind}),parent,kind);
     const expected=property?schema.propertyCaptions[property][locale]:undefined;
-    const value=harness(root,{operation:'create',tree,entry:owner,locale,
+    const where=(await tree.children(owner)).find(item=>item.node.id.kind==='collection'
+      && item.node.id.collection.kind==='metadata' && item.node.id.collection.metadataKind.toLowerCase()===kind.toLowerCase())??owner;
+    const value=harness(root,{operation:'create',tree,entry:where,locale,
       inputs:property&&!Array.isArray(answer)?[name,answer]:[name],
       pick(items,settings){
         if(settings.canPickMany) return items.filter(item=>answer.includes(item.value));
@@ -446,18 +448,29 @@ for(const locale of ['ru-RU','en-US'])test(`collection Add fixes the kind and ow
   }
   const catalog=await add(await collection(await tree.root(project),'catalog'),'ContextCatalog','Catalog',null);
   const owner=catalog.node.id.objectId;
-  await add(await collection(catalog,'attribute'),'Value','Attribute',owner);
+  const field=await add(await collection(catalog,'attribute'),'Value','Attribute',owner);
+  await add(field,'AnotherValue','Attribute',owner);
   const table=await add(await collection(catalog,'tabular-section'),'Lines','TabularSection',owner);
   await add(table,'Item','Attribute',table.node.id.objectId);
   await add(await collection(catalog,'form'),'Card','Form',owner);
+  const noGeneric=harness(root,{operation:'create',tree,entry:catalog,locale});
+  deferCleanup(t,()=>noGeneric.ui.dispose());assert.equal(await noGeneric.run(),undefined);assert.deepEqual(noGeneric.calls,[]);
+  const modules=async()=> (await tree.children(catalog)).find(entry=>entry.node.id.kind==='collection'&&entry.node.id.collection.kind==='modules');
+  assert.equal((await modules()).node.state,'empty');
+  assert.equal((await modules()).node.objectCreation,true);
   for(const role of ['object','manager']){
-    const value=harness(root,{operation:'create',tree,entry:catalog,locale,pick(items){return items.find(item=>item.role===role);}});
+    const value=harness(root,{operation:'create',tree,entry:await modules(),locale,pick(items,settings){
+      assert.equal(role,'object');assert.deepEqual(items.map(item=>item.role).sort(),['manager','object']);
+      assert.equal(settings.title,locale==='ru-RU'?'Какой модуль создать?':'Which module to create?');
+      assert.ok(items.every(item=>item.description===undefined));return items.find(item=>item.role===role);
+    }});
     deferCleanup(t,()=>value.ui.dispose());const node=await value.run();assert.deepEqual(node,{kind:'module',owner,role},JSON.stringify(value.messages));
     assert.equal(value.inputDefaults.length,0);assert.deepEqual(value.requests,[{operation:'create-module',owner,role}]);
     const module=await revealNode(tree,project,node);assert.equal(module.node.id.role,role);
   }
   const group=(await tree.children(catalog)).find(entry=>entry.node.id.kind==='collection'&&entry.node.id.collection.kind==='modules');
   assert.ok(group);
+  assert.equal(group.node.objectCreation,false);
   const exhausted=harness(root,{operation:'create',tree,entry:group,locale});deferCleanup(t,()=>exhausted.ui.dispose());
   assert.equal(await exhausted.run(),undefined);assert.equal(exhausted.requests.length,0);assert.equal(exhausted.inputDefaults.length,0);
   assert.equal((await tree.children(group)).length,2);

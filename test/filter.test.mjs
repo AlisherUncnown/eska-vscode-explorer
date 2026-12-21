@@ -91,7 +91,9 @@ test("real filters hide empty Common sections, retain object groups and reuse ca
     if (supportsRootFilter(top.project)) {
       assert.equal(named(all, "Константы").node.state, "empty");
       assert.ok(!shown.some(entry => label(entry) === "Константы"));
-      assert.ok(!all.some(entry => label(entry) === "Модули"), "binary-only root has no module group even with the filter off");
+      const modules = named(shown, "Модули");
+      assert.equal(modules.node.state, "empty", "binary modules do not appear as BSL children");
+      assert.deepEqual(await tree.children(modules), [], "empty creation target remains visible without phantom modules");
       const common = named(shown, "Общие");
       const commonChildren = await tree.children(common);
       assert.equal(named(commonChildren, "Роли").node.state, "empty");

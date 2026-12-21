@@ -1,10 +1,11 @@
 import { propertyContextMenu } from "../../out/properties-context-menu.js";
-import { editableFields, editorView } from "../../out/properties-editing.js";
+import { createTypePicker, editableFields, editorView } from "../../out/properties-editing.js";
 import { presentationView } from "./presentation.mjs";
 import { createPictureView } from "./picture.mjs";
 import { booleanValue, checklistEntry, childrenWithPaths, identity, isCollection, localizedEntries, searchable, summary, translated } from "./model.mjs";
 
 const vscode = acquireVsCodeApi();
+const typePicker = createTypePicker(message => vscode.postMessage(message));
 const search = document.getElementById("search");
 const items = document.getElementById("items");
 const sourceMenu = propertyContextMenu(items);
@@ -29,12 +30,13 @@ window.addEventListener("keydown", event => {
   if (!snapshot?.editing?.unlocked || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "z") return;
   const focused = document.activeElement;
   if (focused?.dataset.editId && snapshot.editing.drafts[focused.dataset.editId]) return;
-  if (focused === search) return;
+  if (focused === search || focused?.closest(".property-type-picker")) return;
   event.preventDefault();
   vscode.postMessage({ type: event.shiftKey ? "redo" : "undo", revision: snapshot.revision });
 });
 refresh.addEventListener("click", () => vscode.postMessage({ type: "refresh" }));
 window.addEventListener("message", event => {
+  if (event.data?.type === "typeChoices") { typePicker.receive(event.data); return; }
   if (event.data?.type !== "state") return;
   const active = document.activeElement;
   if (active?.dataset.editId) rememberedFocus = { id: active.dataset.editId, start: active.selectionStart, end: active.selectionEnd };
@@ -218,7 +220,7 @@ function propertyView(property, path, query) {
   const title = editors.length ? element("h2", "property-name", translated(property, snapshot.language, property.key.name)) : propertyName("h2", "property-name", property);
   if (directBoolean) {
     title.textContent = "";
-    title.append(editorView(document, property, editors, snapshot, input => vscode.postMessage(input)));
+    title.append(editorView(document, property, editors, snapshot, input => vscode.postMessage(input), typePicker));
     card.classList.add("boolean-property");
   }
   if (property.key.name === "Name" && snapshot.editing?.unlocked && snapshot.editing.schema?.renameAvailable) {
@@ -234,6 +236,19 @@ function propertyView(property, path, query) {
     title.append(document.createTextNode(" "), move);
   }
   head.append(title);
+  const linkKey = snapshot.editing?.schema?.choiceLinkList?.[0]?.key;
+  if (snapshot.editing?.unlocked && linkKey?.name === property.key.name && linkKey.namespace === property.key.namespace) {
+    const actions = element("div", "property-choice-link-actions");
+    for (const action of snapshot.choiceLinkRemovable ? ["addChoiceLink", "removeChoiceLink"] : ["addChoiceLink"]) {
+      const button = element("button", "source-button eska-link-button", snapshot.labels[action]);
+      button.type = "button";
+      button.id = action;
+      button.disabled = snapshot.editing.busy || snapshot.editing.blocked;
+      button.addEventListener("click", () => vscode.postMessage({ type: action, revision }));
+      actions.append(button);
+    }
+    head.append(actions);
+  }
   if (snapshot.sourceAvailable !== false && Number.isSafeInteger(property.index)) {
     const index = property.index;
     sourceMenu.bind(card, { label: snapshot.labels.openXml,
@@ -241,7 +256,7 @@ function propertyView(property, path, query) {
   }
   card.append(head);
   if (editors.length && !directBoolean) {
-    card.append(editorView(document, property, editors, snapshot, input => vscode.postMessage(input)));
+    card.append(editorView(document, property, editors, snapshot, input => vscode.postMessage(input), typePicker));
     if (property.value.kind === "record") {
       const original = disclosure(`${path}/readonly`, element("span", "", snapshot.labels.unchanged));
       original.append(valueView(property, path, childQuery(property, query)));
@@ -301,6 +316,7 @@ function render() {
   count.textContent = snapshot.status === "ready" ? labels.count.replace("{0}", String(matches.length)) : "";
   notice.textContent = snapshot.notice || (snapshot.status === "ready" && !matches.length
     ? query ? labels.noMatches : labels.empty : "");
+  typePicker.close();
   const hadMenu = sourceMenu.dismiss();
   items.replaceChildren(...matches.map(({ field, path }) => propertyView(field, path, query)));
   if (hadMenu) search.focus({ preventScroll: true });

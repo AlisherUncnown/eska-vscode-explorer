@@ -13,7 +13,7 @@ import type { FormSnapshot } from "./protocol.js";
 
 type RecordValue = Record<string, unknown>;
 type AssignedTarget = { kind: "element"; id: number } | { kind: "attribute" | "command" | "parameter"; name: string };
-type Context = { tree: MetadataTree; entry: TreeEntry; path: string; snapshot: FormSnapshot; origin: string };
+type Context = { tree: MetadataTree; entry: TreeEntry; path: string; snapshot: FormSnapshot; origin: string; useAlways: boolean; choiceLinks: boolean; choiceLinkAdds: boolean };
 type Request = { form: string; snapshot: string; operations: RecordValue[] };
 type Step = { operations: RecordValue[]; merge?: string };
 type Base = { context: Context; form: string; snapshot: string; schema: RecordValue; catalogRevision: number; typeOptionsHash?: string | undefined };
@@ -256,7 +256,10 @@ export class FormEditor {
     const application = context.snapshot.application;
     const previous = this.base?.context.tree === context.tree && this.base.context.entry.project === context.entry.project
       ? this.base : undefined;
-    const schemaParams = { form, includeTypes: true, ifTypeOptionsHash: previous?.typeOptionsHash ?? null };
+    const schemaParams = { form, includeTypes: true, ifTypeOptionsHash: previous?.typeOptionsHash ?? null,
+      ...(context.useAlways ? { includeUseAlways: true } : {}),
+      ...(context.choiceLinks ? { includeChoiceLinks: true } : {}),
+      ...(context.choiceLinkAdds ? { includeChoiceLinkAdds: true } : {}) };
     const requestSchema = () => context.tree.request(context.entry.project, "metadata/formEditSchema", schemaParams);
     const [value, history] = await Promise.all([
       cached ? requestSchema() : context.tree.request(context.entry.project, "metadata/formEditSchema", {
@@ -282,7 +285,17 @@ export class FormEditor {
       if (typeOptions === undefined && previous?.typeOptionsHash === typeOptionsHash) typeOptions = previous.schema.typeOptions;
       if (!isRecord(typeOptions)) throw new ExplorerError("protocolInvalid");
     }
-    const schema = { nodes, elementKinds, definitionKinds, propertyCaptions, choiceCaptions,
+    const useAlwaysPaths = context.useAlways && isRecord(value.useAlwaysPaths) ? value.useAlwaysPaths : undefined;
+    const listUseAlwaysPaths = context.useAlways && isRecord(value.listUseAlwaysPaths) ? value.listUseAlwaysPaths : undefined;
+    const choiceRows = (rows: unknown, added: boolean) => Array.isArray(rows)
+      ? rows.filter(link => isRecord(link) && isRecord(link.target) && link.target.kind === "element"
+        && Number.isSafeInteger(link.target.id) && typeof link.parameter === "string"
+        && (added ? link.source === undefined : typeof link.source === "string")
+        && Array.isArray(link.sources) && link.sources.every((source: unknown) => typeof source === "string"))
+      : undefined;
+    const choiceLinks = context.choiceLinks ? choiceRows(value.choiceLinks, false) : undefined;
+    const choiceLinkAdds = context.choiceLinkAdds ? choiceRows(value.choiceLinkAdds, true) : undefined;
+    const schema = { choiceLinks, choiceLinkAdds, nodes, elementKinds, definitionKinds, propertyCaptions, choiceCaptions, useAlwaysPaths, listUseAlwaysPaths,
       conditionalAppearance, dynamicListAppearance, typeOptions, additionalColumns, writable, styleItems: cached ? cached.styleItems : value.styleItems };
     const base = { context, form, snapshot, schema, catalogRevision, typeOptionsHash };
     await this.checkBase(base);
@@ -321,6 +334,10 @@ export class FormEditor {
         respond({ type: "formDraftResult", id, ...(selected ? { target: selected } : {}) });
       } catch (error) {
         this.fail(error, false);
+        if (!this.dirty && this.notice === "editChoiceLinkChanged") {
+          this.invalidateCatalogs();
+          this.changed(true);
+        }
         const references = error instanceof ExplorerError && Array.isArray(error.details?.paths)
           ? error.details.paths.filter(path => typeof path === "string").slice(0, 20) : [];
         respond({ type: "formDraftResult", id, message: this.message(error), references });
@@ -603,6 +620,7 @@ export class FormEditor {
         case "form_references": return "editReferences";
         case "form_invalid_xml": return "editInvalidXml";
         case "form_invalid":
+          if (error.details?.field === "choiceLink") return "editChoiceLinkChanged";
           if (error.details?.reason === "unsupported_attribute_rename") return "editRenameUnsupported";
           if (error.details?.reason === "used_standard_commands") return "editCommandInUse";
           if (error.details?.field === "form") return "editUnavailable";

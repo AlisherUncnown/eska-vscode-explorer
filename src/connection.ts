@@ -33,8 +33,14 @@ export type ConnectionState =
       analyzerConfiguration: boolean;
       queryEditing: QueryCapabilities | undefined;
       metadataCreation?: boolean;
+      definedStringCreation?: boolean;
+      definedResourceCreation?: boolean;
       metadataObjects?: boolean;
+      emptyModuleCollections?: boolean;
       documentFormWizard?: boolean;
+      formUseAlways?: boolean;
+      formChoiceLinkSource?: boolean;
+      formChoiceLinkAdd?: boolean;
       xdtoEditing?: boolean;
       styleColorOverride?: boolean;
       styleColorOverrides?: boolean;
@@ -376,8 +382,14 @@ export class Connection {
             wsImport: projectOnly(wsImportLimits),
             xdtoEditing: projectCapabilities?.xdtoEditing === true,
             metadataCreation: project && creationCapability(response),
+            definedStringCreation: projectCapabilities?.definedStringCreation === true,
+            definedResourceCreation: projectCapabilities?.definedResourceCreation === true,
             metadataObjects: project && objectCapability(response),
+            emptyModuleCollections: project && projectCapabilities?.emptyModuleCollections === true,
             formAuthoring: project && objectCapability(response, "formAuthoring"),
+            formChoiceLinkSource: minor >= 129 && projectCapabilities?.formChoiceLinkSource === true,
+            formChoiceLinkAdd: minor >= 130 && projectCapabilities?.formChoiceLinkAdd === true,
+            formUseAlways: minor >= 127 && projectCapabilities?.formUseAlways === true,
             documentFormWizard: minor >= 114 && projectCapabilities?.documentFormWizard === true,
             formEditor: project && formEditorCapability(response) && formsAuthoring?.draft === true,
             ...(layout ? { formLayout: layout } : {}),

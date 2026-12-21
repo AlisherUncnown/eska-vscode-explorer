@@ -75,6 +75,60 @@ test('native Designer XML snapshots preserve a partial stage and the original in
   assert.equal(await readFile(file,'utf8'),work);
 });
 
+
+test('partially staged UseAlways changes report the hidden field without implying polarity', {
+  skip: !process.env.ESKA_FORM_SNAPSHOT_BINARY,
+}, async t => {
+  const root = await mkdtemp(join(process.env.ESKA_TEST_ROOT, 'form-diff-use-always-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' });
+  const project = xml => JSON.parse(execFileSync(process.env.ESKA_FORM_SNAPSHOT_BINARY,
+    ['__form-snapshot'], { input: JSON.stringify(xml) }));
+  const forms = [
+    { file: 'Object.xml', name: 'Объект', type: 'DocumentObject.Заявка', settings: '' },
+    { file: 'List.xml', name: 'Список', type: 'DynamicList', settings:
+      '<Settings xsi:type="DynamicList"><ManualQuery>false</ManualQuery><DynamicDataRead>true</DynamicDataRead><MainTable>Document.Заявка</MainTable><ListSettings/></Settings>' },
+  ].map(item => {
+    const prefix = '<Form xmlns="http://v8.1c.ru/8.3/xcf/logform" xmlns:v8="http://v8.1c.ru/8.1/data/core" xmlns:cfg="http://v8.1c.ru/8.1/data/enterprise/current-config" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="2.20">'
+      + '<ChildItems>' + (item.settings
+        ? '<Table id="9" name="Список"><DataPath>Список</DataPath></Table>'
+        : '<InputField id="9" name="Номер"><DataPath>Объект.Number</DataPath></InputField>')
+      + '</ChildItems>'
+      + '<Attributes><Attribute id="1" name="' + item.name + '"><Type><v8:Type>cfg:' + item.type
+      + '</v8:Type></Type><MainAttribute>true</MainAttribute>';
+    const suffix = item.settings + '</Attribute></Attributes></Form>';
+    const field = item.name + '.Клиент';
+    return { ...item, field, xml: prefix + suffix,
+      stage: prefix + '<UseAlways><Field>' + field + '</Field></UseAlways>' + suffix };
+  });
+  git('init', '--quiet');
+  for (const { file, xml } of forms) await writeFile(join(root, file), xml);
+  git('add', '--', 'Object.xml', 'List.xml');
+  git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '--quiet', '-m', 'base');
+  for (const { file, stage } of forms) await writeFile(join(root, file), stage);
+  git('add', '--', 'Object.xml', 'List.xml');
+  for (const { file, xml } of forms) await writeFile(join(root, file), xml);
+  const index = await readFile(join(root, '.git/index'));
+  const api = { toGitUri: (file, ref) => [file, ref || 'index'] };
+  const snapshot = async uri => project(Array.isArray(uri)
+    ? git('show', uri[1] === 'index' ? ':' + uri[0] : uri[1] + ':' + uri[0])
+    : await readFile(join(root, uri), 'utf8'));
+  for (const { file, name, field, xml, stage } of forms) {
+    for (const [group, status, before, after] of [
+      ['index', Status.IndexModified, undefined, field],
+      ['working', Status.Modified, field, undefined],
+    ]) {
+      const pair = formVersionUris({ group, change: { uri: file, status } }, api);
+      const rows = compareForms(await snapshot(pair.before), await snapshot(pair.after));
+      assert.deepEqual(rows.map(row => [row.section, row.definition, row.mark, row.properties]),
+        [['attributes', name, '~', [['UseAlways/Field', before, after]]]]);
+    }
+    assert.equal(await readFile(join(root, file), 'utf8'), xml);
+    assert.equal(git('show', ':' + file), stage);
+  }
+  assert.deepEqual(await readFile(join(root, '.git/index')), index);
+});
+
 test("a failed visual comparison requires explicit XML consent and revalidates the same SCM row", async () => {
   const { createRequire } = await import("node:module");
   const { runInNewContext } = await import("node:vm");

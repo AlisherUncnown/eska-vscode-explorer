@@ -6,9 +6,11 @@ import { WsImportEditor } from "./ws-import.js";
 import { XdtoEditor } from "./xdto-editor.js";
 import { StyleColorOverrideEditor, styleColorOverrideTarget } from "./style-color-override.js";
 import { verifyCommittedSource } from "./metadata-object-review.js";
-import { MetadataObjects, type CommittedObject } from "./metadata-objects.js";
+import { MetadataObjects, objectCreationLocation, type CommittedObject } from "./metadata-objects.js";
+import { LegacyModuleCollections, isModuleCollection } from "./metadata-module-collections.js";
 import type { ObjectOperation } from "./metadata-object-protocol.js";
 import { MetadataCreation } from "./metadata-creation.js";
+import { creationSchema, type CreationSchema } from "./metadata-creation-protocol.js";
 import { configuredReadOnly, configuredReadOnlyResource } from "./editor-policy.js";
 import { revealHit, revealNode } from "./search.js";
 import { FormPreviewService } from "./form-preview/service.js";
@@ -131,6 +133,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
   private readonly sorting: ProjectSorting;
   private readonly expanded = new Map<string, boolean>();
   private readonly forms = new FormSources();
+  private readonly legacyModuleCollections = new LegacyModuleCollections();
   private readonly propertiesTabs: PropertyTabs;
   private readonly metadataCreation = new MetadataCreation(vscode, configuredReadOnly);
   private readonly textTemplateEditor = new TextTemplateEditor(vscode, configuredReadOnlyResource);
@@ -698,18 +701,26 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
           return tree === this.tree ? children : [];
         }
         if (entry && (!("node" in entry) || isModuleLeaf(entry))) return [];
-        if (entry && isForm(entry)) {
-          const rows = await this.forms.children(tree, entry);
-          const queries = await this.queryRows(tree, entry);
-          return tree === this.tree ? [...this.sorting.rows(entry.project, rows, this.treeLanguage,
-            row => message(this.treeLanguage, row.target === "form" ? "formSource" : "formModule")), ...queries] : [];
-        }
+        if (entry && isModuleCollection(entry) && entry.node.state === "empty") return [];
         const children: Element[] = [];
         if (entry) {
           const all = await tree.children(entry);
+          const state = this.connection.state;
+          const legacy = state.kind === "ready" && state.metadataObjects && !state.emptyModuleCollections
+            ? await this.legacyModuleCollections.get(tree, entry, all) : undefined;
+          const visible = legacy ? [legacy, ...all] : all;
+          if (isForm(entry)) {
+            const rows = await this.forms.children(tree, entry);
+            const queries = await this.queryRows(tree, entry);
+            const module = rows.some(row => row.target === "form") && !rows.some(row => row.target === "form-module")
+              ? visible.find(row => isModuleCollection(row) && row.node.objectCreation !== false) : undefined;
+            return tree === this.tree ? [...this.sorting.rows(entry.project, rows, this.treeLanguage,
+              row => message(this.treeLanguage, row.target === "form" ? "formSource" : "formModule")),
+              ...(module ? [module] : []), ...queries] : [];
+          }
           const hide = this.hideEmptyGroups(entry.project);
-          children.push(...this.sorting.children(entry.project, all, this.treeLanguage).filter((child) => !isHiddenSection(child, hide)
-            && !(directModuleRole(entry) && child.node.id.kind === "collection" && child.node.id.collection.kind === "modules")));
+          children.push(...this.sorting.children(entry.project, visible, this.treeLanguage).filter((child) =>
+            !isHiddenSection(child, hide) && !(directModuleRole(entry) && isModuleCollection(child) && child.node.state !== "empty")));
           children.push(...await this.queryRows(tree, entry));
         }
         else for (const row of this.projectGroups?.roots ?? tree.projects) {
@@ -841,11 +852,14 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
       ? supportsRootFilter(entry.project)
         ? this.hideEmptyGroups(entry.project) ? "eskaRootFiltered" : "eskaRootUnfiltered"
         : "eskaRoot"
-      : node.id.kind === "collection" ? collectionContexts[node.id.collection.kind]
+      : node.id.kind === "collection"
+        ? node.id.collection.kind === "modules" && node.objectCreation === false ? "eskaGroup" : collectionContexts[node.id.collection.kind]
         : node.id.kind === "standardAttribute" ? "eskaStandardAttribute" : commonModule ? "eskaCommonModule" : directModuleRole(entry) ? "eskaModuleObject" : formBranch ? "eskaForm" : "eskaMetadata";
     if (!node.parent && this.sorting.order(entry.project) === "alphabetical") item.contextValue += "Sorted";
-    if (node.creationKinds?.length && this.connection.state.kind === "ready" && this.connection.state.metadataCreation) item.contextValue += "Creatable";
-    else if (node.parent && node.objectCreation && this.connection.state.kind === "ready" && this.connection.state.metadataObjects) item.contextValue += "Parent";
+    const creation = node.parent && node.id.kind === "object" ? objectCreationLocation(entry) : undefined;
+    if (creation && (node.objectCreation || creation.kind === "collection")
+      && this.connection.state.kind === "ready" && this.connection.state.metadataObjects) item.contextValue += "Parent";
+    else if (node.creationKinds?.length && this.connection.state.kind === "ready" && this.connection.state.metadataCreation) item.contextValue += "Creatable";
     if (node.id.kind === "module" || directModuleRole(entry)) item.contextValue += "File";
     if (node.metadataKind === "xdto-package" && entry.project.info.type === "configuration"
       && this.connection.state.kind === "ready" && this.connection.state.xdtoEditing) item.contextValue += "Xdto";
@@ -1472,13 +1486,13 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
   }
 
   /** Creation shares the live metadata process and backend-defined owner/type schema. */
-  private async createMetadata(selected?: Element): Promise<void> {
+  private async createMetadata(selected?: Element, offered?: CreationSchema): Promise<void> {
     const tree = this.tree, state = this.connection.state, entry = selected ?? this.view.selection[0];
     if (!tree || state.kind !== "ready" || !state.metadataCreation || !vscode.workspace.isTrusted) return;
-    if (!entry || !("node" in entry) || !entry.node.creationKinds?.length || !tree.projects.includes(entry.project)) {
+    if (!entry || !("node" in entry) || (!offered && !entry.node.creationKinds?.length) || !tree.projects.includes(entry.project)) {
       void vscode.window.showInformationMessage(this.text("creationSelectOwner")); return;
     }
-    const objectId = await this.metadataCreation.run(tree, entry, () => this.tree, this.treeLanguage);
+    const objectId = await this.metadataCreation.run(tree, entry, () => this.tree, this.treeLanguage, offered?.kinds.includes("resource") ? "resource" : offered && "attribute", offered);
     if (!objectId || this.tree !== tree || this.disposed) return;
     try {
       const created = await revealHit(tree, entry.project, { objectId, node: { kind: "object", objectId } });
@@ -1492,7 +1506,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
   }
 
   /** Context actions retain the chosen project; palette creation asks when several projects are active. */
-  private async authorObject(operation: ObjectOperation, selected?: Element): Promise<void> {
+  private async authorObject(operation: ObjectOperation, selected?: Element, regular = false): Promise<void> {
     if (!this.tree) await this.connect(false);
     const tree = this.tree, state = this.connection.state;
     if (!tree || state.kind !== "ready" || !state.metadataObjects || !vscode.workspace.isTrusted) return;
@@ -1508,6 +1522,31 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
     }
     if (!("node" in entry) || entry.node.id.kind === "module" || !tree.projects.includes(entry.project)) return;
     const project = entry.project;
+    const location = !regular && operation === "create" && (state.definedStringCreation || state.definedResourceCreation) && state.metadataCreation && project.info.type === "configuration"
+      ? objectCreationLocation(entry) : undefined;
+    const namedResource = state.definedResourceCreation && location?.kind === "collection"
+      && location.metadataKind === "resource" && /^information-register:[^/]+$/.test(location.owner);
+    const namedTypeOwner = location && (namedResource ||
+      (location.kind === "collection" && location.metadataKind === "attribute" && /^(?:catalog|document):[^/]+$/.test(location.owner))
+      || ((location.kind === "direct" || (location.kind === "collection" && location.metadataKind === "attribute"))
+        && /^(?:catalog|document):[^/]+\/tabular-section:[^/]+$/.test(location.owner))
+    ) ? location.owner : undefined;
+    if (namedTypeOwner) {
+      const offered = creationSchema(await withProjectTreeProgress(vscode.window, () =>
+        tree.request(project, "metadata/creationSchema", { owner: namedTypeOwner })), namedTypeOwner);
+      if (this.tree !== tree || this.disposed) return;
+      if (offered.writable && offered.references.some(choice => choice.kind === "DefinedType")) {
+        if (namedResource) {
+          const named = this.text("creationNamedResource");
+          const type = await vscode.window.showQuickPick([named, this.text("creationRegularResource")]);
+          if (!type || this.tree !== tree || this.disposed) return;
+          if (type !== named) return this.authorObject(operation, entry, true);
+        }
+        const owner = await revealNode(tree, project, { kind: "object", objectId: namedTypeOwner });
+        if (this.tree === tree && !this.disposed) await this.createMetadata(owner, offered);
+        return;
+      }
+    }
     const identity = () => JSON.stringify([project.info.projectId, project.info.root.objectId,
       project.info.scope, project.info.rootPath, project.info.sourcePath]);
     const originalIdentity = identity();

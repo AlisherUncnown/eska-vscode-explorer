@@ -1,3 +1,5 @@
+import { FormChoiceLinkSource } from './FormChoiceLinkSource.js';
+import { FormUseAlways } from './FormUseAlways.js';
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from 'solid-js';
 import { isContextMenuKey, openXmlContext, xmlAction, xmlMenuKeys } from './xml-context-menu.js';
 import { PropertyPalette } from './PropertyPalette.jsx';
@@ -157,6 +159,27 @@ export function PropertyInspector(props) {
   const schema = () => state.editSchema;
   const editIndex = createMemo(() => formEditIndex(schema()));
   const editNode = createMemo(() => editIndex().get(targetKey(props.editTarget)));
+  const choiceLink = () => {
+    if (data() || !props.editTarget) return undefined;
+    const target = targetKey(props.editTarget);
+    const matches = link => targetKey(link.target) === target;
+    return schema()?.choiceLinks?.find(matches) ?? schema()?.choiceLinkAdds?.find(matches);
+  };
+  const useAlwaysPath = () => {
+    const row = data(), edit = schema();
+    if (row?.section !== 'attributes' || !edit) return;
+    return [edit.useAlwaysPaths, edit.listUseAlwaysPaths].some(paths => paths && Object.hasOwn(paths, row.path)) ? row.path : undefined;
+  };
+  const useAlwaysEnabled = () => {
+    const path = useAlwaysPath();
+    if (!path) return false;
+    const attr = editIndex().get(targetKey({kind: 'attribute', name: path.split('.', 1)[0]}));
+    const container = attr?.properties.find(({property}) => property.key.namespace === FORM_NS
+      && property.key.name === 'UseAlways')?.property.value;
+    const listed = container?.Record?.some(field => field.key.namespace === FORM_NS && field.key.name === 'Field'
+      && field.value.Text === path) ?? false;
+    return schema().listUseAlwaysPaths ? listed : !listed;
+  };
   const locale = () => state.locale.startsWith('ru') ? 'ru-RU' : 'en-US';
   const selection = createMemo(() => data() ? [] : c.selectedNodes());
   const multi = () => selection().length > 1;
@@ -288,6 +311,14 @@ export function PropertyInspector(props) {
           <Show when={canShow()}><InspectorIconButton icon="preview" label={state.strings.showOnForm} onClick={() => props.showOnForm(node())}/></Show>
         </div>
       </div>
+      <Show when={useAlwaysPath()} keyed>{path => <FormUseAlways path={path} enabled={useAlwaysEnabled()}
+        writable={c.writable() && !c.edit()} strings={state.strings}
+        apply={(path, enabled) => c.change([{kind: 'setUseAlways', path, enabled}])}/>}</Show>
+      <Show when={choiceLink()} keyed>{link => <FormChoiceLinkSource link={link}
+        writable={c.writable() && !c.edit()} strings={state.strings}
+        apply={(link, source) => c.change([source === null
+          ? {kind: 'removeChoiceLink', target: link.target, parameter: link.parameter}
+          : {kind: link.source === undefined ? 'addChoiceLink' : 'setChoiceLinkSource', target: link.target, parameter: link.parameter, source}])}/>}</Show>
       <Show when={usages().length}><section class="form-usage-list" aria-label={state.strings.usages}>
         <h4>{state.strings.usages} <span>{usages().length}</span></h4>
         <For each={usages().slice(0, usageLimit())}>{row =>
