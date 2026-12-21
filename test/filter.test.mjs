@@ -91,9 +91,16 @@ test("real filters hide empty Common sections, retain object groups and reuse ca
     if (supportsRootFilter(top.project)) {
       assert.equal(named(all, "Константы").node.state, "empty");
       assert.ok(!shown.some(entry => label(entry) === "Константы"));
-      const modules = named(shown, "Модули");
-      assert.equal(modules.node.state, "empty", "binary modules do not appear as BSL children");
-      assert.deepEqual(await tree.children(modules), [], "empty creation target remains visible without phantom modules");
+      if (type === "configuration") {
+        const modules = named(shown, "Модули");
+        assert.equal(modules.node.state, "empty", "binary modules do not appear as BSL children");
+        assert.equal(modules.node.objectCreation, true, "another configuration module can be created");
+        assert.deepEqual(await tree.children(modules), [], "the empty creation target has no phantom modules");
+      } else {
+        assert.ok(!all.some(entry => label(entry) === "Модули"),
+          "the root of this Patch extension has no writable module roles or BSL sources");
+      }
+      assert.equal(await readFile(join(fixture.source, "Ext", "SessionModule.bin"), "utf8"), "binary only");
       const common = named(shown, "Общие");
       const commonChildren = await tree.children(common);
       assert.equal(named(commonChildren, "Роли").node.state, "empty");
