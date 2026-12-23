@@ -84,18 +84,24 @@ export async function openFormDiff(entry: ScmFileEntry, ctx: ScmFileActionsConte
     if (!isRecord(model) || !isRecord(model.root)) throw new Error();
     return model;
   }
-  let models, revisions: [string | null, string | null];
+  let models, revisions: readonly [string | null, string | null];
   const head = entry.change.indexEntry?.head ?? ctx.repository.state.HEAD?.commit;
   const refs: [FormSide,FormSide] = entry.group === "index" ? ["head","index"] : ["index","working"];
   try {
-    revisions = await Promise.all([read(before),read(after)]);
-    // Do not share models across sides: the context may differ even when Form.xml is the same.
-    models = await Promise.all(revisions.map(async (xml,i) => {
-      const source = i === 0 && [Status.IndexRenamed,Status.IntentToRename].some(status => status === entry.change.status) ? entry.change.originalUri : uri;
-      const contextual = xml !== null && await scmContext(executable,ctx,source,refs[i]!,xml,head);
-      if (contextual) return contextual;
-      return {model:await project(xml), profile:undefined, limited:xml !== null, fingerprint:undefined};
-    }));
+    [revisions, models] = await vscode.window.withProgress({
+      location: vscode.ProgressLocation.Window,
+      title: ru ? "ESKA: Сравнение формы" : "ESKA: Comparing form",
+    }, async () => {
+      const revisions = await Promise.all([read(before),read(after)] as const);
+      // Do not share models across sides: the context may differ even when Form.xml is the same.
+      const models = await Promise.all(revisions.map(async (xml,i) => {
+        const source = i === 0 && [Status.IndexRenamed,Status.IntentToRename].some(status => status === entry.change.status) ? entry.change.originalUri : uri;
+        const contextual = xml !== null && await scmContext(executable,ctx,source,refs[i]!,xml,head);
+        if (contextual) return contextual;
+        return {model:await project(xml), profile:undefined, limited:xml !== null, fingerprint:undefined, automaticCommandsOmitted:false};
+      }));
+      return [revisions, models] as const;
+    });
   }
   catch {
     ctx.validate();
@@ -125,6 +131,7 @@ export async function openFormDiff(entry: ScmFileEntry, ctx: ScmFileActionsConte
     identical:revisions[0] !== null && revisions[0] === revisions[1],
     incomplete:JSON.stringify(models[0]?.model?.unmapped ?? null) !== JSON.stringify(models[1]?.model?.unmapped ?? null),
     limited:models.map(side=>side.limited),
+    automaticCommandsOmitted:models.map(side=>side.automaticCommandsOmitted),
     contextual:models.map(side=>!!side.fingerprint),
     locale,culture:Intl.DateTimeFormat().resolvedOptions().locale,os:process.platform,strings:formStrings(locale),
   };

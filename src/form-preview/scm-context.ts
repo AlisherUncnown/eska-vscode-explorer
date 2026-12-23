@@ -18,6 +18,7 @@ export interface ContextModel {
   model: Record<string, unknown>;
   profile: "taxi-8.3.27" | "version-8.5";
   limited: boolean;
+  automaticCommandsOmitted: boolean;
   fingerprint: string;
 }
 
@@ -151,6 +152,7 @@ export async function scmContext(executable: string, ctx: ScmFileActionsContext,
     const missingPicture = isRecord(appearance) && Array.isArray(appearance.appearance)
       && appearance.appearance.some(item => isRecord(item) && item.code === "picture_unavailable");
     return {model:value.model,profile:value.profile,limited:value.limited === true || missingPicture,
+      automaticCommandsOmitted:value.automaticCommandsOmitted === true,
       fingerprint:createHash("sha256").update(JSON.stringify([...inputs].sort(([a],[b]) => a.localeCompare(b,"en")))).digest("hex")};
   } catch { return; }
 }

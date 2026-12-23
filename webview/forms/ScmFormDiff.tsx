@@ -7,7 +7,8 @@ import { compareForms, comparisonSides, type ComparisonMessage, type ComparisonM
 import type { FormNode } from '../../src/form-preview/protocol.js';
 import type { createInputBorderPaintQueue } from './NativeInputBorder.jsx';
 import type { createNativeTextRuntime } from './native-text.js';
-import { caption, key } from './model.mjs';
+import { caption, key, property, text } from './model.mjs';
+import { localizedEntries } from '../../resources/properties/model.mjs';
 import { createKeyedSelection } from './keyed-selection.js';
 
 const aria = (value: boolean) => value ? 'true' : 'false';
@@ -234,7 +235,14 @@ export function ScmFormDiff({payload, xml, post, renderZoom, nativeText, schedul
     handle.addEventListener('pointermove',move);
     handle.addEventListener('lostpointercapture',stop,{once:true});
   }
-  const title = (row: FormChange) => caption(row.after ?? row.before,payload) || (row.after ?? row.before)?.name || row.definition || labels[4];
+  function title(row: FormChange) {
+    const node = row.after ?? row.before;
+    const value = property(row.definitionField, 'Title')?.value;
+    const items = value && localizedEntries(value);
+    const definitionTitle = items ? text({kind:'literal', items}, payload.locale, payload.strings)
+      : value?.kind === 'text' ? value.text : '';
+    return caption(node,payload) || node?.name || definitionTitle?.trim() || row.definition || labels[4];
+  }
   const detail = (row: FormChange) => [row.oldPath.join(' / '),row.newPath.join(' / ')].filter(Boolean).join(' → ');
   const statusLabel = (row: FormChange) => row.mark === '↗' && row.altered
     ? status['↗'] + (ru ? ' и изменено' : ' and changed') : status[row.mark];
@@ -278,7 +286,10 @@ export function ScmFormDiff({payload, xml, post, renderZoom, nativeText, schedul
     <section class={['diff-previews', {'diff-previews--paired':mode()===2}]}><For each={comparisonSides}>{i =>
       <Show when={mode()===i || mode()===2}><article data-side={i}>
         <h3>{labels[i]} <small>{payload.pairLabel[i]}</small></h3>
-        <Show when={payload.limited[i]}><p class="scm-form-context">{payload.contextual?.[i]
+        <Show when={payload.limited[i]}><p class="scm-form-context">{payload.automaticCommandsOmitted?.[i]
+          ? (ru ? 'Автоматические команды из конфигурации не загружены. Явные команды формы показаны.'
+            : 'Automatic commands from the configuration are not loaded. Explicit form commands are shown.')
+          : payload.contextual?.[i]
           ? (ru ? 'Некоторые ресурсы недоступны в этой версии.' : 'Some resources are unavailable in this revision.')
           : (ru ? 'Только XML формы: профиль приложения, стили и ресурсы не проверены.'
             : 'Form XML only: application profile, styles and resources are not verified.')}</p></Show>

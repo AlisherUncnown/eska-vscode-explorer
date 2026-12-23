@@ -35,7 +35,13 @@ exports.prepare = async fixture => {
   const move = xml.match(/<Button name="Action" id="3">.*?<\/Button>/s)?.[0];
   const remove = xml.match(/<LabelDecoration name="SecondLabel" id="8">.*?<\/LabelDecoration>/s)?.[0];
   assert.ok(move && remove);
-  const stageXml = xml.replace('First page','staged form title')
+  const localization = (en, ru) => `<v8:item><v8:lang>en</v8:lang><v8:content>${en}</v8:content></v8:item><v8:item><v8:lang>ru</v8:lang><v8:content>${ru}</v8:content></v8:item>`;
+  const ownerXml = await fs.readFile(form.owner,'utf8');
+  const ownerWithCaption = (en, ru) => ownerXml.replace('<ChildObjects>', `<ChildObjects><Attribute uuid="a7de123c-e8f2-49dd-9bc2-1978769c1099"><Properties><Name>ProbeCatalogAttribute</Name><Synonym>${localization(en,ru)}</Synonym><Type><v8:Type xmlns:xs="http://www.w3.org/2001/XMLSchema">xs:string</v8:Type></Type></Properties></Attribute>`);
+  const stageXml = xml
+    .replace('<InputField name="Name" id="2">', '<InputField name="BoundCaptionProbe" id="71"><DataPath>Object.ProbeCatalogAttribute</DataPath></InputField><InputField name="Name" id="2">')
+    .replace('</Attributes>', `<Attribute name="PlainDefinitionProbe" id="72"><Title>${localization('Form note','Примечание формы')}</Title><Type><v8:Type xmlns:xs="http://www.w3.org/2001/XMLSchema">xs:string</v8:Type></Type></Attribute><Attribute name="UnnamedCaptionProbe" id="74"><Type><v8:Type xmlns:xs="http://www.w3.org/2001/XMLSchema">xs:string</v8:Type></Type></Attribute></Attributes>`)
+    .replace('First page','staged form title')
     .replace(move,'').replace(remove,move)
     .replace('<LabelDecoration name="Label" id="6">','<LabelDecoration name="Inserted" id="73"><Title>Added field</Title></LabelDecoration><LabelDecoration name="Label" id="6">');
   assert.notEqual(stageXml,xml);
@@ -43,7 +49,9 @@ exports.prepare = async fixture => {
   await fs.writeFile(form.path,stageXml);
   await fs.writeFile(configuration,version85);
   await fs.writeFile(form.one,stage);
-  git('add','--',form.path,form.one,configuration,manifest);
+  await fs.writeFile(form.owner,ownerWithCaption('Stock item note','Примечание товара'));
+  git('add','--',form.path,form.one,form.owner,configuration,manifest);
+  await fs.writeFile(form.owner,ownerWithCaption('Unstaged note','Неиндексированное примечание'));
   await fs.writeFile(form.one,work);
   fixture.comparison = {image,stage,work};
 };
@@ -72,6 +80,25 @@ exports.run = async () => {
     }, 'staged form in SCM');
     await vscode.commands.executeCommand('eska.explorer.scm.diff',{...descriptor,webview:'eska.explorer.scm'});
     ui = await frame({selector:captured,state:{}});
+    const ru = vscode.env.language.startsWith('ru');
+    const wanted = ru ? ['Примечание товара','Примечание формы'] : ['Stock item note','Form note'];
+    const labels = await ui.evaluate(`(() => {
+      const row = name => [...document.querySelectorAll('.scm-form-row')]
+        .find(row => row.title.includes(name))?.querySelector('strong')?.textContent;
+      return [row('BoundCaptionProbe'),row('PlainDefinitionProbe'),row('UnnamedCaptionProbe')];
+    })()`);
+    await ui.screenshot('scm-form-captions.png');
+    assert.deepEqual(labels,[...wanted,'UnnamedCaptionProbe']);
+    assert.ok(await ui.evaluate(`[...document.querySelectorAll('article[data-side="1"] .taxi-field-label')]
+      .some(label => label.getAttribute('aria-label')?.includes(${JSON.stringify(wanted[0])}))`),
+    'the staged preview uses the synonym from the index, not its later working copy');
+    assert.deepEqual(await fs.readFile(index),originalIndex);
+    if (process.env.ESKA_HOST_CAPTIONS_ONLY === '1') {
+      await fs.writeFile(path.join(fixture.root,'host-result.json'),JSON.stringify({
+        passed:true, locale:vscode.env.language, labels, indexUnchanged:true,
+      }));
+      return;
+    }
     await ui.pointer('.scm-form-diff .wide-mode',true);
     let regions;
     try {

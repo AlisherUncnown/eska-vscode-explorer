@@ -31,6 +31,7 @@ export interface ComparisonPayload {
   identical: boolean;
   incomplete: boolean;
   limited: readonly boolean[];
+  automaticCommandsOmitted?: readonly boolean[];
   contextual: readonly boolean[];
   locale: string;
   culture: string;
@@ -50,6 +51,7 @@ export interface FormChange {
   mark: FormChangeMark;
   section?: Definitions;
   definition?: string;
+  definitionField?: FormDefinition | undefined;
   properties: PropertyChange[];
   oldPath: string[];
   newPath: string[];
@@ -151,7 +153,7 @@ export function compareForms(before: FormModel | null, after: FormModel | null):
     for (const name of new Set([...left.keys(), ...right.keys()])) {
       const old = left.get(name), next = right.get(name);
       const properties = propertyChanges(old ? fields(old) : new Map(), next ? fields(next) : new Map());
-      if (properties.length) rows.push({ key:JSON.stringify([section,name]), definition:name, section, properties, before:undefined, after:undefined,
+      if (properties.length) rows.push({ key:JSON.stringify([section,name]), definition:name, definitionField:next ?? old, section, properties, before:undefined, after:undefined,
         oldPath:old ? [section, name] : [], newPath:next ? [section, name] : [], mark:!old ? "+" : !next ? "−" : "~" });
     }
   }
