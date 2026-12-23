@@ -14,11 +14,15 @@ const maxInputs = 1024;
 const maxTotal = 48 * 1024 * 1024;
 
 export type FormSide = "head" | "index" | "working";
+/** A detected revision change must not be downgraded to an XML-only comparison. */
+export class StaleFormSnapshot extends Error {}
+
 export interface ContextModel {
   model: Record<string, unknown>;
   profile: "taxi-8.3.27" | "version-8.5";
   limited: boolean;
   automaticCommandsOmitted: boolean;
+  missingPicture: boolean;
   fingerprint: string;
 }
 
@@ -71,7 +75,7 @@ async function workFile(root: string, parts: readonly string[]): Promise<Buffer 
       if (!file.isFile() || file.size > maxFile) throw new Error("Form dependency exceeds size limit");
       const data = Buffer.alloc(file.size + 1);
       const {bytesRead} = await handle.read(data);
-      if (bytesRead !== file.size) throw new Error("Form dependency changed while reading");
+      if (bytesRead !== file.size) throw new StaleFormSnapshot();
       return data.subarray(0,bytesRead);
     } finally { await handle.close(); }
   } catch (error) {
@@ -89,37 +93,50 @@ async function projectContext(executable: string, path: string, read: (path: str
   child.stdin.on("error",()=>{});
   child.stdin.write(JSON.stringify(path)+"\n");
   try {
-    let output = "";
-    child.stdout.setEncoding("utf8");
+    // Each read request is a line. The (potentially large) final model has no newline.
+    const parts: Buffer[] = [];
+    let size = 0;
+    function parse(): unknown {
+      const bytes = Buffer.concat(parts, size);
+      parts.length = size = 0;
+      return JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(bytes));
+    }
     for await (const chunk of child.stdout) {
-      output += chunk;
-      if (Buffer.byteLength(output) > maxReceived) throw new Error("Context result exceeds size limit");
-      for (let newline = output.indexOf("\n"); newline >= 0; newline = output.indexOf("\n")) {
-        const message: unknown = JSON.parse(output.slice(0,newline));
-        output = output.slice(newline+1);
+      if (!Buffer.isBuffer(chunk)) throw new Error("Invalid form snapshot");
+      let start = 0;
+      while (start < chunk.length) {
+        const newline = chunk.indexOf(10, start);
+        const part = chunk.subarray(start, newline < 0 ? chunk.length : newline);
+        size += part.length;
+        if (size > maxReceived) throw new Error("Context result exceeds size limit");
+        if (part.length) parts.push(part);
+        if (newline < 0) break;
+        start = newline + 1;
+        const message = parse();
         if (!isRecord(message) || message.type !== "read" || typeof message.path !== "string") throw new Error("Invalid form snapshot");
         const value = await read(message.path);
         child.stdin.write(JSON.stringify(value?.toString("base64") ?? null)+"\n");
       }
     }
-    if (await exit === 0) return JSON.parse(output) as unknown;
+    if (await exit === 0) return parse();
   } finally { child.stdin.destroy(); if (child.exitCode === null) child.kill(); }
 }
 
-/** Build only from one side's exact point inputs. Unsupported/moving sides use an explicit XML-only fallback. */
+/** Unsupported context is optional. Changing inputs invalidate the entire pair. */
 export async function scmContext(executable: string, ctx: ScmFileActionsContext, source: vscode.Uri, side: FormSide,
   capturedXml: string, head: string | undefined): Promise<ContextModel | undefined> {
   try {
-    const root = await realpath(ctx.repository.rootUri.fsPath);
-    const path = relativePath(ctx.repository.rootUri.fsPath,source.fsPath);
+    const repository = ctx.source ?? ctx.repository;
+    const root = await realpath(repository.rootUri.fsPath);
+    const path = relativePath(repository.rootUri.fsPath,source.fsPath);
     const index = side === "index" ? await indexStamp(root) : undefined;
     if (side === "head" && !head?.match(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/)) return;
     async function read(name: string) {
       const parts = components(name);
       if (side === "working") return workFile(root,parts);
-      const file = vscode.Uri.joinPath(ctx.repository.rootUri,...parts);
+      const file = vscode.Uri.joinPath(repository.rootUri,...parts);
       const revision = side === "head" ? head! : "index";
-      if (ctx.repository.readComparisonBlob) return ctx.repository.readComparisonBlob(file,revision);
+      if (repository.readComparisonBlob) return repository.readComparisonBlob(file,revision);
       try {
         const uri = ctx.api.toGitUri(file,side === "head" ? revision : "");
         return Buffer.from(await vscode.workspace.fs.readFile(uri));
@@ -134,25 +151,35 @@ export async function scmContext(executable: string, ctx: ScmFileActionsContext,
       if (inputs.size >= maxInputs || inputs.has(name)) throw new Error("Invalid snapshot request");
       const bytes = await read(name);
       total += bytes?.length ?? 0;
-      if ((bytes?.length ?? 0) > maxFile || total > maxTotal) throw new Error("Form context exceeds size limit");
-      if (name === path && (!bytes || new TextDecoder("utf-8",{fatal:true}).decode(bytes) !== capturedXml)) {
-        throw new Error("Form XML changed before model capture");
+      if (name === path) {
+        // The first read was valid UTF-8. A missing or now undecodable blob is a different revision.
+        let xml: string | undefined;
+        if (bytes && bytes.length <= maxFile) {
+          try { xml = new TextDecoder("utf-8",{fatal:true}).decode(bytes); }
+          catch { throw new StaleFormSnapshot(); }
+        }
+        if (xml !== capturedXml) throw new StaleFormSnapshot();
       }
+      if ((bytes?.length ?? 0) > maxFile || total > maxTotal) throw new Error("Form context exceeds size limit");
       inputs.set(name,digest(bytes));
       return bytes;
     });
+    if (side === "index" && index !== await indexStamp(root)) throw new StaleFormSnapshot();
     if (!isRecord(value) || value.type !== "result" || !isRecord(value.model) || !isRecord(value.model.root)
-      || (value.profile !== "taxi-8.3.27" && value.profile !== "version-8.5") || !inputs.get(path)
-      || (side === "index" && index !== await indexStamp(root))) return;
+      || (value.profile !== "taxi-8.3.27" && value.profile !== "version-8.5") || !inputs.get(path)) return;
     // A worktree has no transaction ID. Reject a mixed capture rather than presenting it as exact.
     if (side === "working") {
-      for (const [file, hash] of inputs) if (digest(await read(file)) !== hash) return;
+      for (const [file, hash] of inputs) if (digest(await read(file)) !== hash) throw new StaleFormSnapshot();
     }
     const appearance = value.model.diagnostics;
-    const missingPicture = isRecord(appearance) && Array.isArray(appearance.appearance)
+    const missingPicture = value.missingPicture === true || isRecord(appearance) && Array.isArray(appearance.appearance)
       && appearance.appearance.some(item => isRecord(item) && item.code === "picture_unavailable");
-    return {model:value.model,profile:value.profile,limited:value.limited === true || missingPicture,
-      automaticCommandsOmitted:value.automaticCommandsOmitted === true,
+    const automaticCommandsOmitted = value.automaticCommandsOmitted === true;
+    return {model:value.model,profile:value.profile,limited:value.limited === true || missingPicture || automaticCommandsOmitted,
+      automaticCommandsOmitted,missingPicture,
       fingerprint:createHash("sha256").update(JSON.stringify([...inputs].sort(([a],[b]) => a.localeCompare(b,"en")))).digest("hex")};
-  } catch { return; }
+  } catch (error) {
+    if (error instanceof StaleFormSnapshot) throw error;
+    return;
+  }
 }

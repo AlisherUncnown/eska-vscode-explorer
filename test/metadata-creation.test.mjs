@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, writeFile, mkdir, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { creationCapability, creationSchema, creationPlan, creationPreview } from '../out/metadata-creation-protocol.js';
-import { MetadataCreation } from '../out/metadata-creation.js';
+import { MetadataCreation, typedCreationKind } from '../out/metadata-creation.js';
 import { MetadataTree, parseNode } from '../out/tree.js';
 import { Connection } from '../out/connection.js';
 import { ExplorerError } from '../out/protocol.js';
@@ -123,7 +123,13 @@ function harness(root, options = {}) {
         working = true;
         try { return await work(); } finally { working = false; }
       },
-      async showQuickPick(items, settings) { assert.equal(working, false); calls.push('pick'); return options.cancel === 'input' ? undefined : settings.canPickMany ? (options.composite ? items : [items[0]]) : options.kind === 'table-part' && items.some(item => item.value === 'table-part') ? items.find(item => item.value === 'table-part') : items[0]; },
+      async showQuickPick(items, settings) {
+        assert.equal(working, false);
+        calls.push('pick');
+        if (options.cancel === 'input' || (settings.canPickMany && options.cancel === 'type')) return;
+        if (settings.canPickMany) return options.composite ? items : [items[0]];
+        return options.kind === 'table-part' ? items.find(item => item.value === 'table-part') : items[0];
+      },
       async showInputBox() { calls.push('input'); return inputs.shift(); },
       createWebviewPanel() {
         let dispose, receive;
@@ -154,7 +160,12 @@ function harness(root, options = {}) {
   const tree = { async request(_project, method, params) {
     assert.equal(working, true);
     calls.push(method);
-    if (method === 'metadata/creationSchema') { const value = schema(); if (options.primitiveTypes) value.capabilities.primitiveTypes = options.primitiveTypes.map(type => ({ default: type, caption: caption(type.kind), key: {} })); return value; }
+    if (method === 'metadata/creationSchema') {
+      const value = schema();
+      if (options.duplicateCaptions) value.references.push({ ...value.references[0], object: 'other-reference' });
+      if (options.primitiveTypes) value.capabilities.primitiveTypes = options.primitiveTypes.map(type => ({ default: type, caption: caption(type.kind), key: {} }));
+      return value;
+    }
     if (method === 'metadata/previewCreate') { requests.push(params.request); return planFor(params.request); }
     assert.equal(method, 'metadata/create');
     if (options.uncertain) throw new ExplorerError('connectionLost');
@@ -167,6 +178,7 @@ function harness(root, options = {}) {
 
 for (const scenario of [
   { name: 'cancel initial input', cancel: 'input' }, { name: 'cancel review', cancel: 'review' },
+  { name: 'Escape at type selection', cancel: 'type' },
   { name: 'unsaved owner before preview', dirty: 'before' }, { name: 'unsaved owner during review', dirty: 'review' },
   { name: 'changed owner on disk', changed: true }, { name: 'read-only owner', readOnly: true },
   { name: 'replaced backend', stale: true }, { name: 'closed review tab', closed: true },
@@ -175,6 +187,7 @@ for (const scenario of [
   const value = harness(root, scenario); deferCleanup(t, () => value.creation.dispose());
   assert.equal(await value.run(), undefined);
   assert.equal(value.calls.filter(call => call === 'metadata/create').length, 0);
+  if (scenario.cancel === 'type') assert.deepEqual(value.calls, ['metadata/creationSchema','pick','input','pick']);
   assert.equal(value.tabs.length, 0);
   if (!scenario.changed) assert.deepEqual(await readFile(join(root, 'owner.xml')), original);
   if (scenario.dirty) assert.ok(value.messages.some(text => /несохран|unsaved/i.test(text)));
@@ -254,4 +267,31 @@ for (const locale of ['ru-RU', 'en-US']) test(`real Rust backend: preview, creat
   assert.equal(created.node.label.text, 'СозданЧерезExplorer');
   await assert.rejects(tree.request(project, 'metadata/create', { prepared: plan.prepared }), error => ['property_conflict', 'creation_collision'].includes(error.domain));
   assert.equal((await readFile(source.descriptor, 'utf8')).match(/<Name>СозданЧерезExplorer<\/Name>/g).length, 1);
+});
+
+test('matching reference captions preserve both opaque identities', async t => {
+  const root = await fixture(t); await writeFile(join(root, 'owner.xml'), original);
+  const value = harness(root, { composite: true, duplicateCaptions: true });
+  deferCleanup(t, () => value.creation.dispose());
+  assert.equal(await value.run(), 'opaque-new-object');
+  assert.deepEqual(value.requests[0].types.filter(type => type.kind === 'reference'), [
+    { kind: 'reference', object: 'opaque-reference' }, { kind: 'reference', object: 'other-reference' },
+  ]);
+});
+
+for (const owner of ['catalog:Customers', 'document:Order', 'catalog:Customers/tabular-section:Rows', 'document:Order/tabular-section:Rows']) {
+  test(`typed creation routes ${owner} without defined-type flags`, () => {
+    const hello = {apiVersion:{major:1,minor:48}, capabilities:{metadataCreation:{schemaVersion:1,enabled:true,preparedPlans:true}}};
+    const state = {metadataCreation:creationCapability(hello)};
+    const location = { kind: 'collection', owner, metadataKind: 'attribute' };
+    assert.equal(typedCreationKind(state, location), 'attribute');
+    assert.equal(typedCreationKind({metadataCreation:creationCapability({capabilities:{}})}, location), undefined);
+    assert.equal(typedCreationKind({metadataCreation:false, definedResourceCreation:true}, location), undefined);
+    if (owner.includes('/')) assert.equal(typedCreationKind(state, { kind: 'direct', owner }), 'attribute');
+  });
+}
+test('resource creation retains its explicit capability requirement', () => {
+  const location = { kind: 'collection', owner: 'information-register:Balances', metadataKind: 'resource' };
+  assert.equal(typedCreationKind({metadataCreation:true}, location), undefined);
+  assert.equal(typedCreationKind({metadataCreation:true, definedResourceCreation:true}, location), 'resource');
 });

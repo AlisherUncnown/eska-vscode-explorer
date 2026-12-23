@@ -42,7 +42,7 @@ exports.run = async () => {
   await vscode.commands.executeCommand('eska.explorer.connect');
   await vscode.commands.executeCommand('eska.explorer.scm.focus');
   const scm = await attachScm();
-  async function open(group) {
+  async function open(group, expectXml) {
     let context;
     await until(async () => {
       context = await scm.webview(`[...document.querySelectorAll('.scm-row')]
@@ -51,13 +51,22 @@ exports.run = async () => {
         .find(row => row.eskaScmGroup === ${JSON.stringify(group)})`);
       return context;
     }, 'renamed form in ' + group);
-    await vscode.commands.executeCommand('eska.explorer.scm.diff', { ...context, webview: 'eska.explorer.scm' });
+    const pending = vscode.commands.executeCommand('eska.explorer.scm.diff', { ...context, webview: 'eska.explorer.scm' });
+    if (expectXml) {
+      const text = vscode.env.language.startsWith('ru') ? 'Сравнить XML' : 'Compare XML';
+      const action = `[...document.querySelectorAll('.notification-list-item .monaco-button')]
+        .find(button => button.textContent.trim() === ${JSON.stringify(text)})`;
+      await until(() => scm.workbench(`!!${action}`), 'explicit comparison consent');
+      assert.equal(xmlOpened(),false);
+      await scm.workbench(`${action}.click()`);
+    }
+    await pending;
   }
   const xmlOpened = () => vscode.window.tabGroups.activeTabGroup.activeTab?.input instanceof vscode.TabInputTextDiff;
   let verifiedModes;
   try {
     for (const group of ['working', 'index']) {
-      await open(group);
+      await open(group, process.env.ESKA_ACCEPT_XML_ONLY === '1');
       if (process.env.ESKA_ACCEPT_XML_ONLY === '1') {
         await until(xmlOpened, 'XML fallback for a backend without form snapshots');
         await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
@@ -66,7 +75,8 @@ exports.run = async () => {
       const ui = await frame({ selector: '.scm-form-diff', state: {} });
       try {
         if (group === 'index' && !edited) {
-          assert.ok(await ui.evaluate("document.querySelector('.scm-form-diff aside').textContent.includes('XML contents are identical.')"));
+          const identical = vscode.env.language.startsWith('ru') ? 'Содержимое XML совпадает.' : 'XML contents are identical.';
+          await until(() => ui.evaluate(`document.querySelector('.scm-form-diff aside').textContent.includes(${JSON.stringify(identical)})`), 'identical XML notice');
         } else {
           await ui.pointer('.scm-form-diff aside button', true);
           const expected = group === 'index' ? ['First page', 'RC staged title'] : [workingBefore, 'RC work title'];
@@ -96,7 +106,7 @@ exports.run = async () => {
     }
     assert.equal(await fs.readFile(renamed, 'utf8'), work);
     await fs.writeFile(renamed, '<broken');
-    await open('working');
+    await open('working',true);
     await until(xmlOpened, 'XML fallback');
     assert.equal(await fs.readFile(renamed, 'utf8'), '<broken');
     assert.deepEqual(await fs.readFile(indexPath), index);
@@ -125,7 +135,8 @@ exports.run = async () => {
 async function exerciseMove(ui) {
   const panel = '.scm-form-diff', row = panel + ' aside button';
   assert.equal(await ui.evaluate("document.querySelectorAll('.scm-form-diff aside button').length"), 1);
-  assert.match(await ui.evaluate("document.querySelector('.scm-form-diff aside button').textContent"), /First pageMoved/);
+  const expectedMove = vscode.env.language.startsWith('ru') ? /First pageПеренесено/ : /First pageMoved/;
+  assert.match(await ui.evaluate("document.querySelector('.scm-form-diff aside button').textContent"), expectedMove);
   const wide = await ui.evaluate("getComputedStyle(document.querySelector('.wide-mode')).display !== 'none'");
   for (const index of wide ? [1, 0, 2, 1] : [1, 0, 1]) {
     const button = panel + ' nav button:nth-child(' + (index + 1) + ')';

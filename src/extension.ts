@@ -9,7 +9,7 @@ import { verifyCommittedSource } from "./metadata-object-review.js";
 import { MetadataObjects, objectCreationLocation, type CommittedObject } from "./metadata-objects.js";
 import { LegacyModuleCollections, isModuleCollection } from "./metadata-module-collections.js";
 import type { ObjectOperation } from "./metadata-object-protocol.js";
-import { MetadataCreation } from "./metadata-creation.js";
+import { MetadataCreation, typedCreationKind } from "./metadata-creation.js";
 import { creationSchema, type CreationSchema } from "./metadata-creation-protocol.js";
 import { configuredReadOnly, configuredReadOnlyResource } from "./editor-policy.js";
 import { revealHit, revealNode } from "./search.js";
@@ -73,6 +73,11 @@ interface Notice { label: string; inactive?: boolean; loading?: boolean; support
 type Element = TreeEntry | Notice | FormSource | WorkspaceEntry | QueryEntry | ProjectGroup;
 
 let active: Explorer | undefined;
+
+function iconFolder(kind: vscode.ColorThemeKind) {
+  return kind === vscode.ColorThemeKind.HighContrast ? "contrast"
+    : kind === vscode.ColorThemeKind.HighContrastLight ? "contrast-light" : "dark";
+}
 
 /** Activation starts workspace protection independently of whether the tree is expanded. */
 export function activate(context: vscode.ExtensionContext): unknown {
@@ -553,7 +558,13 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
     }
     this.disposables.push(vscode.commands.registerCommand("eska.explorer.sortObjects", (entry: Element) => this.toggleSortOrder(entry)));
     this.disposables.push(vscode.commands.registerCommand("eska.explorer.resetSortOrder", (entry: Element) => this.toggleSortOrder(entry)));
-    this.disposables.push(vscode.window.onDidChangeActiveColorTheme(() => this.changed.fire(undefined)));
+    let folder = iconFolder(vscode.window.activeColorTheme.kind);
+    this.disposables.push(vscode.window.onDidChangeActiveColorTheme(theme => {
+      const next = iconFolder(theme.kind);
+      if (folder === next) return;
+      folder = next;
+      this.changed.fire(undefined);
+    }));
     this.disposables.push(this.view.onDidExpandElement(({ element }) => {
       if ("key" in element) this.expanded.set(element.key, true);
     }));
@@ -1054,10 +1065,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
 
   /** Resolve bundled SVGs once per theme/type without file IO or backend requests while painting. */
   private metadataIcon(entry: TreeEntry, sourceIcon?: "form" | "module"): vscode.Uri {
-    const kind = vscode.window.activeColorTheme.kind;
-    const theme = kind === vscode.ColorThemeKind.HighContrast ? "contrast"
-      : kind === vscode.ColorThemeKind.HighContrastLight ? "contrast-light"
-      : "dark"; // Ordinary light and dark share identical artwork.
+    const theme = iconFolder(vscode.window.activeColorTheme.kind);
     const name = sourceIcon ?? iconName(entry.node, entry.project.info.type, this.tree?.parent(entry)?.node);
     const support = this.support.icon(entry);
     const key = support ? `support/generated/${theme}/${name}-${support}.svg` : `${theme}/${name}.svg`;
@@ -1486,19 +1494,21 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
   }
 
   /** Creation shares the live metadata process and backend-defined owner/type schema. */
-  private async createMetadata(selected?: Element, offered?: CreationSchema): Promise<void> {
+  private async createMetadata(selected?: Element, add?: { schema: CreationSchema; kind: "attribute" | "resource" }): Promise<void> {
     const tree = this.tree, state = this.connection.state, entry = selected ?? this.view.selection[0];
     if (!tree || state.kind !== "ready" || !state.metadataCreation || !vscode.workspace.isTrusted) return;
-    if (!entry || !("node" in entry) || (!offered && !entry.node.creationKinds?.length) || !tree.projects.includes(entry.project)) {
+    if (!entry || !("node" in entry) || (!add && !entry.node.creationKinds?.length) || !tree.projects.includes(entry.project)) {
       void vscode.window.showInformationMessage(this.text("creationSelectOwner")); return;
     }
-    const objectId = await this.metadataCreation.run(tree, entry, () => this.tree, this.treeLanguage, offered?.kinds.includes("resource") ? "resource" : offered && "attribute", offered);
+    const objectId = await this.metadataCreation.run(tree, entry, () => this.tree, this.treeLanguage, add?.kind, add?.schema);
     if (!objectId || this.tree !== tree || this.disposed) return;
     try {
       const created = await revealHit(tree, entry.project, { objectId, node: { kind: "object", objectId } });
       if (created && this.tree === tree && !this.disposed) {
         await this.expandRootForReveal(tree, entry.project);
         await this.revealInView(tree, created, { select: true, focus: true });
+        if (add && this.tree === tree && !this.disposed && tree.projects.includes(entry.project)
+          && projectEnabled(entry.project.info) && !entry.project.info.requiresReopen) await this.showProperties(created);
       }
     } catch (error) {
       this.output.warn(JSON.stringify({ event: "creation_reveal_failed", code: error instanceof ExplorerError ? error.code : "requestFailed" }));
@@ -1522,33 +1532,26 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
     }
     if (!("node" in entry) || entry.node.id.kind === "module" || !tree.projects.includes(entry.project)) return;
     const project = entry.project;
-    const location = !regular && operation === "create" && (state.definedStringCreation || state.definedResourceCreation) && state.metadataCreation && project.info.type === "configuration"
+    const location = !regular && operation === "create" && project.info.type === "configuration"
       ? objectCreationLocation(entry) : undefined;
-    const namedResource = state.definedResourceCreation && location?.kind === "collection"
-      && location.metadataKind === "resource" && /^information-register:[^/]+$/.test(location.owner);
-    const typedOwner = location && (namedResource || state.definedStringCreation && (
-      (location.kind === "collection" && location.metadataKind === "attribute" && /^(?:catalog|document):[^/]+$/.test(location.owner))
-      || ((location.kind === "direct" || (location.kind === "collection" && location.metadataKind === "attribute"))
-        && /^(?:catalog|document):[^/]+\/tabular-section:[^/]+$/.test(location.owner)))
-    ) ? location.owner : undefined;
-    if (typedOwner) {
+    const requestedKind = typedCreationKind(state, location);
+    if (requestedKind && location) {
+      const typedOwner = location.owner;
       const offered = creationSchema(await withProjectTreeProgress(vscode.window, () =>
         tree.request(project, "metadata/creationSchema", { owner: typedOwner })), typedOwner);
       if (this.tree !== tree || this.disposed) return;
       // Ordinary attributes need the typed wizard even when this configuration has
       // no defined types. A named resource still requires an available named choice.
-      const typedCreation = namedResource
-        ? offered.kinds.includes("resource") && offered.references.some(choice => choice.kind === "DefinedType")
-        : offered.kinds.includes("attribute");
-      if (offered.writable && typedCreation) {
-        if (namedResource) {
+      if (offered.writable && offered.kinds.includes(requestedKind)
+        && (requestedKind !== "resource" || offered.references.some(choice => choice.kind === "DefinedType"))) {
+        if (requestedKind === "resource") {
           const named = this.text("creationNamedResource");
           const type = await vscode.window.showQuickPick([named, this.text("creationRegularResource")]);
           if (!type || this.tree !== tree || this.disposed) return;
           if (type !== named) return this.authorObject(operation, entry, true);
         }
         const owner = await revealNode(tree, project, { kind: "object", objectId: typedOwner });
-        if (this.tree === tree && !this.disposed) await this.createMetadata(owner, offered);
+        if (this.tree === tree && !this.disposed) await this.createMetadata(owner, { schema: offered, kind: requestedKind });
         return;
       }
     }

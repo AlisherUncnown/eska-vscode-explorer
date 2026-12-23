@@ -22,3 +22,18 @@ test("one type-list control hides only overlapping individual type controls and 
   expect(editableFields(property,view([fields[1]!,fields[4]!])).map(item=>item.index)).toEqual([0,1]);
   expect(editableFields(property,{...view(fields),unlocked:false})).toEqual([]);
 });
+
+test("large schemas reuse an index without changing namespace or occurrence write addresses", () => {
+  const fields = Array.from({length:1500}, (_, i) => field([step(`Property${i}`)], "text"));
+  fields.push(field([step("Type", "other")], "dataType"), field([root], "types"), field([root,step("Type",core)], "dataType"));
+  const editing = view(fields);
+  const selected = {...property,key:step("Property1499").key};
+  const first = editableFields(selected,editing);
+  expect(first.map(item => item.index)).toEqual([1499]);
+  expect(first[0]!.field.path).toBe(fields[1499]!.path);
+  expect(editableFields(selected,editing)).toBe(first);
+  expect(editableFields(property,editing).map(item => item.index)).toEqual([1501]);
+  expect(editableFields({...property,key:step("Type","other").key},editing).map(item => item.index)).toEqual([1500]);
+  const updated = view([field([root],"dataType")]);
+  expect(editableFields(property,updated).map(item => item.index)).toEqual([0]);
+});

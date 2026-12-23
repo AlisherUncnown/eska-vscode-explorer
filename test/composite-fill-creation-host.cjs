@@ -26,6 +26,19 @@ exports.run = async () => {
   const app=await vscode.extensions.getExtension('1c-tooling.eska-explorer').activate();
   await vscode.commands.executeCommand('eska.explorer.connect');
   await until(()=>app.connection.state.kind==='ready','connected');
+  const { version, metadataCreation, definedStringCreation, definedResourceCreation } = app.connection.state;
+  const legacyFill = process.env.ESKA_SMOKE_EXPECT_OLD === '1';
+  if (legacyFill) {
+    assert.match(version,/^0\.(53|54)\.0$/u,'compatibility contract for the published backends');
+    assert.equal(metadataCreation,true);
+    if (version === '0.53.0') {
+      assert.equal(definedStringCreation,false);
+      assert.equal(definedResourceCreation,false);
+    }
+  }
+  const id=rootId+'/attribute:'+name;
+  const createdTab=()=>[...app.propertiesTabs.tabs.values()].find(t=>t.entry.node.id.objectId===id);
+  assert.equal(createdTab(),undefined);
   const [project]=(await app.getChildren()).filter(e=>e.node);
   const group=(await app.getChildren(project)).find(e=>e.node?.id.collection?.metadataKind===ownerKind);
   const object=(await app.getChildren(group)).find(e=>e.node?.id.objectId===ownerId);
@@ -58,12 +71,9 @@ exports.run = async () => {
       assert.notEqual(after,original);
       const fragment=after.slice(after.indexOf('<Name>'+name+'</Name>')).split('</Attribute>')[0];
       assert.match(fragment,/<v8:Type>xs:string<\/v8:Type>/);
-      const id=rootId+'/attribute:'+name;
-      let entry;
-      await until(async()=>entry=(await app.getChildren(attributes)).find(e=>e.node?.id.objectId===id),'default field appears');
-      await vscode.commands.executeCommand('eska.explorer.properties',entry);
-      const tab=[...app.propertiesTabs.tabs.values()].find(t=>t.entry.node.id.objectId===id);
-      await until(()=>tab?.panel.active&&tab.state.status==='ready','default field property card');
+      await until(async()=>(await app.getChildren(attributes)).some(e=>e.node?.id.objectId===id),'default field appears');
+      await until(()=>createdTab()?.panel.active&&createdTab().state.status==='ready','default field property card');
+      const tab=createdTab();
       const ui=await frame(tab);
       try { await ui.screenshot('wizard-before'); } finally {ui.close();}
       await fs.writeFile(path.join(root,'host-result.json'),JSON.stringify({passed:true,locale:vscode.env.language,baselineDefaultString:true}));
@@ -77,7 +87,7 @@ exports.run = async () => {
       if (value) await client.typeText(value); else await client.key('Backspace','Backspace',8);
       await until(()=>client.evaluate(`document.querySelector('.quick-input-widget input')?.value===${JSON.stringify(value)}`),'filter '+value);
     };
-    if (large) {
+    if (large && process.env.ESKA_SCREENSHOT_DIR) {
       // The visible list cannot show the thousands of choices at the same time.
       await client.screenshot(path.join(process.env.ESKA_SCREENSHOT_DIR,'large-picker.png'));
     }
@@ -94,9 +104,10 @@ exports.run = async () => {
       await client.click(...position);
       await until(()=>client.evaluate(`[...document.querySelectorAll('.quick-input-widget .monaco-list-row')].some(row=>row.innerText.includes(${JSON.stringify(reference)}) && !!row.querySelector('[aria-checked=true],input:checked'))`),'reference selected '+reference);
       assert.equal(await fs.readFile(file,'utf8'),original);
-      if(large && process.env.ESKA_CREATE_MODE==='escape-type') {
+      if(process.env.ESKA_CREATE_MODE==='escape-type') {
         await client.key('Escape','Escape',27);await pending;pending=undefined;
         assert.equal(await fs.readFile(file,'utf8'),original);
+        assert.equal(createdTab(),undefined,'Escape does not open a card');
         await fs.writeFile(path.join(root,'host-result.json'),JSON.stringify({passed:true,locale:vscode.env.language,escapedType:true}));
         return;
       }
@@ -110,7 +121,7 @@ exports.run = async () => {
       await until(()=>client.evaluate(`[...document.querySelectorAll('.quick-input-widget .monaco-list-row')].some(row=>row.innerText.includes(${JSON.stringify(selection[1])}) && !!row.querySelector('[aria-checked=true],input:checked'))`),'second reference survives filter');
       await filter('');
     }
-    if (enumProfile) await client.screenshot(path.join(process.env.ESKA_SCREENSHOT_DIR,'wizard-type-picker.png'));
+    if (enumProfile && process.env.ESKA_SCREENSHOT_DIR) await client.screenshot(path.join(process.env.ESKA_SCREENSHOT_DIR,'wizard-type-picker.png'));
     let ok;
     await until(async()=>ok=await client.evaluate("(()=>{const b=[...document.querySelectorAll('.quick-input-widget .monaco-button')].find(x=>/^(OK|ОК)$/i.test(x.textContent.trim()) && x.getClientRects().length);if(!b)return;const r=b.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]})()"),'confirm types');
     await client.click(...ok);
@@ -127,6 +138,7 @@ exports.run = async () => {
     await review.key(' ','Space',32);await pending;pending=undefined;
     if (cancel) {
       assert.equal(await fs.readFile(file,'utf8'),original);
+      assert.equal(createdTab(),undefined,'cancelling review does not open a card');
       await fs.writeFile(path.join(root,'host-result.json'),JSON.stringify({passed:true,locale:vscode.env.language,owner:rootId,cancelled:true}));
       return;
     }
@@ -135,13 +147,15 @@ exports.run = async () => {
     assert.ok(fragment.includes('<v8:Type>cfg:CatalogRef.'+selection[0]+'</v8:Type>'));
     assert.ok(fragment.includes('<v8:Type>cfg:'+referenceType+'.'+selection[1]+'</v8:Type>'));
     assert.equal((fragment.match(/<v8:Type>/gu)||[]).length,2,'exactly the two selected type identities');
+    await until(async()=>(await app.getChildren(attributes)).some(e=>e.node?.id.objectId===id),'created field appears');
+    await until(()=>createdTab()?.panel.active&&createdTab().state.status==='ready','created field property card opens automatically');
+    const tab=createdTab();
+    if (legacyFill) {
+      assert.doesNotMatch(fragment,/<FillChecking>/u);
+      await fs.writeFile(path.join(root,'host-result.json'),JSON.stringify({passed:true,locale:vscode.env.language,composite:true,legacyFill:true,version,owner:rootId}));
+      return;
+    }
     assert.match(fragment,/<FillChecking>DontCheck<\/FillChecking>/);
-    const id=rootId+'/attribute:'+name;
-    let entry;
-    await until(async()=>entry=(await app.getChildren(attributes)).find(e=>e.node?.id.objectId===id),'created field appears');
-    await vscode.commands.executeCommand('eska.explorer.properties',entry);
-    const tab=[...app.propertiesTabs.tabs.values()].find(t=>t.entry.node.id.objectId===id);
-    await until(()=>tab?.panel.active&&tab.state.status==='ready','created field property card');
     const ui=await frame(tab);
     try {
       await until(async()=>{
@@ -153,9 +167,11 @@ exports.run = async () => {
       const query='document.querySelector('+JSON.stringify('select[aria-label='+JSON.stringify(label)+']')+')';
       assert.equal(await ui.evaluate(query+'.value'),'DontCheck');
       const expected=after.replace(fragment,fragment.replace('<FillChecking>DontCheck</FillChecking>','<FillChecking>ShowError</FillChecking>'));
-      await ui.evaluate('(()=>{const c='+query+';c.value="ShowError";c.dispatchEvent(new Event("change",{bubbles:true}))})()');
+      const scroll = await ui.evaluate('(()=>{const c='+query+';c.scrollIntoView({block:"center"});c.focus({preventScroll:true});const y=scrollY;c.value="ShowError";c.dispatchEvent(new Event("change",{bubbles:true}));return y})()');
       await until(async()=>!tab.state.editing.busy&&(await fs.readFile(file,'utf8'))===expected,'exact new field mandatory');
-      await ui.evaluate(query+'.scrollIntoView({block:"center"})');
+      await ui.rendered();
+      assert.equal(await ui.evaluate('document.activeElement === '+query),true,'saved control retains focus');
+      assert.equal(await ui.evaluate('scrollY'),scroll,'saved card retains scroll position');
       if(enumProfile) await ui.screenshot('wizard-after');
       await ui.evaluate('(()=>{const c='+query+';c.value="DontCheck";c.dispatchEvent(new Event("change",{bubbles:true}))})()');
       await until(async()=>!tab.state.editing.busy&&(await fs.readFile(file,'utf8'))===after,'exact restore');

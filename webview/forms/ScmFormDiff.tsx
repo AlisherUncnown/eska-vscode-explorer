@@ -2,12 +2,12 @@ import { For, Show, createMemo, createSignal, onCleanup, snapshot } from 'solid-
 import { Preview } from './Preview.jsx';
 import { controller } from './controller.js';
 import { comparisonController } from './comparison-controller.mjs';
-import { compareForms, comparisonSides, type ComparisonMessage, type ComparisonMode, type ComparisonPayload,
+import { compareForms, comparisonSides, comparisonWarnings, type ComparisonMessage, type ComparisonMode, type ComparisonPayload,
   type ComparisonScroll, type ComparisonState, type FormChange, type FormChangeMark } from '../../src/form-preview/scm-comparison.js';
 import type { FormNode } from '../../src/form-preview/protocol.js';
 import type { createInputBorderPaintQueue } from './NativeInputBorder.jsx';
 import type { createNativeTextRuntime } from './native-text.js';
-import { caption, key, property, text } from './model.mjs';
+import { caption, key, property, nonemptyText } from './model.mjs';
 import { localizedEntries } from '../../resources/properties/model.mjs';
 import { createKeyedSelection } from './keyed-selection.js';
 
@@ -68,23 +68,21 @@ export function ScmFormDiff({payload, xml, post, renderZoom, nativeText, schedul
     for (let parent = subtreeParent(row); parent; parent = subtreeParent(parent))
       descendants.set(parent.key, (descendants.get(parent.key) ?? 0) + 1);
   }
-  const groups = createMemo(() => {
-    const result = new Map<string,FormChange[]>();
-    for (const row of rows) {
-      let parent = subtreeParent(row), top = row, hidden = false;
-      while (parent) {
-        if (!folded()[parent.key]) { hidden = true; break; }
-        top = parent; parent = subtreeParent(parent);
-      }
-      if (hidden) continue;
-      const path = top.newPath.length ? top.newPath : top.oldPath;
-      const name = top.section ? sectionName[top.section] : path.slice(1,-1).join(' / ') || (ru ? 'Форма' : 'Form');
-      const group = result.get(name) ?? [];
-      group.push(row);
-      result.set(name,group);
-    }
-    return [...result];
-  });
+  const grouped = new Map<string,FormChange[]>();
+  for (const row of rows) {
+    let top = row;
+    for (let parent = subtreeParent(top); parent; parent = subtreeParent(parent)) top = parent;
+    const path = top.newPath.length ? top.newPath : top.oldPath;
+    const name = top.section ? sectionName[top.section] : path.slice(1,-1).join(' / ') || (ru ? 'Форма' : 'Form');
+    const items = grouped.get(name) ?? [];
+    items.push(row);
+    grouped.set(name, items);
+  }
+  const groups = [...grouped].map(([name, rows]) => ({name, items:createMemo(() => rows.filter(row => {
+    for (let parent = subtreeParent(row); parent; parent = subtreeParent(parent))
+      if (!folded()[parent.key]) return false;
+    return true;
+  }))}));
   const scrolled: [ComparisonScroll,ComparisonScroll] = [{}, {}];
   let view: HTMLElement | undefined, pendingSave = 0, restoring = false;
   const sides = comparisonSides.map(i => {
@@ -134,8 +132,15 @@ export function ScmFormDiff({payload, xml, post, renderZoom, nativeText, schedul
     if (!row) return;
     selectChange(row);
     setNotice('');
-    let parent = subtreeParent(row);
-    while (parent) { const id = parent.key; setFolded(values => ({...values, [id]:true})); parent = subtreeParent(parent); }
+    setFolded(values => {
+      let next = values;
+      for (let parent = subtreeParent(row); parent; parent = subtreeParent(parent)) {
+        if (next[parent.key]) continue;
+        if (next === values) next = {...values};
+        next[parent.key] = true;
+      }
+      return next;
+    });
     if (!row.definition && mode() !== 2 && !(mode() === 0 ? row.before : row.after)) {
       setMode(row.after ? 1 : 0);
       setNotice(row.after ? (ru ? 'Добавленный элемент виден в «Стало».' : 'The added control is visible in After.')
@@ -239,9 +244,9 @@ export function ScmFormDiff({payload, xml, post, renderZoom, nativeText, schedul
     const node = row.after ?? row.before;
     const value = property(row.definitionField, 'Title')?.value;
     const items = value && localizedEntries(value);
-    const definitionTitle = items ? text({kind:'literal', items}, payload.locale, payload.strings)
+    const definitionTitle = items ? nonemptyText({kind:'literal', items}, payload.locale, payload.strings)
       : value?.kind === 'text' ? value.text : '';
-    return caption(node,payload) || node?.name || definitionTitle?.trim() || row.definition || labels[4];
+    return caption(node,payload,nonemptyText).trim() || node?.name || definitionTitle?.trim() || row.definition || labels[4];
   }
   const detail = (row: FormChange) => [row.oldPath.join(' / '),row.newPath.join(' / ')].filter(Boolean).join(' → ');
   const statusLabel = (row: FormChange) => row.mark === '↗' && row.altered
@@ -266,9 +271,9 @@ export function ScmFormDiff({payload, xml, post, renderZoom, nativeText, schedul
       <span class="scm-form-notice" role="status">{notice()}</span>
     </header>
     <aside><details open><summary>{labels[3]} <small>{rows.length}</small></summary>
-      <For each={groups()}>{([name,items]) => <section class="scm-form-group">
-        <h3>{name} <small>{items.length}</small></h3>
-        <For each={items}>{row => <div class="scm-form-change">
+      <For each={groups}>{({name,items}) => <section class="scm-form-group">
+        <h3>{name} <small>{items().length}</small></h3>
+        <For each={items()}>{row => <div class="scm-form-change">
           <button class="scm-form-row" data-row={row.key} aria-pressed={aria(selectedLine.has(row.key))} title={detail(row)} onClick={() => choose(row)}>
             <ChangeIcon mark={row.mark}/><span><strong>{title(row)}</strong><small>{statusLabel(row)}</small></span>
           </button>
@@ -286,13 +291,7 @@ export function ScmFormDiff({payload, xml, post, renderZoom, nativeText, schedul
     <section class={['diff-previews', {'diff-previews--paired':mode()===2}]}><For each={comparisonSides}>{i =>
       <Show when={mode()===i || mode()===2}><article data-side={i}>
         <h3>{labels[i]} <small>{payload.pairLabel[i]}</small></h3>
-        <Show when={payload.limited[i]}><p class="scm-form-context">{payload.automaticCommandsOmitted?.[i]
-          ? (ru ? 'Автоматические команды из конфигурации не загружены. Явные команды формы показаны.'
-            : 'Automatic commands from the configuration are not loaded. Explicit form commands are shown.')
-          : payload.contextual?.[i]
-          ? (ru ? 'Некоторые ресурсы недоступны в этой версии.' : 'Some resources are unavailable in this revision.')
-          : (ru ? 'Только XML формы: профиль приложения, стили и ресурсы не проверены.'
-            : 'Form XML only: application profile, styles and resources are not verified.')}</p></Show>
+        <For each={comparisonWarnings(payload,i)}>{message => <p class="scm-form-context">{message}</p>}</For>
         <Show when={!!sides[i]} fallback={<p>{ru ? 'Формы нет в этой версии.' : 'The form does not exist in this revision.'}</p>}>
           <Preview controller={sides[i]}/>
         </Show>

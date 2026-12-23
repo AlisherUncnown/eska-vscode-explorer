@@ -448,7 +448,10 @@ test("an incompatible type reports its dependent property without blocking the t
   const tab = await openEditable(f, schema);
   const message = { revision: tab.state.revision, request: 1, field: 0 };
   const loading = tab.receive({ ...message, type: "pickType" });
-  f.requests[2].resolve({ choices: [{ key: { namespace: "xs", name: "boolean" }, caption: { "ru-RU": "Булево" } }] });
+  f.requests[2].resolve({ choices: [
+    { key: { namespace: "xs", name: "boolean" }, caption: { "ru-RU": "Булево" } },
+    { key: schema.fields[0].schema.key, caption: { "ru-RU": "Строка" } },
+  ] });
   await loading;
   const picking = tab.receive({ ...message, type: "applyTypes", selection: [0] });
   const { ExplorerError } = await import("../out/protocol.js");
@@ -779,4 +782,47 @@ for (const [domain, title, detail] of [
   assert.deepEqual(JSON.parse(JSON.stringify(write.params.change)),{kind:'references',values:[salary,outside]});
   write.resolve({...response(),editing:{...schema,snapshot:'b'.repeat(64)}});
   await accepted.pending;
+});
+
+for (const missingIn of ['stored', 'draft']) test(`incomplete type choices cannot remove an unavailable ${missingIn} type`, async t => {
+  const f = fixture(t), schema = editable('');
+  const known = {namespace:'http://www.w3.org/2001/XMLSchema',name:'string'};
+  const missing = {namespace:'http://v8.1c.ru/8.1/data/enterprise/current-config',name:'CatalogRef.Missing'};
+  schema.fields[0].schema = {kind:'types',domain:'value',keys:missingIn === 'stored' ? [known,missing] : [known]};
+  const tab = await openEditable(f,schema);
+  await tab.receive({type:'ready'});
+  if (missingIn === 'draft') tab.editor.drafts[JSON.stringify(schema.fields[0].path)] = {kind:'types',keys:[known,missing]};
+  const message = {revision:tab.state.revision,field:0,request:1};
+  const loading = tab.receive({...message,type:'pickType'});
+  f.requests[2].resolve({choices:[{key:known,caption:{'ru-RU':'Строка'}},
+    {key:{...missing,namespace:'other'},caption:{'ru-RU':'Одноимённый тип'}}]});
+  await loading;
+  const reply = f.states.at(-1);
+  assert.equal(reply.type,'typeChoices');
+  assert.equal(reply.options,undefined,'incomplete choices cannot be applied');
+  assert.match(reply.error,/нет некоторых выбранных типов/);
+  await tab.receive({...message,type:'applyTypes',selection:[0]});
+  await tab.receive({...message,type:'closeTypePicker'});
+  await tab.receive({...message,type:'applyTypes',selection:[]});
+  assert.equal(f.requests.filter(request => request.method === 'metadata/updateProperty').length,0);
+});
+
+test('explicit removal of an available type writes once and publishes one completed save state', async t => {
+  const f = fixture(t), schema = editable('');
+  const keys = ['string','boolean'].map(name => ({namespace:'http://www.w3.org/2001/XMLSchema',name}));
+  schema.fields[0].schema = {kind:'types',domain:'value',keys};
+  const tab = await openEditable(f,schema);
+  await tab.receive({type:'ready'});
+  const message = {revision:tab.state.revision,field:0,request:1};
+  const loading = tab.receive({...message,type:'pickType'});
+  f.requests[2].resolve({choices:keys.map(key => ({key,caption:{'ru-RU':key.name}}))});
+  await loading;
+  const saving = tab.receive({...message,type:'applyTypes',selection:[0]});
+  assert.equal(f.requests[3].method,'metadata/updateProperty');
+  assert.deepEqual(JSON.parse(JSON.stringify(f.requests[3].params.change)),{kind:'types',keys:[keys[0]]});
+  const before = f.states.length;
+  f.requests[3].resolve({...response(),editing:{...schema,snapshot:'b'.repeat(64)}});
+  await saving;
+  assert.equal(f.states.length,before+1,'successful save publishes one final card update');
+  assert.equal(f.states.at(-1).editing.busy,false);
 });

@@ -138,24 +138,31 @@ test("a failed visual comparison requires explicit XML consent and revalidates t
   for (const [locale, decision, stale] of [
     ["ru", undefined, false], ["en", "Compare XML", false], ["ru", "Сравнить XML", true],
   ]) {
-    const calls = [];
+    const calls = [], reads = [], projections = [];
     let selecting;
     const warning = new Promise(resolve => { selecting = resolve; });
     const working = { scheme: "file", path: "/workspace/Forms/F/Ext/Form.xml", fsPath: "/workspace/Forms/F/Ext/Form.xml" };
     const index = { scheme: "git", path: working.path, ref: "index" };
     const vscode = {
       env: { language: locale },
-      workspace: { isTrusted: true, fs: { readFile: async () => new Uint8Array() } },
-      window: { showWarningMessage: (...args) => { calls.push(args); return warning; } },
+      ProgressLocation: { Window: 10 },
+      workspace: { isTrusted: true, fs: { readFile: async uri => { reads.push(uri); return Buffer.from(uri.ref ?? 'work'); } } },
+      window: {
+        withProgress: ({ location }, work) => { assert.equal(location, 10); return work(); },
+        showWarningMessage: (...args) => { calls.push(args); return warning; },
+      },
       commands: { executeCommand: async (...args) => { calls.push(args); } },
     };
     const mock = {
       vscode,
       "../reveal.js": { relativeFile: () => "Forms/F/Ext/Form.xml" },
       "node:fs/promises": { realpath: async path => path, lstat: async () => ({ isFile: () => true, size: 12 }) },
-      "../runtime-tools.js": { runtimeJson: async () => { throw new Error("malformed form"); } },
+      "../runtime-tools.js": { runtimeJson: async (exe, args, { input }) => {
+        projections.push([exe, ...args, input]);
+        throw new Error("malformed form");
+      } },
       "./window.js": {},
-      "./scm-context.js": { scmContext: async () => null },
+      "./scm-context.js": { scmContext: async () => undefined, StaleFormSnapshot: class extends Error {} },
     };
     const module = { exports: {} };
     runInNewContext(`(function (require, module, exports) {${source}\n})`, { TextDecoder })(
@@ -170,6 +177,8 @@ test("a failed visual comparison requires explicit XML consent and revalidates t
     );
     for (let i = 0; i < 10 && !calls.length; i++) await new Promise(resolve => setImmediate(resolve));
     const ru = locale === "ru";
+    assert.deepEqual(reads, [index, working, index, working], "both mutable versions are rechecked before offering XML");
+    assert.deepEqual(projections, [["eska","__form-snapshot","index"],["eska","__form-snapshot","work"]]);
     assert.deepEqual(calls, [[ru ? "Не удалось построить визуальное сравнение формы." : "Could not build a visual form comparison.",
       ru ? "Сравнить XML" : "Compare XML"]], "opening the comparison never opens XML before consent");
     invalid = stale;
@@ -178,4 +187,35 @@ test("a failed visual comparison requires explicit XML consent and revalidates t
     else assert.equal(await pending, true);
     assert.deepEqual(calls.slice(1), decision && !stale ? [["vscode.diff", index, working, "F"]] : []);
   }
+});
+
+import { comparisonWarnings } from '../out/form-preview/scm-comparison.js';
+
+test('comparison warnings are independent on each side, including older results without reasons', () => {
+  for (const locale of ['ru', 'en']) {
+    const commands = locale === 'ru' ? /Автоматические команды/ : /Automatic commands/;
+    const resources = locale === 'ru' ? /ресурсы недоступны/ : /resources are unavailable/;
+    for (const missing of [true,false]) for (const omitted of [true,false]) {
+      const payload = {locale,contextual:[true,true],limited:[missing || omitted,!missing || !omitted],
+        missingPicture:[missing,!missing],automaticCommandsOmitted:[omitted,!omitted]};
+      for (const i of [0,1]) {
+        const warnings = comparisonWarnings(payload,i);
+        assert.equal(warnings.some(value => commands.test(value)),payload.automaticCommandsOmitted[i]);
+        assert.equal(warnings.some(value => resources.test(value)),payload.missingPicture[i]);
+      }
+    }
+    const legacy = {locale,contextual:[true,false],limited:[true,true]};
+    assert.match(comparisonWarnings(legacy,0).join(' '),resources);
+    assert.match(comparisonWarnings(legacy,1).join(' '),/XML/);
+  }
+});
+
+test('removed definitions retain the title authored only on the before side', () => {
+  const title = {key:{namespace:'http://v8.1c.ru/8.3/xcf/logform',name:'Title'},
+    value:{kind:'localized',items:[{language:'en',content:'Before only'}]}};
+  const definition = {name:'OldNote',properties:[title]};
+  const rows = compareForms({...form([]),attributes:[definition]},form([]));
+  assert.equal(rows.length,1);
+  assert.equal(rows[0].mark,'−');
+  assert.equal(rows[0].definitionField,definition);
 });

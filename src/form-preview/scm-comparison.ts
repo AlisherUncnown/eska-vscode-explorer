@@ -32,6 +32,7 @@ export interface ComparisonPayload {
   incomplete: boolean;
   limited: readonly boolean[];
   automaticCommandsOmitted?: readonly boolean[];
+  missingPicture?: readonly boolean[];
   contextual: readonly boolean[];
   locale: string;
   culture: string;
@@ -39,6 +40,22 @@ export interface ComparisonPayload {
   strings: Record<string, string>;
   role: "main" | "detached";
   state?: ComparisonState;
+}
+
+export function comparisonWarnings(payload: ComparisonPayload, side: SideIndex): string[] {
+  const ru = payload.locale.startsWith("ru");
+  const commands = payload.automaticCommandsOmitted?.[side];
+  const messages: string[] = [];
+  if (commands) messages.push(ru
+    ? "Автоматические команды из конфигурации не загружены. Явные команды формы показаны."
+    : "Automatic commands from the configuration are not loaded. Explicit form commands are shown.");
+  if (payload.missingPicture?.[side] || (payload.limited[side] && !commands)) {
+    messages.push(payload.contextual[side]
+      ? (ru ? "Некоторые ресурсы недоступны в этой версии." : "Some resources are unavailable in this revision.")
+      : (ru ? "Только XML формы: профиль приложения, стили и ресурсы не проверены."
+        : "Form XML only: application profile, styles and resources are not verified."));
+  }
+  return messages;
 }
 
 export type ComparisonMessage = { type: "comparisonState"; state: ComparisonState }

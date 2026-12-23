@@ -858,6 +858,7 @@ export class MetadataChanges implements vscode.WebviewViewProvider, vscode.Dispo
       const project = this.projects.find(candidate => this.owns(repository, candidate.root));
       await executeFileAction(action, {
         formDiff: project && { executable:project.projectExecutable, extension:this.context.extensionUri },
+        source: selected[0]!.parent.parent.source,
         api, repository, ordinaryOpen, statusFresh: mutation || statusFresh, entries: entries.map(row => ({ group: row.parent.group, change: row.change, label: row.label })),
         text: (key, ...args) => this.text(key, ...args),
         validate: () => { validateGroup?.(); this.validateRows(entries, mutation); },
