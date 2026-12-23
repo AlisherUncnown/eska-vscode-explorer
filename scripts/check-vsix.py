@@ -99,6 +99,7 @@ def check(archive, source=None):
     assert (root / 'out/query-designer.js').is_file(), 'Missing bundled query webview'
     with zipfile.ZipFile(archive) as package:
         names = package.namelist()
+        assert not any(name.startswith(('extension/resources/icons/light/', 'extension/resources/icons/support/generated/light/')) for name in names), 'Duplicate normal-theme icon assets'
         assert len(names) == len(set(names)), 'Duplicate ZIP entries'
         assert package.testzip() is None, 'Invalid ZIP CRC'
         identity = ET.fromstring(package.read('extension.vsixmanifest')).find('.//{*}Identity')

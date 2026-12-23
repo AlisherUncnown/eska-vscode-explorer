@@ -49,7 +49,7 @@ async function themeChecks(ui, label) {
         const icon = document.querySelector('.form-tree-row.selected [data-form-artwork="field"]');
         return icon && getComputedStyle(icon).backgroundImage;
       })()`);
-      const assetTheme = kind === 'high-contrast' ? 'contrast' : kind === 'high-contrast-light' ? 'contrast-light' : kind;
+      const assetTheme = kind === 'high-contrast' ? 'contrast' : kind === 'high-contrast-light' ? 'contrast-light' : 'dark';
       assert.ok(artwork?.includes('/resources/icons/' + assetTheme + '/attribute.svg'), artwork);
       await ui.screenshot(`inspector-${kind}-${label}.png`);
     }

@@ -1057,7 +1057,7 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
     const kind = vscode.window.activeColorTheme.kind;
     const theme = kind === vscode.ColorThemeKind.HighContrast ? "contrast"
       : kind === vscode.ColorThemeKind.HighContrastLight ? "contrast-light"
-      : kind === vscode.ColorThemeKind.Light ? "light" : "dark";
+      : "dark"; // Ordinary light and dark share identical artwork.
     const name = sourceIcon ?? iconName(entry.node, entry.project.info.type, this.tree?.parent(entry)?.node);
     const support = this.support.icon(entry);
     const key = support ? `support/generated/${theme}/${name}-${support}.svg` : `${theme}/${name}.svg`;

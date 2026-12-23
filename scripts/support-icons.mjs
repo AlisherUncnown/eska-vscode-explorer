@@ -3,10 +3,11 @@ import { readFile, readdir, mkdir, rm, writeFile } from 'node:fs/promises';
 const root = new URL('../resources/icons/', import.meta.url);
 const symbols = ['lock', 'lock_open_right', 'no_encryption'];
 // Bundle composed SVGs so rendering needs neither filesystem reads nor background work.
-for (const theme of ['light', 'dark', 'contrast', 'contrast-light']) {
+// Clean obsolete generated Light assets from earlier builds; both normal themes use Dark.
+await rm(new URL('support/generated/', root), { recursive: true, force: true });
+for (const theme of ['dark', 'contrast', 'contrast-light']) {
   const folder = new URL(`${theme}/`, root);
   const output = new URL(`support/generated/${theme}/`, root);
-  await rm(output, { recursive: true, force: true });
   await mkdir(output, { recursive: true });
   for (const filename of await readdir(folder)) {
     const original = await readFile(new URL(filename, folder), 'utf8');

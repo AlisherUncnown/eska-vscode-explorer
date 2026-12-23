@@ -182,7 +182,7 @@ export class FormPreviewService implements vscode.Disposable {
   }
   /** Resolve trusted asset names once per view; the webview theme selects the artwork. */
   private inspectorArtwork(webview: vscode.Webview): string {
-    const themes = { light: "light", dark: "dark", "high-contrast": "contrast", "high-contrast-light": "contrast-light" };
+    const themes = { light: "dark", dark: "dark", "high-contrast": "contrast", "high-contrast-light": "contrast-light" };
     const base = vscode.Uri.joinPath(this.context.extensionUri, "resources", "icons");
     const rules = Object.entries(themes).flatMap(([theme, folder]) => Object.entries(inspectorIcons).map(([role, icon]) => {
       const uri = webview.asWebviewUri(vscode.Uri.joinPath(base, folder, `${icon}.svg`)).toString();

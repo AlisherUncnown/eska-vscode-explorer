@@ -47,8 +47,9 @@ exports.run = async function () {
   await explorer.expandRootForReveal(tree, root.project);
   let repaints = 0;
   const subscription = explorer.onDidChangeTreeData(() => repaints++);
+  const sharedUris = new Map();
   for (const [name, kind, folder] of [
-    ['Default Light Modern', vscode.ColorThemeKind.Light, 'light'],
+    ['Default Light Modern', vscode.ColorThemeKind.Light, 'dark'],
     ['Default Dark Modern', vscode.ColorThemeKind.Dark, 'dark'],
     ['Default High Contrast', vscode.ColorThemeKind.HighContrast, 'contrast'],
     ['Default High Contrast Light', vscode.ColorThemeKind.HighContrastLight, 'contrast-light'],
@@ -62,6 +63,8 @@ exports.run = async function () {
       assert.equal((await fs.stat(item.iconPath.fsPath)).isFile(), true);
       assert.equal(explorer.getTreeItem(entry).iconPath, item.iconPath, 'URI cache retained');
       assert.ok(item.accessibilityInformation.label);
+      if (kind === vscode.ColorThemeKind.Light) sharedUris.set(entry, item.iconPath);
+      if (kind === vscode.ColorThemeKind.Dark) assert.equal(item.iconPath, sharedUris.get(entry), 'normal themes share cached URI');
     }
     await explorer.view.reveal(quantity, { select: true, focus: false });
     await until(() => explorer.view.selection[0] === quantity, 'quantity selected');

@@ -917,7 +917,7 @@ class PropertyTab implements vscode.Disposable {
     const kinds = new Set(presentedItems(this.choices).map(item => item.metadataKind));
     return Object.fromEntries(Object.entries(metadataIcons).filter(([kind]) => kinds.has(kind)).map(([kind, name]) => [kind,
       Object.fromEntries(["light", "dark", "contrast", "contrast-light"].map(theme => [theme,
-        this.panel.webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, "resources", "icons", theme, `${name}.svg`)).toString()]))]));
+        this.panel.webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, "resources", "icons", theme === "light" ? "dark" : theme, `${name}.svg`)).toString()]))]));
   }
 
   /** Package local CSS/JS with a strict CSP; workspace text reaches the DOM only via textContent. */
