@@ -1526,23 +1526,28 @@ class Explorer implements vscode.TreeDataProvider<Element>, vscode.Disposable {
       ? objectCreationLocation(entry) : undefined;
     const namedResource = state.definedResourceCreation && location?.kind === "collection"
       && location.metadataKind === "resource" && /^information-register:[^/]+$/.test(location.owner);
-    const namedTypeOwner = location && (namedResource ||
+    const typedOwner = location && (namedResource || state.definedStringCreation && (
       (location.kind === "collection" && location.metadataKind === "attribute" && /^(?:catalog|document):[^/]+$/.test(location.owner))
       || ((location.kind === "direct" || (location.kind === "collection" && location.metadataKind === "attribute"))
-        && /^(?:catalog|document):[^/]+\/tabular-section:[^/]+$/.test(location.owner))
+        && /^(?:catalog|document):[^/]+\/tabular-section:[^/]+$/.test(location.owner)))
     ) ? location.owner : undefined;
-    if (namedTypeOwner) {
+    if (typedOwner) {
       const offered = creationSchema(await withProjectTreeProgress(vscode.window, () =>
-        tree.request(project, "metadata/creationSchema", { owner: namedTypeOwner })), namedTypeOwner);
+        tree.request(project, "metadata/creationSchema", { owner: typedOwner })), typedOwner);
       if (this.tree !== tree || this.disposed) return;
-      if (offered.writable && offered.references.some(choice => choice.kind === "DefinedType")) {
+      // Ordinary attributes need the typed wizard even when this configuration has
+      // no defined types. A named resource still requires an available named choice.
+      const typedCreation = namedResource
+        ? offered.kinds.includes("resource") && offered.references.some(choice => choice.kind === "DefinedType")
+        : offered.kinds.includes("attribute");
+      if (offered.writable && typedCreation) {
         if (namedResource) {
           const named = this.text("creationNamedResource");
           const type = await vscode.window.showQuickPick([named, this.text("creationRegularResource")]);
           if (!type || this.tree !== tree || this.disposed) return;
           if (type !== named) return this.authorObject(operation, entry, true);
         }
-        const owner = await revealNode(tree, project, { kind: "object", objectId: namedTypeOwner });
+        const owner = await revealNode(tree, project, { kind: "object", objectId: typedOwner });
         if (this.tree === tree && !this.disposed) await this.createMetadata(owner, offered);
         return;
       }

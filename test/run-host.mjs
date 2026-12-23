@@ -131,12 +131,15 @@ try {
     await rm(fixture.source, { recursive: true });
     await cp(source, fixture.source, { recursive: true });
   }
-  if (["form-use-always-host.cjs", "tabular-fill-properties-host.cjs", "property-single-type-picker-host.cjs", "form-choice-link-host.cjs", "form-choice-branch-host.cjs"].includes(basename(suite))) {
+  if (["form-use-always-host.cjs", "tabular-fill-properties-host.cjs", "batched-attribute-fill-host.cjs", "composite-fill-creation-host.cjs", "property-single-type-picker-host.cjs", "form-choice-link-host.cjs", "form-choice-branch-host.cjs"].includes(basename(suite))) {
     const key = basename(suite) === "form-use-always-host.cjs" ? "ESKA_USE_ALWAYS_NATIVE_FIXTURE" : ["form-choice-link-host.cjs", "form-choice-branch-host.cjs"].includes(basename(suite)) ? "ESKA_FORM_CHOICE_LINK_FIXTURE" : "ESKA_TABULAR_FILL_NATIVE_FIXTURE";
     const source = process.env[key];
     if (!source || !isAbsolute(source)) throw new Error(`Set ${key} to the native demo export.`);
     await rm(fixture.source, { recursive: true });
     await cp(source, fixture.source, { recursive: true });
+    if (basename(suite) === "composite-fill-creation-host.cjs" && process.env.ESKA_BATCH_FILL_FILTER === "1") {
+      await (await import("./fixture.mjs")).addLargeCreationTypeRegistry(fixture);
+    }
     if (basename(suite) === "form-use-always-host.cjs" && process.env.ESKA_USE_ALWAYS_WIN854 === "1") {
       await writeFile(join(fixture.root, "eska.toml"), "[project]\ntype='configuration'\nsource='src'\n[build]\nplatform_version='8.5.4.2072'\n");
     }
