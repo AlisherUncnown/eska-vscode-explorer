@@ -11,6 +11,11 @@ exports.run = async () => {
   const explorer = await vscode.extensions.all.find(item => item.packageJSON.name === 'eska-explorer').activate();
   await vscode.commands.executeCommand('eska.explorer.connect');
   await vscode.commands.executeCommand('workbench.action.closeAuxiliaryBar');
+  // Exercise the inspection contract with an explicit read-only source rule.
+  // The navigation suite separately asserts native editable Font controls.
+  const files = vscode.workspace.getConfiguration('files', vscode.Uri.file(file));
+  const previous = files.inspect('readonlyInclude')?.globalValue;
+  await files.update('readonlyInclude', { ...previous, '**/Form.xml': true }, vscode.ConfigurationTarget.Global);
   const document = await vscode.workspace.openTextDocument(vscode.Uri.file(file));
   await vscode.commands.executeCommand('eska.explorer.previewForm', document.uri);
   const service = explorer.formPreview;
@@ -19,11 +24,13 @@ exports.run = async () => {
   await until(async () => await ui.evaluate("!!document.querySelector('.taxi-input')"), 'field rendered');
   await ui.evaluate("document.querySelector('.taxi-input').click()");
   const field = view.snapshot.model.root.children.find(node => node.name === 'Group').children.find(node => node.name === 'Name');
+  await until(() => view.editor?.status.notice === 'editLocked' && !view.editor?.schema?.writable, 'read-only form context');
   await until(() => view.selected?.key.value === field.identity.key.value && (!view.client.limits.propertyPalette
     || view.palette?.revision === view.snapshot.revision && view.palette.identity.key.value === field.identity.key.value), 'input palette request completed');
   const catalogued = view.palette?.rows?.some(row => row.id === 'platform:Visible') === true;
   const visibleRow = catalogued ? '[data-palette-id="platform:Visible"]' : '[data-property-name=Visible]';
-  await until(() => ui.evaluate(`!!document.querySelector(${JSON.stringify('.form-properties '+visibleRow)})`), 'input properties selected');
+  try { await until(() => ui.evaluate(`!!document.querySelector(${JSON.stringify('.form-properties '+visibleRow)})`), 'input properties selected'); }
+  catch (error) { console.log('INSPECTOR-DIAGNOSTIC',JSON.stringify({selected:view.selected,palette:view.palette?.rows?.map(row=>row.id),dom:await ui.evaluate("document.querySelector('.form-pane--properties')?.innerText")})); throw error; }
   const ru = vscode.env.language.startsWith('ru');
   await ui.evaluate("document.querySelector('.form-properties [data-property-name=Events] summary').click()");
   await until(async () => await ui.evaluate("document.querySelectorAll('.form-properties [data-property-name=Events] details[open] .form-property-qualifiers').length===2"), 'nested event annotations expanded');
@@ -76,6 +83,7 @@ exports.run = async () => {
   service.receive = receive; service.failure = failure;
   assert.equal(vscode.window.activeTextEditor.document.getText(vscode.window.activeTextEditor.selection), '<Visible>true</Visible>');
   main.panel.reveal();
+  await files.update('readonlyInclude', previous, vscode.ConfigurationTarget.Global);
   const text = document.getText(), edit = new vscode.WorkspaceEdit();
   edit.replace(document.uri, new vscode.Range(document.positionAt(0), document.positionAt(text.length)), text.replace('<Visible>true</Visible>', '<Visible>false</Visible>'));
   assert.equal(await vscode.workspace.applyEdit(edit), true);

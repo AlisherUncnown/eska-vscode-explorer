@@ -524,6 +524,14 @@ class VsixPayloadTests(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, output):
             self.module.check(self.archive, self.source)
 
+    def test_duplicate_normal_theme_icons_are_rejected(self):
+        for name in ('resources/icons/light/catalog.svg',
+                     'resources/icons/support/generated/light/catalog-lock.svg'):
+            with self.subTest(name=name):
+                self.package(extra={name: '<svg/>'})
+                with self.assertRaisesRegex(AssertionError, 'Duplicate normal-theme icon assets'):
+                    self.module.check(self.archive, self.source)
+
     def test_compressed_payload_cannot_hide_installed_or_javascript_growth(self):
         """Each budget rejects a real archive independently of its compression ratio."""
         name = 'out/extension.js'

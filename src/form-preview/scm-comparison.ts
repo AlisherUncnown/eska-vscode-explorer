@@ -31,6 +31,8 @@ export interface ComparisonPayload {
   identical: boolean;
   incomplete: boolean;
   limited: readonly boolean[];
+  automaticCommandsOmitted?: readonly boolean[];
+  missingPicture?: readonly boolean[];
   contextual: readonly boolean[];
   locale: string;
   culture: string;
@@ -38,6 +40,22 @@ export interface ComparisonPayload {
   strings: Record<string, string>;
   role: "main" | "detached";
   state?: ComparisonState;
+}
+
+export function comparisonWarnings(payload: ComparisonPayload, side: SideIndex): string[] {
+  const ru = payload.locale.startsWith("ru");
+  const commands = payload.automaticCommandsOmitted?.[side];
+  const messages: string[] = [];
+  if (commands) messages.push(ru
+    ? "Автоматические команды из конфигурации не загружены. Явные команды формы показаны."
+    : "Automatic commands from the configuration are not loaded. Explicit form commands are shown.");
+  if (payload.missingPicture?.[side] || (payload.limited[side] && !commands)) {
+    messages.push(payload.contextual[side]
+      ? (ru ? "Некоторые ресурсы недоступны в этой версии." : "Some resources are unavailable in this revision.")
+      : (ru ? "Только XML формы: профиль приложения, стили и ресурсы не проверены."
+        : "Form XML only: application profile, styles and resources are not verified."));
+  }
+  return messages;
 }
 
 export type ComparisonMessage = { type: "comparisonState"; state: ComparisonState }
@@ -50,6 +68,7 @@ export interface FormChange {
   mark: FormChangeMark;
   section?: Definitions;
   definition?: string;
+  definitionField?: FormDefinition | undefined;
   properties: PropertyChange[];
   oldPath: string[];
   newPath: string[];
@@ -151,7 +170,7 @@ export function compareForms(before: FormModel | null, after: FormModel | null):
     for (const name of new Set([...left.keys(), ...right.keys()])) {
       const old = left.get(name), next = right.get(name);
       const properties = propertyChanges(old ? fields(old) : new Map(), next ? fields(next) : new Map());
-      if (properties.length) rows.push({ key:JSON.stringify([section,name]), definition:name, section, properties, before:undefined, after:undefined,
+      if (properties.length) rows.push({ key:JSON.stringify([section,name]), definition:name, definitionField:next ?? old, section, properties, before:undefined, after:undefined,
         oldPath:old ? [section, name] : [], newPath:next ? [section, name] : [], mark:!old ? "+" : !next ? "−" : "~" });
     }
   }

@@ -37,6 +37,33 @@ export async function createTreeProject(root, type = "configuration") {
   return { root, source, descriptor: join(source, "Тест.xml"), module: join(source, "Тест", "Ext", "ObjectModule.bsl") };
 }
 
+/** Metadata-only type picker stress fixture. Never import these descriptors into 1C. */
+export async function addLargeCreationTypeRegistry(fixture) {
+  const { readFile } = await import("node:fs/promises");
+  const config = join(fixture.source, "Configuration.xml");
+  const registrations = [];
+  let serial = 0;
+  for (const [kind, folder] of [["Catalog", "Catalogs"], ["Document", "Documents"], ["Enum", "Enums"]]) {
+    const directory = join(fixture.source, folder);
+    await mkdir(directory, { recursive: true });
+    for (let index = 0; index < 400; index++) {
+      const name = `Probe${kind}${String(index).padStart(4, "0")}`;
+      const synonym = '<Synonym xmlns:v8="http://v8.1c.ru/8.1/data/core">'
+        + '<v8:item><v8:lang>ru</v8:lang><v8:content>Совпадающий синоним</v8:content></v8:item>'
+        + '<v8:item><v8:lang>en</v8:lang><v8:content>Duplicate display label</v8:content></v8:item></Synonym>';
+      const uuid = `02222222-0222-4222-8222-${String(++serial).padStart(12, "0")}`;
+      registrations.push(`<${kind}>${name}</${kind}>`);
+      await writeFile(join(directory, name + ".xml"), descriptor(kind, name, "", synonym)
+        .replace("11111111-1111-1111-1111-111111111111", uuid));
+    }
+  }
+  const original = await readFile(config, "utf8");
+  if (original.includes("<Catalog>ProbeCatalog0000</Catalog>")) throw new Error("Duplicate type stress fixture");
+  const updated = original.replace("</ChildObjects>", registrations.join("") + "</ChildObjects>");
+  if (updated === original) throw new Error("Missing configuration ChildObjects");
+  await writeFile(config, updated);
+}
+
 /** Add common modules only to tests exercising their direct source navigation. */
 export async function addCommonModules(fixture) {
   const { readFile } = await import("node:fs/promises");

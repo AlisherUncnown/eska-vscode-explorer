@@ -42,6 +42,28 @@ exports.run = async function () {
   tab.panel.reveal();
   const visual = process.env.ESKA_PRESENTATION_VISUAL_PROBE ? require(process.env.ESKA_PRESENTATION_VISUAL_PROBE) : undefined;
   if (visual) await visual.check(vscode, tab, 'references');
+  if (process.env.ESKA_HOST_DEBUG_PORT) {
+    const { frame, until } = require('./webview-host.cjs');
+    const ui = await frame(tab);
+    try {
+      await until(() => ui.evaluate('document.querySelectorAll(".reference-icons img").length >= 4'), 'semantic icons loaded');
+      const images = await ui.evaluate(`(async () => {
+        const sets = [...document.querySelectorAll(".reference-icons")];
+        return Promise.all(sets.map(async set => {
+          const imgs = [...set.querySelectorAll("img")];
+          await Promise.all(imgs.map(img => img.decode()));
+          return Object.fromEntries(imgs.map(img => [img.className, [img.src, img.naturalWidth]]));
+        }));
+      })()`);
+      for (const set of images) {
+        const light = set['reference-icon icon-light'], dark = set['reference-icon icon-dark'];
+        assert.equal(light[0], dark[0], 'ordinary themes share reference artwork');
+        assert.equal(light[1], 24);
+        assert.match(set['reference-icon icon-contrast'][0], /\/contrast\//);
+        assert.match(set['reference-icon icon-contrast-light'][0], /\/contrast-light\//);
+      }
+    } finally { ui.close(); }
+  }
   await tab.receive({ type: 'openReference', revision: tab.state.revision, target: ref.target });
   const targetTab = [...explorer.propertiesTabs.tabs.values()].find(value => value.state.title === 'Форма отчета');
   assert.equal(targetTab.state.title, 'Форма отчета');

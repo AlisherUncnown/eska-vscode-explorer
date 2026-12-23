@@ -1,13 +1,6 @@
 /** Keep editor addresses independent of property captions and JSON object key order. */
 export function fieldId(path) { return JSON.stringify(path); }
 
-/** A property owns only leaves explicitly advertised in the backend's closed editing schema. */
-export function editableFields(property, editing) {
-  if (!editing?.unlocked) return [];
-  return (editing.schema?.fields ?? []).map((field, index) => ({ field, index }))
-    .filter(({ field }) => field.path[0].key.name === property.key.name && field.path[0].key.namespace === property.key.namespace);
-}
-
 /** Extract collection identities for readable labels without using them as write addresses. */
 function fieldLabel(property, field, language, ui) {
   if (field.language) return field.language;
@@ -35,6 +28,7 @@ function fieldLabel(property, field, language, ui) {
 export function editorView(document, property, fields, snapshot, post, typePicker) {
   const group = document.createElement("div");
   group.className = "property-editors";
+  const typeCount = fields.filter(item => item.field.schema.kind === "dataType").length;
   for (const { field, index } of fields) {
     const id = fieldId(field.path);
     const draft = snapshot.editing.drafts[id];
@@ -42,7 +36,6 @@ export function editorView(document, property, fields, snapshot, post, typePicke
     const row = document.createElement("div");
     row.className = "property-editor";
     const label = document.createElement("label");
-    const typeCount = fields.filter(item => item.field.schema.kind === "dataType").length;
     const name = field.schema.kind === "reference" && !["ChoiceParameterField", "TypeLinkField"].includes(field.schema.domain) ? (fields.length > 1 ? snapshot.labels.item.replace("{0}", String(field.path.at(-1).occurrence + 1)) : "")
       : field.schema.kind === "dataType" ? (typeCount > 1 ? snapshot.labels.item.replace("{0}", String(field.path.at(-1).occurrence + 1)) : "")
       : fields.length === 1 && (field.path.length === 1 || field.language) ? "" : fieldLabel(property, field, snapshot.language, snapshot.labels);

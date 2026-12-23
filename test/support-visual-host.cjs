@@ -38,6 +38,9 @@ exports.run = async function () {
   const entries=await explorer.getChildren(group);
   const byName=Object.fromEntries(entries.map(entry=>[entry.node.label.text,entry]));
   await until(async()=> (await explorer.decorations.provideFileDecoration(explorer.getTreeItem(byName.Locked).resourceUri))?.badge==='M');
+  await until(() => explorer.support.icon(byName.Locked) === 'lock'
+    && explorer.support.icon(byName.Supported) === 'lock_open_right'
+    && explorer.support.icon(byName.Removed) === 'no_encryption');
   const combined=await explorer.decorations.provideFileDecoration(explorer.getTreeItem(byName.Locked).resourceUri);
   assert.equal(combined.badge,'M');assert.equal(explorer.support.decoration(byName.Supported).badge,'S');
   assert.equal(explorer.support.decoration(byName.Own),undefined);assert.equal(explorer.support.decoration(byName.Removed),undefined);assert.equal(explorer.support.decoration(byName.Unknown),undefined);
@@ -61,9 +64,18 @@ exports.run = async function () {
   await explorer.view.reveal(group,{expand:true,focus:true,select:false});
   await vscode.commands.executeCommand('workbench.action.closeAllEditors');
   await new Promise(resolve=>setTimeout(resolve,1500));
+  const sharedUris = new Map();
   for (const [slug,theme] of [['dark','Default Dark Modern'],['light','Default Light Modern'],['contrast','Default High Contrast'],['contrast-light','Default High Contrast Light']]) {
     await vscode.workspace.getConfiguration('workbench').update('colorTheme',theme,vscode.ConfigurationTarget.Workspace);
     await new Promise(resolve=>setTimeout(resolve,800));
+    for (const [name, symbol] of [['Locked','lock'],['Supported','lock_open_right'],['Removed','no_encryption']]) {
+      const entry = byName[name], uri = explorer.getTreeItem(entry).iconPath;
+      const folder = slug === 'light' && !process.env.ESKA_ICON_BASELINE ? 'dark' : slug;
+      assert.equal(uri.fsPath, path.join(vscode.extensions.all.find(value=>value.packageJSON.name==='eska-explorer').extensionPath, 'resources', 'icons', 'support', 'generated', folder, 'catalog-' + symbol + '.svg'));
+      assert.match(await fs.readFile(uri.fsPath,'utf8'), /fill="#f59e0b"/);
+      if (slug === 'dark') sharedUris.set(entry, uri);
+      if (slug === 'light' && !process.env.ESKA_ICON_BASELINE) assert.equal(uri, sharedUris.get(entry), 'badged icon cache retained across normal themes');
+    }
     if(process.env.ESKA_HOST_DEBUG_PORT && process.env.ESKA_SCREENSHOT_DIR) {
       await fs.mkdir(process.env.ESKA_SCREENSHOT_DIR,{recursive:true});
       const targets = await (await fetch(`http://127.0.0.1:${process.env.ESKA_HOST_DEBUG_PORT}/json/list`)).json();

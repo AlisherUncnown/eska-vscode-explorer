@@ -8,7 +8,7 @@ interface ViewLabels {
 }
 
 interface Reply {
-  request: number; field: number; revision: number; multiple: boolean; options?: Choice[];
+  request: number; field: number; revision: number; multiple: boolean; options?: Choice[]; error?: string;
 }
 
 /** One field-anchored picker per property card. The host owns and validates choice IDs. */
@@ -175,7 +175,7 @@ export function createTypePicker(post: Post) {
       }
       list.replaceChildren(rows);
       list.scrollTop = 0;
-      status.textContent = !data.options ? labels.typeError : standalone.length || grouped.length ? "" : data.options.length ? labels.noMatches : labels.noTypes;
+      status.textContent = !data.options ? data.error ?? labels.typeError : standalone.length || grouped.length ? "" : data.options.length ? labels.noMatches : labels.noTypes;
       place();
     }
 

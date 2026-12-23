@@ -7,8 +7,21 @@ import { ApplyReview } from "./apply-review.js";
 import { existingSource } from "./source.js";
 import { message, type MessageKey } from "./messages.js";
 import type { MetadataTree, TreeEntry } from "./tree.js";
+import type { objectCreationLocation } from "./metadata-objects.js";
 import { creationSchema, creationPlan, creationPreview, type Caption, type CreateRequest, type CreateType,
   type CreationSchema, type CreationPlan, type CreationOption, type CreationKind } from "./metadata-creation-protocol.js";
+
+/** Capability-based routing also supports servers predating defined-type flags. */
+export function typedCreationKind(capabilities: { metadataCreation?: boolean; definedResourceCreation?: boolean },
+  location: ReturnType<typeof objectCreationLocation>): "attribute" | "resource" | undefined {
+  if (!capabilities.metadataCreation || !location) return;
+  if (capabilities.definedResourceCreation && location.kind === "collection" && location.metadataKind === "resource"
+    && /^information-register:[^/]+$/.test(location.owner)) return "resource";
+  const attributes = location.kind === "collection" && location.metadataKind === "attribute";
+  if (attributes && /^(?:catalog|document):[^/]+$/.test(location.owner)) return "attribute";
+  if ((attributes || location.kind === "direct") && /^(?:catalog|document):[^/]+\/tabular-section:[^/]+$/.test(location.owner))
+    return "attribute";
+}
 
 const SCHEME = "eska-metadata-creation";
 type Language = "ru-RU" | "en-US";

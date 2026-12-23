@@ -247,21 +247,21 @@
   mask: var(--settings-icon) center / contain no-repeat;
 }
 
-.settings-icon[data-icon="storage"] { --settings-icon: url("../icons/light/storage.svg"); }
-.settings-icon[data-icon="data-processor"] { --settings-icon: url("../icons/light/data-processor.svg"); }
-.settings-icon[data-icon="attributes"] { --settings-icon: url("../icons/light/attributes.svg"); }
-.settings-icon[data-icon="role"] { --settings-icon: url("../icons/light/role.svg"); }
-.settings-icon[data-icon="configuration"] { --settings-icon: url("../icons/light/configuration.svg"); }
-.settings-icon[data-icon="service"] { --settings-icon: url("../icons/light/service.svg"); }
-.settings-icon[data-icon="check"] { --settings-icon: url("../icons/light/check.svg"); }
-.settings-icon[data-icon="dimension"] { --settings-icon: url("../icons/light/dimension.svg"); }
-.settings-icon[data-icon="document-journal"] { --settings-icon: url("../icons/light/document-journal.svg"); }
-.settings-icon[data-icon="style-item"] { --settings-icon: url("../icons/light/style-item.svg"); }
-.settings-icon[data-icon="module"] { --settings-icon: url("../icons/light/module.svg"); }
-.settings-icon[data-icon="language"] { --settings-icon: url("../icons/light/language.svg"); }
-.settings-icon[data-icon="form"] { --settings-icon: url("../icons/light/form.svg"); }
-.settings-icon[data-icon="modules"] { --settings-icon: url("../icons/light/modules.svg"); }
-.settings-icon[data-icon="common-templates"] { --settings-icon: url("../icons/light/common-templates.svg"); }
+.settings-icon[data-icon="storage"] { --settings-icon: url("../icons/dark/storage.svg"); }
+.settings-icon[data-icon="data-processor"] { --settings-icon: url("../icons/dark/data-processor.svg"); }
+.settings-icon[data-icon="attributes"] { --settings-icon: url("../icons/dark/attributes.svg"); }
+.settings-icon[data-icon="role"] { --settings-icon: url("../icons/dark/role.svg"); }
+.settings-icon[data-icon="configuration"] { --settings-icon: url("../icons/dark/configuration.svg"); }
+.settings-icon[data-icon="service"] { --settings-icon: url("../icons/dark/service.svg"); }
+.settings-icon[data-icon="check"] { --settings-icon: url("../icons/dark/check.svg"); }
+.settings-icon[data-icon="dimension"] { --settings-icon: url("../icons/dark/dimension.svg"); }
+.settings-icon[data-icon="document-journal"] { --settings-icon: url("../icons/dark/document-journal.svg"); }
+.settings-icon[data-icon="style-item"] { --settings-icon: url("../icons/dark/style-item.svg"); }
+.settings-icon[data-icon="module"] { --settings-icon: url("../icons/dark/module.svg"); }
+.settings-icon[data-icon="language"] { --settings-icon: url("../icons/dark/language.svg"); }
+.settings-icon[data-icon="form"] { --settings-icon: url("../icons/dark/form.svg"); }
+.settings-icon[data-icon="modules"] { --settings-icon: url("../icons/dark/modules.svg"); }
+.settings-icon[data-icon="common-templates"] { --settings-icon: url("../icons/dark/common-templates.svg"); }
 
 @media (min-width: 621px) and (max-width: 800px), (max-width: 400px) {
   .settings-pair { grid-template-columns: minmax(0, 1fr); }

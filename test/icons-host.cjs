@@ -46,22 +46,29 @@ exports.run = async function () {
   const tree = explorer.tree, session = explorer.connection.state.session.sessionId;
   await explorer.expandRootForReveal(tree, root.project);
   let repaints = 0;
-  const subscription = explorer.onDidChangeTreeData(() => repaints++);
+  const subscription = explorer.onDidChangeTreeData(element => { if (element === undefined) repaints++; });
+  const sharedUris = new Map();
+  const normal = value => value === vscode.ColorThemeKind.Light || value === vscode.ColorThemeKind.Dark;
   for (const [name, kind, folder] of [
-    ['Default Light Modern', vscode.ColorThemeKind.Light, 'light'],
+    ['Default Light Modern', vscode.ColorThemeKind.Light, 'dark'],
     ['Default Dark Modern', vscode.ColorThemeKind.Dark, 'dark'],
     ['Default High Contrast', vscode.ColorThemeKind.HighContrast, 'contrast'],
     ['Default High Contrast Light', vscode.ColorThemeKind.HighContrastLight, 'contrast-light'],
   ]) {
     const before = repaints;
+    const previous = vscode.window.activeColorTheme.kind;
+    const shared = normal(previous) && normal(kind);
     await vscode.workspace.getConfiguration('workbench').update('colorTheme', name, vscode.ConfigurationTarget.Global);
-    await until(() => vscode.window.activeColorTheme.kind === kind && repaints > before, `theme ${name}`);
+    await until(() => vscode.window.activeColorTheme.kind === kind && (shared || repaints > before), `theme ${name}`);
+    if (shared) assert.equal(repaints, before, 'normal themes share artwork without invalidating the tree');
     for (const [entry, icon] of samples) {
       const item = explorer.getTreeItem(entry);
       assert.equal(item.iconPath.fsPath, path.join(extension.extensionPath, 'resources', 'icons', folder, `${icon}.svg`));
       assert.equal((await fs.stat(item.iconPath.fsPath)).isFile(), true);
       assert.equal(explorer.getTreeItem(entry).iconPath, item.iconPath, 'URI cache retained');
       assert.ok(item.accessibilityInformation.label);
+      if (kind === vscode.ColorThemeKind.Light) sharedUris.set(entry, item.iconPath);
+      if (kind === vscode.ColorThemeKind.Dark) assert.equal(item.iconPath, sharedUris.get(entry), 'normal themes share cached URI');
     }
     await explorer.view.reveal(quantity, { select: true, focus: false });
     await until(() => explorer.view.selection[0] === quantity, 'quantity selected');

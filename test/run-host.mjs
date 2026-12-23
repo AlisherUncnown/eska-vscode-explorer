@@ -18,7 +18,11 @@ const nativeToolSettings = {
   ...(process.env.ESKA_TEST_DEBUG_BINARY ? { "eska.explorer.debugExecutable": process.env.ESKA_TEST_DEBUG_BINARY } : {}),
 };
 const locale = process.env.ESKA_HOST_LOCALE;
-const nativeFormContext = process.env.ESKA_HOST_NATIVE_FORM_CONTEXT === "1" && basename(suite) === "scm-form-context-host.cjs";
+const formScmMode = basename(suite) === "scm-form-context-host.cjs"
+  ? process.env.ESKA_HOST_FORM_SCM_MODE ?? (process.env.ESKA_HOST_NATIVE_FORM_CONTEXT === "1" ? "vscode" : "eska")
+  : undefined;
+if (formScmMode !== undefined && !["eska", "vscode", "both"].includes(formScmMode))
+  throw new Error("ESKA_HOST_FORM_SCM_MODE must be eska, vscode or both.");
 if (locale && !["ru", "en"].includes(locale)) throw new Error("ESKA_HOST_LOCALE must be ru or en.");
 if (!["project", "legacy"].includes(backend)) throw new Error("ESKA_TEST_BACKEND must be project or legacy.");
 if (!isAbsolute(globalBinary)) throw new Error("ESKA_HOST_GLOBAL_BINARY must be absolute.");
@@ -36,7 +40,8 @@ try {
     ...(basename(suite) === "style-color-override-host.cjs" ? { "window.dialogStyle": "custom", "chat.disableAIFeatures": true } : {}),
     "telemetry.telemetryLevel": "off", "extensions.autoUpdate": false,
     "extensions.autoCheckUpdates": false, "update.mode": "none",
-    ...(!nativeFormContext && ["scm-form-review-host.cjs", "scm-form-context-host.cjs", "scm-lines-host.cjs", "scm-history-host.cjs"].includes(basename(suite)) ? { "git.enabled": false, "eska.explorer.scm.mode": "eska" } : {}),
+    ...(formScmMode ? { "git.enabled": formScmMode !== "eska", "eska.explorer.scm.mode": formScmMode } : {}),
+    ...(["scm-form-review-host.cjs", "scm-lines-host.cjs", "scm-history-host.cjs"].includes(basename(suite)) ? { "git.enabled": false, "eska.explorer.scm.mode": "eska" } : {}),
     ...(["scm-view-host.cjs", "scm-host.cjs", "decorations-host.cjs", "project-commands-host.cjs", "support-visual-host.cjs"].includes(basename(suite))
       ? { "eska.explorer.scm.mode": "both" } : {}),
   }));
@@ -131,12 +136,15 @@ try {
     await rm(fixture.source, { recursive: true });
     await cp(source, fixture.source, { recursive: true });
   }
-  if (["form-use-always-host.cjs", "tabular-fill-properties-host.cjs", "form-choice-link-host.cjs", "form-choice-branch-host.cjs"].includes(basename(suite))) {
+  if (["form-use-always-host.cjs", "tabular-fill-properties-host.cjs", "batched-attribute-fill-host.cjs", "composite-fill-creation-host.cjs", "property-single-type-picker-host.cjs", "form-choice-link-host.cjs", "form-choice-branch-host.cjs"].includes(basename(suite))) {
     const key = basename(suite) === "form-use-always-host.cjs" ? "ESKA_USE_ALWAYS_NATIVE_FIXTURE" : ["form-choice-link-host.cjs", "form-choice-branch-host.cjs"].includes(basename(suite)) ? "ESKA_FORM_CHOICE_LINK_FIXTURE" : "ESKA_TABULAR_FILL_NATIVE_FIXTURE";
     const source = process.env[key];
     if (!source || !isAbsolute(source)) throw new Error(`Set ${key} to the native demo export.`);
     await rm(fixture.source, { recursive: true });
     await cp(source, fixture.source, { recursive: true });
+    if (basename(suite) === "composite-fill-creation-host.cjs" && process.env.ESKA_BATCH_FILL_FILTER === "1") {
+      await (await import("./fixture.mjs")).addLargeCreationTypeRegistry(fixture);
+    }
     if (basename(suite) === "form-use-always-host.cjs" && process.env.ESKA_USE_ALWAYS_WIN854 === "1") {
       await writeFile(join(fixture.root, "eska.toml"), "[project]\ntype='configuration'\nsource='src'\n[build]\nplatform_version='8.5.4.2072'\n");
     }
@@ -210,7 +218,7 @@ try {
   if (basename(suite) === "form-inspectors-host.cjs") fixture.form = await (await import("./form-fixture.mjs")).createFormInspectorSource(fixture);
   if (basename(suite) === "form-explicit-xml-host.cjs") fixture.form = await (await import("./form-fixture.mjs")).createFormHandlerSource(fixture);
   if (basename(suite) === "form-header-layout-host.cjs") fixture.form = await (await import("./form-fixture.mjs")).createHeaderLayoutSource(fixture);
-  if (basename(suite) === "form-inspector-navigation-host.cjs") fixture.form = await (await import("./form-fixture.mjs")).createInspectorNavigationSource(fixture);
+  if (["form-inspector-navigation-host.cjs", "form-icon-themes-host.cjs"].includes(basename(suite))) fixture.form = await (await import("./form-fixture.mjs")).createInspectorNavigationSource(fixture);
   if (basename(suite) === "form-handlers-host.cjs") fixture.form = await (await import("./form-fixture.mjs")).createFormHandlerSource(fixture);
   if (basename(suite) === "form-renderer-host.cjs") fixture.formGallery = await (await import("./form-fixture.mjs")).createFormGallery(fixture);
   if (basename(suite) === "form-states-host.cjs") fixture.formGallery = await (await import("./form-fixture.mjs")).createStateGallery(fixture);
@@ -424,7 +432,10 @@ try {
   if (["scm-lines-host.cjs", "scm-form-review-host.cjs", "scm-form-context-host.cjs"].includes(basename(suite))) {
     // Discovery happens at activation; the repository must exist before the host starts.
     await run("git", ["init"], { cwd: fixture.root });
-    if (basename(suite) === "scm-form-context-host.cjs") await (await import(pathToFileURL(suite).href)).prepare(fixture);
+    if (formScmMode) {
+      fixture.formScmMode = formScmMode;
+      await (await import(pathToFileURL(suite).href)).prepare(fixture);
+    }
   }
   if (basename(suite) === "scm-diff-restore-host.cjs") {
     const git = (...args) => run("git", args, { cwd: fixture.root });

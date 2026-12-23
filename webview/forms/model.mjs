@@ -39,6 +39,9 @@ export function flag(node, name, fallback = true) { const value = scalar(node, n
 export function viewStatusAddition(node) {
   return scalar(node, 'ViewStatusLocation') === 'None' ? undefined : node.auxiliary.find(item => item.kind === 'ViewStatusAddition' && item.presentation.displayed !== false && flag(item, 'Visible'));
 }
+export function nonemptyText(value, locale, strings) {
+  return text(value?.kind === 'literal' ? {...value, items:value.items.filter(item => item.content.trim())} : value, locale, strings).trim();
+}
 export function text(value, locale, strings) {
   if (!value) return '';
   if (value.kind === 'name') return value.text;
@@ -57,9 +60,9 @@ export function formatSettings(value, locale) {
   }
   return settings;
 }
-export function caption(node, state) {
+export function caption(node, state, resolveText = text) {
   const view = node?.presentation;
-  const value = text(view?.caption, state.locale, state.strings);
+  const value = resolveText(view?.caption, state.locale, state.strings);
   return view?.tabularTotal === 'automatic'
     ? (state.strings?.['attribute.TabularTotal'] ?? '{caption}').replace('{caption}', () => value)
     : value;

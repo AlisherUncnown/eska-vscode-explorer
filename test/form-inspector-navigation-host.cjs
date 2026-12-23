@@ -49,7 +49,7 @@ async function themeChecks(ui, label) {
         const icon = document.querySelector('.form-tree-row.selected [data-form-artwork="field"]');
         return icon && getComputedStyle(icon).backgroundImage;
       })()`);
-      const assetTheme = kind === 'high-contrast' ? 'contrast' : kind === 'high-contrast-light' ? 'contrast-light' : kind;
+      const assetTheme = kind === 'high-contrast' ? 'contrast' : kind === 'high-contrast-light' ? 'contrast-light' : 'dark';
       assert.ok(artwork?.includes('/resources/icons/' + assetTheme + '/attribute.svg'), artwork);
       await ui.screenshot(`inspector-${kind}-${label}.png`);
     }
@@ -154,16 +154,24 @@ exports.run = async () => {
   await waitFor(ui, field('Object.Amount') + '.related');
   assert.equal(await ui.evaluate(`${lookup(title)}.textContent`), 'Name');
   const fontProperty = '[data-property-name="Font"]';
-  await waitFor(ui, fontProperty + ' .form-property-qualifiers');
-  if (annotated) {
-    const font = await ui.evaluate(`(() => {
-      const area = ${lookup(fontProperty)};
-      return { ref: area.querySelector('[title="style:normaltextfont"]').textContent,
-        flags: Array.from(area.querySelectorAll('input[type=checkbox]'), input => [input.checked,input.disabled]) };
-    })()`);
-    assert.equal(font.ref, ru ? 'Обычный шрифт текста' : 'Normal text font');
-    assert.deepEqual(font.flags, [[true,true],[false,true]]);
-  }
+  // This fixture is writable: verify the actual editor values, not the read-only
+  // PropertyValue renderer tested in form-inspectors-host.
+  await until(() => view.editor?.schema?.writable === true && view.palette?.identity?.key?.value === '2', 'writable font schema and palette ready');
+  await waitFor(ui, fontProperty + ' .form-inline-font');
+  await ui.evaluate(`(() => { const details = ${lookup(fontProperty)}.querySelector('.form-inline-font');
+    if (!details.open) details.querySelector('summary').click(); })()`);
+  const font = await ui.evaluate(`(() => {
+    const area = ${lookup(fontProperty)};
+    const value = label => { const input = area.querySelector('[aria-label=' + JSON.stringify(label) + ']');
+      return [input.value, input.disabled, input.readOnly === true]; };
+    return { base: value(${JSON.stringify(ru ? 'Базовый шрифт' : 'Base font')}),
+      bold: value(${JSON.stringify(ru ? 'Полужирный' : 'Bold')}),
+      italic: value(${JSON.stringify(ru ? 'Курсив' : 'Italic')}),
+      family: value(${JSON.stringify(ru ? 'Гарнитура' : 'Font family')}),
+      size: value(${JSON.stringify(ru ? 'Размер (пт)' : 'Size (pt)')}) };
+  })()`);
+  assert.deepEqual(font, {base:['style:normaltextfont',false,false],bold:['true',false,false],
+    italic:['false',false,false],family:['',false,false],size:['',false,false]});
   const future = '[data-property-name="FutureSettings"] details';
   await waitFor(ui, future);
   await click(ui, future + ' > summary');
@@ -209,7 +217,7 @@ exports.run = async () => {
   await until(() => view.selected?.key.value === '8', 'second use explicitly selected');
   assert.equal(await activePage(ui), initialPage, 'ordinary selection does not switch preview pages');
   assert.equal(await ui.evaluate(`${lookup(scrollTop)}.scrollTop`), scroll);
-  await click(ui, '.form-property-actions button:first-child');
+  await click(ui, '.form-property-actions button[aria-label=' + JSON.stringify(ru ? 'Показать на форме' : 'Show on form') + ']');
   await until(async () => await activePage(ui) === 'Other', 'explicit reveal opens the enclosing page');
   await search(ui, '');
   const exactVisual = await ui.evaluate(`(() => {
@@ -232,7 +240,10 @@ exports.run = async () => {
   await until(() => ui.evaluate("document.querySelector('.form-inspectors').dataset.inspectorLayout==='columns'"), 'narrow docked editor retains three columns');
   await search(ui, 'Quantity');
   await choose(ui, 'attributes:Object.Lines.Quantity');
-  await click(ui, '.form-property-actions button');
+  // Source navigation is deliberately offered by the context menu, not a toolbar button.
+  await ui.evaluate("document.querySelector('.form-property-context').dispatchEvent(new KeyboardEvent('keydown',{key:'F10',shiftKey:true,bubbles:true,cancelable:true}))");
+  await waitFor(ui, '.form-action-menu [data-edit-action=locateContext]');
+  await click(ui, '.form-action-menu [data-edit-action=locateContext]');
   await until(() => vscode.window.activeTextEditor?.document.uri.fsPath === form.owner
     && vscode.window.activeTextEditor.document.getText(vscode.window.activeTextEditor.selection).includes('<Name>Quantity</Name>'), 'unbound metadata field navigates to its declaration');
   main.panel.reveal();

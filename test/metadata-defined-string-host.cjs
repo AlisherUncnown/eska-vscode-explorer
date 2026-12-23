@@ -8,6 +8,7 @@ const { connectWorkbench } = require('./query-constructor-dom.cjs');
 exports.run = async () => {
   const { source, root } = JSON.parse(process.env.ESKA_HOST_FIXTURE);
   const mode = process.env.ESKA_CREATE_MODE ?? 'apply';
+  const fieldName = process.env.ESKA_NAMED_FILL_MODE ? (process.env.ESKA_NAMED_FIELD ?? "НовыйКлиент") : "НовыйОбщийТекст";
   const isCatalog = process.env.ESKA_NAMED_TYPE_OWNER === 'catalog';
   const isRegister = process.env.ESKA_NAMED_RESOURCE === '1';
   const kind = isRegister ? 'information-register' : isCatalog ? 'catalog' : 'document';
@@ -56,7 +57,7 @@ exports.run = async () => {
       if (mode === 'before') await shot('before');
       await client.key('Escape', 'Escape', 27);
     } else {
-      await client.submitInput('НовыйОбщийТекст');
+      await client.submitInput(fieldName);
       await until(async () => /Тип|Type/.test(await title()), 'type prompt before file creation');
       assert.equal(await fs.readFile(file, 'utf8'), original);
       await client.typeText(namedType);
@@ -103,12 +104,65 @@ exports.run = async () => {
     pending = undefined;
     const after = await fs.readFile(file, 'utf8');
     if (mode === 'apply') {
-      assert.ok(after.includes('<Name>НовыйОбщийТекст</Name>'));
-      const element = after.substring(after.indexOf('<Name>НовыйОбщийТекст</Name>')).split(isRegister ? '</Resource>' : '</Attribute>')[0];
+      assert.ok(after.includes('<Name>'+fieldName+'</Name>'));
+      const element = after.substring(after.indexOf('<Name>'+fieldName+'</Name>')).split(isRegister ? '</Resource>' : '</Attribute>')[0];
       assert.ok(element.includes('<v8:TypeSet>cfg:DefinedType.' + namedType + '</v8:TypeSet>'));
       assert.ok(!element.includes('StringQualifiers') && !element.includes('NumberQualifiers'));
       if (isRegister) assert.match(element, /<Indexing>DontIndex<\/Indexing>/);
     } else assert.equal(after, original);
+    if (mode === 'apply' && process.env.ESKA_NAMED_FILL_MODE) {
+      assert.ok(kind==='document' || kind==='catalog');
+      const baseline=process.env.ESKA_NAMED_FILL_MODE==='baseline';
+      const id=kind+':'+name+(part?'/tabular-section:'+part:'')+'/attribute:'+fieldName;
+      let entry;
+      await until(async()=>{
+        const children=await explorer.getChildren(attributes);
+        entry=children.find(item=>item.node?.id.objectId===id);
+        if (!entry && part) {
+          const attrGroup=children.find(item=>item.node?.id.collection?.metadataKind==='attribute');
+          if (attrGroup) entry=(await explorer.getChildren(attrGroup)).find(item=>item.node?.id.objectId===id);
+        }
+        return entry;
+      },'created attribute in tree');
+      await vscode.commands.executeCommand('eska.explorer.properties',entry);
+      const tab=[...explorer.propertiesTabs.tabs.values()].find(tab=>tab.entry.node.id.objectId===id);
+      await until(()=>tab?.panel.active && tab.state.status==='ready','created field property card');
+      const ui=await frame(tab);
+      try {
+        await until(async()=>{
+          if(tab.state.editing.unlocked) return true;
+          await ui.evaluate('(()=>{const b=document.querySelector("#read-only"); if(b && !b.disabled && b.getAttribute("aria-pressed")!=="true") b.click();})()');
+          return false;
+        },'unlock field');
+        const ru=vscode.env.language.startsWith('ru');
+        const label=ru?'Проверка заполнения':'Fill check';
+        const selector='select[aria-label='+JSON.stringify(label)+']';
+        const control='document.querySelector('+JSON.stringify(selector)+')';
+        await until(()=>ui.evaluate('document.querySelectorAll(".property").length>0'),'properties visible');
+        assert.equal(await ui.evaluate('!!'+control),!baseline);
+        const text=await ui.evaluate('document.body.innerText');
+        assert.ok(text.includes(namedType)); assert.match(text,ru?/Определяемый тип/:/Defined Type/i);
+        // Existing TypeSet is intentionally read-only; do not unlock live type mutations.
+        assert.equal(await ui.evaluate('document.querySelectorAll(".property-type-trigger").length'),0);
+        if(baseline) await ui.screenshot('fill-before');
+        else {
+          assert.equal(await ui.evaluate(control+'.value'),'DontCheck');
+          const start=after.indexOf('<Name>'+fieldName+'</Name>');
+          const end=after.indexOf('</Attribute>',start);
+          const expected=after.slice(0,start)+after.slice(start,end).replace('<FillChecking>DontCheck</FillChecking>','<FillChecking>ShowError</FillChecking>')+after.slice(end);
+          assert.notEqual(expected,after);
+          async function choose(value,want) {
+            await ui.evaluate('(()=>{const c='+control+';c.value='+JSON.stringify(value)+';c.dispatchEvent(new Event("change",{bubbles:true}));})()');
+            await until(async()=>!tab.state.editing.busy && (await fs.readFile(file,'utf8'))===want,'exact owner XML');
+          }
+          await choose('ShowError',expected);
+          await until(()=>ui.evaluate('!'+control+'.disabled'),'save finished');
+          await ui.screenshot('fill-after');
+          await choose('DontCheck',after);
+        }
+        assert.equal(await fs.readFile(file,'utf8'),after);
+      } finally {ui.close();}
+    }
     assert.equal(await fs.readFile(definition, 'utf8'), shared);
     const receipt = { passed: true, locale: vscode.env.language, mode };
     await fs.writeFile(path.join(root, 'host-result.json'), JSON.stringify(receipt));

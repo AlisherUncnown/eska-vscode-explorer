@@ -16,7 +16,7 @@ test("all backend metadata kinds have local artwork in every supported theme", {
   assert.equal(kinds.length, 75);
   assert.deepEqual(Object.keys(metadataIcons).sort(), kinds.sort());
   const names = new Set([...Object.values(metadataIcons), ...Object.values(moduleIcons), ...Object.values(collectionIcons), ...Object.values(projectIcons), "unknown", "common", "modules", "tabular-attribute"]);
-  for (const theme of ["light", "dark", "contrast", "contrast-light"]) {
+  for (const theme of ["dark", "contrast", "contrast-light"]) {
     const folder = new URL(`../resources/icons/${theme}/`, import.meta.url);
     for (const name of names) {
       const svg = await readFile(new URL(`${name}.svg`, folder), "utf8");
@@ -55,7 +55,7 @@ test("project roots use the declared project type without changing nested object
 test("collections have distinct artwork and predefined items retain the field silhouette", async () => {
   const names = Object.keys(metadataIcons).map(kind => collectionIcons[kind] ?? metadataIcons[kind]);
   assert.equal(new Set(names).size, names.length);
-  for (const theme of ["light", "dark", "contrast", "contrast-light"]) {
+  for (const theme of ["dark", "contrast", "contrast-light"]) {
     const folder = new URL(`../resources/icons/${theme}/`, import.meta.url);
     const artwork = await Promise.all(names.map(name => readFile(new URL(`${name}.svg`, folder), "utf8")));
     assert.equal(new Set(artwork).size, artwork.length);
@@ -71,7 +71,7 @@ test("tabular attributes inherit the table color without recoloring other fields
   assert.equal(iconName(attribute, "configuration", node("catalog")), "attribute");
   assert.equal(iconName(attribute, "configuration"), "attribute");
   assert.equal(iconName({ ...attribute, metadataKind: "predefined-item" }, "configuration", node("tabular-section")), "predefined-item");
-  for (const theme of ["light", "dark", "contrast", "contrast-light"]) {
+  for (const theme of ["dark", "contrast", "contrast-light"]) {
     const folder = new URL(`../resources/icons/${theme}/`, import.meta.url);
     const original = await readFile(new URL("attribute.svg", folder), "utf8");
     const tabular = await readFile(new URL("tabular-attribute.svg", folder), "utf8");
@@ -81,7 +81,7 @@ test("tabular attributes inherit the table color without recoloring other fields
 
 test("support composites preserve themed metadata and bundle only the three orange symbols", { timeout: 30_000 }, async () => {
   const symbols = ['lock', 'lock_open_right', 'no_encryption'];
-  for (const theme of ['light', 'dark', 'contrast', 'contrast-light']) {
+  for (const theme of ['dark', 'contrast', 'contrast-light']) {
     const base = new URL(`../resources/icons/${theme}/`, import.meta.url);
     const output = new URL(`../resources/icons/support/generated/${theme}/`, import.meta.url);
     const names = await readdir(base);

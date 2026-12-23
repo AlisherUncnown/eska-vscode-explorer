@@ -18,6 +18,8 @@ export interface ScmFileEntry {
 export interface ScmFileActionsContext {
   readonly api: GitApi;
   readonly repository: GitRepository;
+  /** In both mode, ESKA supplies the displayed revisions while native Git handles mutations. */
+  readonly source?: GitRepository;
   readonly entries: readonly ScmFileEntry[];
   readonly text: (key: MessageKey, ...values: string[]) => string;
   readonly validate: () => void;

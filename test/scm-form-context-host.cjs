@@ -35,7 +35,17 @@ exports.prepare = async fixture => {
   const move = xml.match(/<Button name="Action" id="3">.*?<\/Button>/s)?.[0];
   const remove = xml.match(/<LabelDecoration name="SecondLabel" id="8">.*?<\/LabelDecoration>/s)?.[0];
   assert.ok(move && remove);
-  const stageXml = xml.replace('First page','staged form title')
+  const localization = (en, ru) => `<v8:item><v8:lang>en</v8:lang><v8:content>${en}</v8:content></v8:item><v8:item><v8:lang>ru</v8:lang><v8:content>${ru}</v8:content></v8:item>`;
+  const ownerXml = await fs.readFile(form.owner,'utf8');
+  const ownerWithCaption = (en, ru) => ownerXml.replace('<ChildObjects>', `<ChildObjects><Attribute uuid="a7de123c-e8f2-49dd-9bc2-1978769c1099"><Properties><Name>ProbeCatalogAttribute</Name><Synonym>${localization(en,ru)}</Synonym><Type><v8:Type xmlns:xs="http://www.w3.org/2001/XMLSchema">xs:string</v8:Type></Type></Properties></Attribute>`);
+  const stageXml = xml
+    .replace('<LabelDecoration name="Label" id="6">', `<UsualGroup name="NestedProbe" id="75"><ChildItems>
+      <PictureDecoration name="UnavailableProbe" id="76"><Picture xmlns:xr="http://v8.1c.ru/8.3/xcf/readable"><xr:Ref>CommonPicture.MissingProbe</xr:Ref></Picture></PictureDecoration>
+      </ChildItems></UsualGroup><LabelDecoration name="Label" id="6">`)
+    .replace('</Attributes>', `<Attribute name="WhitespaceTitleProbe" id="77"><Title>${localization('Fallback note','   ')}</Title><Type><v8:Type xmlns:xs="http://www.w3.org/2001/XMLSchema">xs:string</v8:Type></Type></Attribute></Attributes>`)
+    .replace('<InputField name="Name" id="2">', '<InputField name="BoundCaptionProbe" id="71"><DataPath>Object.ProbeCatalogAttribute</DataPath></InputField><InputField name="Name" id="2">')
+    .replace('</Attributes>', `<Attribute name="PlainDefinitionProbe" id="72"><Title>${localization('Form note','Примечание формы')}</Title><Type><v8:Type xmlns:xs="http://www.w3.org/2001/XMLSchema">xs:string</v8:Type></Type></Attribute><Attribute name="UnnamedCaptionProbe" id="74"><Type><v8:Type xmlns:xs="http://www.w3.org/2001/XMLSchema">xs:string</v8:Type></Type></Attribute></Attributes>`)
+    .replace('First page','staged form title')
     .replace(move,'').replace(remove,move)
     .replace('<LabelDecoration name="Label" id="6">','<LabelDecoration name="Inserted" id="73"><Title>Added field</Title></LabelDecoration><LabelDecoration name="Label" id="6">');
   assert.notEqual(stageXml,xml);
@@ -43,7 +53,9 @@ exports.prepare = async fixture => {
   await fs.writeFile(form.path,stageXml);
   await fs.writeFile(configuration,version85);
   await fs.writeFile(form.one,stage);
-  git('add','--',form.path,form.one,configuration,manifest);
+  await fs.writeFile(form.owner,ownerWithCaption('Stock item note','Примечание товара'));
+  git('add','--',form.path,form.one,form.owner,configuration,manifest);
+  await fs.writeFile(form.owner,ownerWithCaption('Unstaged note','Неиндексированное примечание'));
   await fs.writeFile(form.one,work);
   fixture.comparison = {image,stage,work};
 };
@@ -59,6 +71,12 @@ exports.run = async () => {
   const explorer = await vscode.extensions.all.find(e => e.packageJSON.name === 'eska-explorer').activate();
   await vscode.commands.executeCommand('eska.explorer.connect');
   await vscode.commands.executeCommand('eska.explorer.scm.focus');
+  await until(() => {
+    const source = explorer.git.scmPanelSource(fixture.root);
+    return source?.state === 'ready' && source.mode === fixture.formScmMode
+      && (source.repository?.scmProvider ?? 'vscode') === (source.mode === 'eska' ? 'eska' : 'vscode')
+      && (source.data?.scmProvider ?? 'vscode') === (source.mode === 'vscode' ? 'vscode' : 'eska');
+  }, 'expected Git operations and data providers in ' + fixture.formScmMode);
   const scm = await attachScm();
   let ui;
   try {
@@ -72,6 +90,25 @@ exports.run = async () => {
     }, 'staged form in SCM');
     await vscode.commands.executeCommand('eska.explorer.scm.diff',{...descriptor,webview:'eska.explorer.scm'});
     ui = await frame({selector:captured,state:{}});
+    const ru = vscode.env.language.startsWith('ru');
+    const wanted = ru ? ['Примечание товара','Примечание формы'] : ['Stock item note','Form note'];
+    const labels = await ui.evaluate(`(() => {
+      const row = name => [...document.querySelectorAll('.scm-form-row')]
+        .find(row => row.title.includes(name))?.querySelector('strong')?.textContent;
+      return [row('BoundCaptionProbe'),row('PlainDefinitionProbe'),row('UnnamedCaptionProbe'),row('WhitespaceTitleProbe')];
+    })()`);
+    await ui.screenshot('scm-form-captions.png');
+    assert.deepEqual(labels,[...wanted,'UnnamedCaptionProbe','Fallback note']);
+    assert.ok(await ui.evaluate(`[...document.querySelectorAll('article[data-side="1"] .taxi-field-label')]
+      .some(label => label.getAttribute('aria-label')?.includes(${JSON.stringify(wanted[0])}))`),
+    'the staged preview uses the synonym from the index, not its later working copy');
+    assert.deepEqual(await fs.readFile(index),originalIndex);
+    if (process.env.ESKA_HOST_CAPTIONS_ONLY === '1') {
+      await fs.writeFile(path.join(fixture.root,'host-result.json'),JSON.stringify({
+        passed:true, locale:vscode.env.language, mode:fixture.formScmMode, labels, indexUnchanged:true,
+      }));
+      return;
+    }
     await ui.pointer('.scm-form-diff .wide-mode',true);
     let regions;
     try {
@@ -83,8 +120,26 @@ exports.run = async () => {
       throw new Error(error.message + ' ' + JSON.stringify({regions, warnings:await ui.evaluate("document.querySelector('.scm-form-diff')?.textContent")}),{cause:error});
     }
     assert.deepEqual(regions.map(region=>[region.label,region.profile]),[['','taxi-8.3.27'],['','version-8.5']]);
-    // The fixture purposely leaves another picture unresolved; a valid other picture
-    // must not be discarded merely because this side has a limited context note.
+    const notes = await ui.evaluate(`[...document.querySelectorAll('article[data-side="1"] .scm-form-context')].map(item=>item.textContent)`);
+    assert.ok(notes.some(value => /ресурсы недоступны|resources are unavailable/.test(value)),JSON.stringify(notes));
+    assert.ok(await ui.evaluate(`(async () => {
+      // Solid commits DOM changes synchronously. A paint tick is unnecessary for identity
+      // checks and can be suspended in an otherwise responsive VSCodium webview.
+      const settle = () => Promise.resolve();
+      const row = name => document.querySelector('.scm-form-row[title*="' + name + '"]');
+      const neighbor = row('PlainDefinitionProbe');
+      const group = neighbor.closest('.scm-form-group');
+      const toggle = () => row('NestedProbe').closest('.scm-form-change').querySelector('.scm-form-subtree');
+      toggle().click();
+      await settle();
+      row('UnavailableProbe').click();
+      await settle();
+      const selected = row('UnavailableProbe').getAttribute('aria-pressed') === 'true';
+      toggle().click();
+      await settle();
+      return selected && !row('UnavailableProbe') && neighbor.isSameNode(row('PlainDefinitionProbe'))
+        && group.isSameNode(row('PlainDefinitionProbe').closest('.scm-form-group'));
+    })()`), 'selecting and folding nested changes preserves neighboring groups and rows');
     await verifyMarkers(ui);
     await ui.screenshot('scm-form-context-native-pair.png');
     assert.equal(await fs.readFile(form.one,'utf8'),work);
@@ -130,7 +185,7 @@ exports.run = async () => {
     assert.deepEqual(await fs.readFile(index),originalIndex);
   } finally { ui?.close(); scm.close(); }
   await fs.writeFile(path.join(fixture.root,'host-result.json'),JSON.stringify({
-    passed:true, imageOnly:true, distinctProfiles:true, indexUnchanged:true,
+    passed:true, mode:fixture.formScmMode, imageOnly:true, distinctProfiles:true, indexUnchanged:true,
   }));
 };
 

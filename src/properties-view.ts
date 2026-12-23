@@ -333,10 +333,10 @@ class PropertyTab implements vscode.Disposable {
         && !["cubeDimension", "cubeMeasure"].includes(field.schema.domain ?? ""),
     };
     this.typePicker = session;
-    const reply = (options?: TypePickerSession["options"]) => {
+    const reply = (options?: TypePickerSession["options"], error?: string) => {
       if (this.typePicker !== session || this.disposed) return;
       void this.panel.webview.postMessage({ type: "typeChoices", request, revision: session.revision, field: index,
-        multiple: session.multiple, options: options?.map(({key, label, detail, picked, group}, index) => {
+        multiple: session.multiple, error, options: options?.map(({key, label, detail, picked, group}, index) => {
         const separator = group ? label.indexOf(" · ") : -1;
         return { index, label: separator < 0 ? label : label.slice(separator + 3), detail, name: key.name, picked, ...(group && { group }) };
       }) });
@@ -348,9 +348,9 @@ class PropertyTab implements vscode.Disposable {
       if (!this.isTypePickerCurrent(session)) { reply(); return; }
       if (!Array.isArray(result.choices)) { reply(); return; }
       const draft = this.editor.drafts[fieldId(field.path)];
-      const current = draft?.kind === "types" ? draft.keys : draft?.kind === "dataType" ? [draft.key]
-        : field.schema.keys ?? (field.schema.key ? [field.schema.key] : []);
-      session.options = result.choices.flatMap(item => {
+      const stored = field.schema.keys ?? (field.schema.key ? [field.schema.key] : []);
+      const current = draft?.kind === "types" ? draft.keys : draft?.kind === "dataType" ? [draft.key] : stored;
+      const options = result.choices.flatMap(item => {
         if (!isRecord(item) || !isPropertyKey(item.key) || !isRecord(item.caption)) return [];
         const key = item.key;
         const caption = item.caption[this.language()];
@@ -359,6 +359,13 @@ class PropertyTab implements vscode.Disposable {
           detail: item.metadataKind ? key.name.split(".").slice(1).join(".") : "",
           picked: current.some(previous => sameType(previous, key)), ...(group && { group }) }];
       });
+      // A partial registry must never silently discard a stored or draft type.
+      const required = current === stored ? stored : [...stored, ...current];
+      if (required.some(key => !options.some(item => sameType(item.key, key)))) {
+        reply(undefined, message(vscode.env.language, "propertyTypesIncomplete"));
+        return;
+      }
+      session.options = options;
       reply(session.options);
     } catch { reply(); }
   }
@@ -767,6 +774,7 @@ class PropertyTab implements vscode.Disposable {
     }
     this.editor.busy = true;
     this.editorNotice("propertySaving");
+    let saved = false;
     try {
       const result = await this.tree.request(this.entry.project, direction ? "metadata/undoProperty" : "metadata/updateProperty", {
         objectId: this.entry.node.id.objectId, snapshot: schema.snapshot,
@@ -784,7 +792,7 @@ class PropertyTab implements vscode.Disposable {
       this.picture = picturePreview(result.picture);
       this.revision++;
       this.updateTitle();
-      this.editorNotice("propertySaved");
+      saved = true;
     } catch (error) {
       if (this.disposed) return;
       const domain = error instanceof ExplorerError ? error.domain : undefined;
@@ -811,7 +819,8 @@ class PropertyTab implements vscode.Disposable {
       this.editor.busy = false;
       if (this.lockAfterSave) { this.lockAfterSave = false; this.editor.unlocked = false; this.pendingEdits.clear(); }
       if (!this.disposed) {
-        this.state = this.makeState(this.state.status, this.state.notice);
+        const notice = saved ? message(vscode.env.language, "propertySaved") : this.state.notice;
+        this.state = this.makeState(this.state.status, notice);
         this.publish();
         if (this.pendingInvalidation) { this.pendingInvalidation = false; await this.checkExternalChange(); }
         await this.flushPendingEdit();
@@ -917,7 +926,7 @@ class PropertyTab implements vscode.Disposable {
     const kinds = new Set(presentedItems(this.choices).map(item => item.metadataKind));
     return Object.fromEntries(Object.entries(metadataIcons).filter(([kind]) => kinds.has(kind)).map(([kind, name]) => [kind,
       Object.fromEntries(["light", "dark", "contrast", "contrast-light"].map(theme => [theme,
-        this.panel.webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, "resources", "icons", theme, `${name}.svg`)).toString()]))]));
+        this.panel.webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, "resources", "icons", theme === "light" ? "dark" : theme, `${name}.svg`)).toString()]))]));
   }
 
   /** Package local CSS/JS with a strict CSP; workspace text reaches the DOM only via textContent. */
