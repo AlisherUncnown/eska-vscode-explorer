@@ -1,13 +1,6 @@
 /** Keep editor addresses independent of property captions and JSON object key order. */
 export function fieldId(path) { return JSON.stringify(path); }
 
-/** A property owns only leaves explicitly advertised in the backend's closed editing schema. */
-export function editableFields(property, editing) {
-  if (!editing?.unlocked) return [];
-  return (editing.schema?.fields ?? []).map((field, index) => ({ field, index }))
-    .filter(({ field }) => field.path[0].key.name === property.key.name && field.path[0].key.namespace === property.key.namespace);
-}
-
 /** Extract collection identities for readable labels without using them as write addresses. */
 function fieldLabel(property, field, language, ui) {
   if (field.language) return field.language;

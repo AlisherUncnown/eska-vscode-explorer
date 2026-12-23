@@ -1,2 +1,3 @@
 export { createTypePicker } from "./type-picker.js";
-export { editableFields, editorView } from "../../resources/properties/editing.mjs";
+export { editorView } from "../../resources/properties/editing.mjs";
+export { editableFields } from "./editable-fields.js";

@@ -131,7 +131,7 @@ try {
     await rm(fixture.source, { recursive: true });
     await cp(source, fixture.source, { recursive: true });
   }
-  if (["form-use-always-host.cjs", "tabular-fill-properties-host.cjs", "form-choice-link-host.cjs", "form-choice-branch-host.cjs"].includes(basename(suite))) {
+  if (["form-use-always-host.cjs", "tabular-fill-properties-host.cjs", "property-single-type-picker-host.cjs", "form-choice-link-host.cjs", "form-choice-branch-host.cjs"].includes(basename(suite))) {
     const key = basename(suite) === "form-use-always-host.cjs" ? "ESKA_USE_ALWAYS_NATIVE_FIXTURE" : ["form-choice-link-host.cjs", "form-choice-branch-host.cjs"].includes(basename(suite)) ? "ESKA_FORM_CHOICE_LINK_FIXTURE" : "ESKA_TABULAR_FILL_NATIVE_FIXTURE";
     const source = process.env[key];
     if (!source || !isAbsolute(source)) throw new Error(`Set ${key} to the native demo export.`);
