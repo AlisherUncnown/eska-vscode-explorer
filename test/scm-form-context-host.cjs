@@ -123,18 +123,20 @@ exports.run = async () => {
     const notes = await ui.evaluate(`[...document.querySelectorAll('article[data-side="1"] .scm-form-context')].map(item=>item.textContent)`);
     assert.ok(notes.some(value => /ресурсы недоступны|resources are unavailable/.test(value)),JSON.stringify(notes));
     assert.ok(await ui.evaluate(`(async () => {
-      const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+      // Solid commits DOM changes synchronously. A paint tick is unnecessary for identity
+      // checks and can be suspended in an otherwise responsive VSCodium webview.
+      const settle = () => Promise.resolve();
       const row = name => document.querySelector('.scm-form-row[title*="' + name + '"]');
       const neighbor = row('PlainDefinitionProbe');
       const group = neighbor.closest('.scm-form-group');
       const toggle = () => row('NestedProbe').closest('.scm-form-change').querySelector('.scm-form-subtree');
       toggle().click();
-      await frame();
+      await settle();
       row('UnavailableProbe').click();
-      await frame();
+      await settle();
       const selected = row('UnavailableProbe').getAttribute('aria-pressed') === 'true';
       toggle().click();
-      await frame();
+      await settle();
       return selected && !row('UnavailableProbe') && neighbor.isSameNode(row('PlainDefinitionProbe'))
         && group.isSameNode(row('PlainDefinitionProbe').closest('.scm-form-group'));
     })()`), 'selecting and folding nested changes preserves neighboring groups and rows');
